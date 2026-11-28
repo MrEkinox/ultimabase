@@ -47,13 +47,19 @@ const Team = defineModel({
 })
 const Member = defineModel({
 	name: 'Member',
-	fields: (f) => ({ user: f.string(), team: f.one(() => Team) }),
+	fields: (f) => ({
+		user: f.string(),
+		team: f.one(() => Team),
+		author: f.one(() => Author, { optional: true }),
+	}),
 })
 const Author = defineModel({
 	name: 'Author',
 	fields: (f) => ({
 		name: f.string(),
 		posts: f.many(() => Post, { inverse: 'author' }),
+		// A count of a model which is not live.
+		members: f.many(() => Member, { inverse: 'author' }),
 	}),
 	use: [realtime()],
 }).with({ access: { read: () => true } })
@@ -700,7 +706,7 @@ describe('a viewer', () => {
 		const refused = async (model: string, args: unknown) =>
 			list(viewer, model, args)
 		await expect(refused('Session', { first: 1 })).rejects.toThrow(
-			'Session is not live.',
+			'Session is not live: list realtime() in its use.',
 		)
 		await expect(refused('Post', {})).rejects.toThrow(
 			'first must be a non-negative integer.',
@@ -722,7 +728,9 @@ describe('a viewer', () => {
 		).rejects.toThrow('A live comments list needs a take.')
 		await expect(
 			refused('Post', { first: 1, include: { team: true } }),
-		).rejects.toThrow('Team is not live.')
+		).rejects.toThrow(
+			'Post.team reads Team, which is not live: list realtime() in its use.',
+		)
 		await expect(
 			refused('Post', {
 				first: 1,
@@ -734,7 +742,17 @@ describe('a viewer', () => {
 				first: 1,
 				include: { posts: { take: 1, include: { team: true } } },
 			}),
-		).rejects.toThrow('Team is not live.')
+		).rejects.toThrow(
+			'Post.team reads Team, which is not live: list realtime() in its use.',
+		)
+		await expect(
+			refused('Author', {
+				first: 1,
+				select: { _count: { select: { members: true } } },
+			}),
+		).rejects.toThrow(
+			'Author.members reads Member, which is not live: list realtime() in its use.',
+		)
 		await expect(
 			refused('Comment', { first: 1, orderBy: { post: { rank: 'asc' } } }),
 		).rejects.toThrow("A live list sorts by Comment's own fields")

@@ -9514,7 +9514,8 @@ security, which holds whatever the first two cost.
      `query` gives the same data once, which server rendering uses.
    - REST: the list or row URL with `Accept: text/event-stream` (D-129).
    - A selection that reaches a model which is not live is refused at
-     subscribe, naming the model: no part of a live result is stale.
+     subscribe, naming the field and the model it reads, and saying to list
+     `realtime()` (amended 2026-11-28): no part of a live result is stale.
 3. A live list follows a window from the top of its order: `first` (or
    `take`), never `after`, `before`, `last` or `skip`. `first` is at most
    `maxTake` (100) per request, as any read (D-107). The window grows by

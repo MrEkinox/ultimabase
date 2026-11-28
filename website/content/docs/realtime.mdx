@@ -521,20 +521,20 @@ dependencies.
 
 ### Errors
 
-| Code                | Message                                                                                         |
-| ------------------- | ----------------------------------------------------------------------------------------------- |
-| `VALIDATION_FAILED` | `first is over 50, the most a live list follows.`, with `details: { limit, rows }`.             |
-| `VALIDATION_FAILED` | `A connection holds at most 100 live reads.`, `A connection follows at most 100000 rows.`       |
-| `VALIDATION_FAILED` | `Author is not live.`: the selection reaches a model whose `use` lacks `realtime()`.            |
-| `VALIDATION_FAILED` | `A live list sorts by Task's own fields: author reads another row.`                             |
-| `VALIDATION_FAILED` | `A live comments list needs a take.`, for a nested list.                                        |
-| `BAD_USER_INPUT`    | `Task is not live: list realtime() in its use.`, a stream of a model that is not live, a `400`. |
-| `BAD_USER_INPUT`    | `first is at most 100 on Task in page mode.`                                                    |
-| `BAD_USER_INPUT`    | `Select the node's id to follow a live list.`, from the client.                                 |
-| `BAD_USER_INPUT`    | `fetchMore grows a live list: its root field needs first or take from a variable.`              |
-| `BAD_USER_INPUT`    | `fetchMore grows a live subscription once it runs.`                                             |
-| `BAD_USER_INPUT`    | `first must be a positive integer.`                                                             |
-| `INTERNAL`          | `The live read closed.`: the server closed it.                                                  |
+| Code                | Message                                                                                                  |
+| ------------------- | -------------------------------------------------------------------------------------------------------- |
+| `VALIDATION_FAILED` | `first is over 50, the most a live list follows.`, with `details: { limit, rows }`.                      |
+| `VALIDATION_FAILED` | `A connection holds at most 100 live reads.`, `A connection follows at most 100000 rows.`                |
+| `VALIDATION_FAILED` | `Task.author reads Author, which is not live: list realtime() in its use.`, a selection that reaches it. |
+| `VALIDATION_FAILED` | `A live list sorts by Task's own fields: author reads another row.`                                      |
+| `VALIDATION_FAILED` | `A live comments list needs a take.`, for a nested list.                                                 |
+| `BAD_USER_INPUT`    | `Task is not live: list realtime() in its use.`, a stream of a model that is not live, a `400`.          |
+| `BAD_USER_INPUT`    | `first is at most 100 on Task in page mode.`                                                             |
+| `BAD_USER_INPUT`    | `Select the node's id to follow a live list.`, from the client.                                          |
+| `BAD_USER_INPUT`    | `fetchMore grows a live list: its root field needs first or take from a variable.`                       |
+| `BAD_USER_INPUT`    | `fetchMore grows a live subscription once it runs.`                                                      |
+| `BAD_USER_INPUT`    | `first must be a positive integer.`                                                                      |
+| `INTERNAL`          | `The live read closed.`: the server closed it.                                                           |
 
 At start: `realtime's maxLive must be a positive integer.`, and
 `addTask is a mutation: it cannot be live.`
