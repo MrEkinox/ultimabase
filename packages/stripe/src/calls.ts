@@ -23,6 +23,7 @@ import { catalog } from './catalog-query.ts'
 import type { Texts } from './locale.ts'
 import { canonical, checkoutLocales, localized, pageLocale } from './locale.ts'
 import { syncCustomer } from './sync.ts'
+import { cancelAtPeriodEnd } from './cancel.ts'
 
 type Payer = { readonly id: string }
 /** A product's price names: `'monthly' | 'yearly'`. */
@@ -357,4 +358,5 @@ export const stripe: {
 	readonly grant: typeof grant
 	readonly spend: typeof spend
 	readonly catalog: typeof catalog
-} = { checkout, portal, syncCheckout, grant, spend, catalog }
+	readonly cancelAtPeriodEnd: typeof cancelAtPeriodEnd
+} = { checkout, portal, syncCheckout, grant, spend, catalog, cancelAtPeriodEnd }

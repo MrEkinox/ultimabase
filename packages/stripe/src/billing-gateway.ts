@@ -167,6 +167,8 @@ export interface BillingGateway {
 	readonly moveCard: (
 		one: Pick<StripeSubscription, 'id' | 'customerId'> & { card: string },
 	) => Promise<void>
+	/** Ends a subscription at its period's end, with no refund (D-415). */
+	readonly cancelAtPeriodEnd: (id: string) => Promise<void>
 }
 
 /** What ending a second subscription did: the payments it refunded. */

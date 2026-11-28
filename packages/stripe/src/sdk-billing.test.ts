@@ -813,6 +813,24 @@ describe('moveCard', () => {
 	})
 })
 
+describe('cancelAtPeriodEnd', () => {
+	it('asks Stripe to end the subscription at its period’s end', async () => {
+		const { gateway, requests } = gatewayOn(() => subscription({}))
+		await gateway.cancelAtPeriodEnd('sub_1')
+		expect(
+			requests.map(({ path, params }) => ({ path, params })),
+		).toStrictEqual([
+			{
+				path: '/v1/subscriptions/sub_1',
+				params: { cancel_at_period_end: 'true' },
+			},
+		])
+		await expect(
+			gatewayOn(missing).gateway.cancelAtPeriodEnd('sub_1'),
+		).rejects.toBeInstanceOf(Missing)
+	})
+})
+
 describe('a page’s locale', () => {
 	it('is the payer’s, else its language, else the page’s choice', () => {
 		const cases = [

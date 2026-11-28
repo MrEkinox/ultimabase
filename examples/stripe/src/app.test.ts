@@ -11,6 +11,7 @@ import {
 	boost,
 	buyGems,
 	cancelPage,
+	endSubscriptions,
 	paid,
 	plansPage,
 	subscribe,
@@ -128,6 +129,22 @@ it('mails a user whose subscription ended', async () => {
 	await runJobs()
 	expect(mails).toStrictEqual([
 		{ to: 'ada@example.com', text: 'Your pro ended.' },
+	])
+	//#endregion
+})
+
+it('ends a subscription with the period paid', async () => {
+	const ada = await User.create({ data: { email: 'ada@example.com' } }, M)
+	const id = account.pay(await subscribe(ada))
+	await account.deliver(test.url)
+	await runJobs()
+	//#region cancel
+	await endSubscriptions(ada)
+	// The row says when it ends at once, before Stripe's event: at the end
+	// of the month paid.
+	const end = account.subscriptions.get(id)?.currentPeriodEnd
+	expect(await Subscription.findMany({}, M)).toMatchObject([
+		{ status: 'active', cancelAt: end },
 	])
 	//#endregion
 })

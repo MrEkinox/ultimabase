@@ -25498,3 +25498,45 @@ beforeCreate: ({ data }) => {
 	const label = typeof data.meta === 'string' ? data.meta : undefined
 }
 ```
+
+## D-415: `stripe.cancelAtPeriodEnd` ends a payer's subscriptions from the server
+
+Choice: `stripe.cancelAtPeriodEnd(payer, { subscription? })` sets Stripe's
+`cancel_at_period_end` on the payer's live subscriptions, or on the one
+`subscription` names, a row's id, as `stripe.portal` takes it. The payer
+keeps what it paid until the period ends; nothing is refunded.
+
+1. It reads the payer's subscriptions from Stripe, not from the rows, so a
+   subscription the webhook has not written yet is ended too.
+2. It skips a subscription that is not live (`incomplete` included) and one
+   already ending: a date the payer chose on the portal stays.
+3. A payer with no customer or no live subscription is a no-op, not
+   `NOT_SUBSCRIBED`: a ban must pass for a payer who never paid. A payer
+   that is not a row is `NOT_FOUND`, as in the other calls, and so is a
+   `subscription` that is not one of the payer's.
+4. It syncs the customer at once, as `syncCheckout` does: the rows say when
+   they end before Stripe's event, which writes the same date.
+5. There is no `resume` and no immediate cancellation: lifting a ban does
+   not resume a subscription, and the plugin cancels with a refund only a
+   duplicate subscription.
+
+Why: a ban stops a subscription's renewal at the end of the period paid,
+and only the server bans; the portal is the payer's. Stripe's call is not
+in the database's transaction, so the docs tell a ban to call it once the
+ban is written.
+
+Rejected: `stripe.cancel`, which reads as an immediate cancellation;
+reading the rows, which miss a subscription its webhook has not written.
+
+Example:
+
+```ts
+// Before: the application called Stripe's SDK with its own client, then
+// waited for the webhook to write the date
+for (const id of await subscriptionIdsOf(user)) {
+	await client.subscriptions.update(id, { cancel_at_period_end: true })
+}
+
+// From 1.1: the rows say it at once
+await stripe.cancelAtPeriodEnd(user)
+```

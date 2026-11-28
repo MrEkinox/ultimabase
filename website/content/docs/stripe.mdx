@@ -278,6 +278,31 @@ The portal's options, under `portal` in the catalog, set what it allows.
 `cancelReasons` lists the reasons it asks a payer who cancels, in Stripe's
 words; the answers stay in Stripe's Dashboard and reports.
 
+## End a subscription
+
+`stripe.cancelAtPeriodEnd` ends a payer's live subscriptions at the end of
+the period they paid, with no refund, as a ban does. The rows say when they
+end at once, and Stripe's event confirms it.
+
+<include cwd meta='title="src/shop.ts"'>
+	../examples/stripe/src/shop.ts#cancel
+</include>
+
+<include cwd meta='title="src/app.test.ts"'>
+	../examples/stripe/src/app.test.ts#cancel
+</include>
+
+- `subscription`, a row's id, ends only that one of the payer's
+  subscriptions; a row of another payer is `NOT_FOUND`.
+- A subscription already ending, as one the payer canceled on the portal,
+  keeps its date. A payer with no live subscription changes nothing.
+- Stripe's call is not in the database's transaction: in a ban, call it
+  once the ban is written, so that a ban that fails leaves the
+  subscriptions as they were.
+- The plugin has no call that resumes them: lifting a ban leaves them
+  ending. Stripe's portal offers the payer to renew a subscription that is
+  ending, so a banned payer gets no portal.
+
 ## The webhook
 
 In Stripe, create an event destination for the application's URL, with

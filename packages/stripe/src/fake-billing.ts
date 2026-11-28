@@ -268,6 +268,9 @@ export function fakeBilling(
 			customers.set(customerId, { ...live(customerId), card })
 			fake.update(id, { card: null })
 		},
+		cancelAtPeriodEnd: async (id) => {
+			fake.update(id, { cancelAt: found(subscriptions, id).currentPeriodEnd })
+		},
 		cancelAndRefund: async (id) => {
 			const held = found(subscriptions, id)
 			const canceled = held.status !== 'canceled'
