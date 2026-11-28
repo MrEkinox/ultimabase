@@ -127,6 +127,8 @@ Rejected: shipping every type of the previous base from the start.
 
 ## D-10: Access rules are functions, with ready-made ones
 
+Amended by D-411.
+
 Choice: an access rule is always a function. The kernel exports ready-made
 rules under `allow` (`allow.public`, `allow.readOnly`, `allow.private`);
 plugins export their own (`isAuthenticated` from auth); rules combine with
@@ -2296,7 +2298,7 @@ await Post.update(
 
 ## D-79: auth's `signedIn` and `isOwner` rules
 
-Amended by D-241.
+Amended by D-241 and D-411.
 
 Choice: auth exports two ready-made rules (D-10), next to `isAuthenticated`
 and `isSelf`. `signedIn(rule)` runs `rule` for a signed-in caller only, with
@@ -5634,7 +5636,7 @@ mutation {
 
 ## D-114: `passwordPlugin()`'s limits against many addresses
 
-Amended by D-115, D-161, D-316 and D-405.
+Amended by D-115, D-161, D-316, D-405 and D-411.
 
 Choice: completes D-113.
 
@@ -6080,7 +6082,7 @@ await Post.findMany({ where: { tags: { hasSome: ['ts', 'node'] } } })
 
 ## D-121: Plugins complete a user caller
 
-Amended by D-126 and D-332.
+Amended by D-126, D-332 and D-411.
 
 Choice: completes D-15 and D-19, which promise plugin keys on the caller.
 
@@ -6207,7 +6209,7 @@ await Note.update(
 
 ## D-123: `rolesPlugin()`, `defineRole` and roles inside roles
 
-Amended by D-126, D-213, D-237 and D-355.
+Amended by D-126, D-213, D-237, D-355 and D-411.
 
 Choice: amends D-13; Parse's roles.
 
@@ -6282,7 +6284,7 @@ export const Post = defineModel({ name: 'Post', fields }).with({
 
 ## D-124: `acl()`, per-row rights, and the `ACL` class
 
-Amended by D-126.
+Amended by D-126 and D-411.
 
 Choice: amends D-71; Parse's ACL, stored in one string list.
 
@@ -6525,6 +6527,8 @@ input UserWhereInput {
 
 ## D-126: A role is asked, never read
 
+Amended by D-411.
+
 Choice: amends D-121's example, D-123 and D-124.
 
 1. Code asks whether a caller has a role; it never reads a list of roles.
@@ -6766,7 +6770,7 @@ mutation {
 
 ## D-129: `restPlugin()`, the REST API as GraphQL's twin
 
-Amended by D-142.
+Amended by D-142 and D-411.
 
 Choice: completes D-25, D-27, D-55, D-68 and D-106. One rule shapes the
 REST API: each parameter is named after the GraphQL argument it stands
@@ -11856,6 +11860,8 @@ export const Post = defineModel({
 ```
 
 ## D-181: auth's `signedInRun`, a function's `run` for signed-in users
+
+Amended by D-411.
 
 Choice: auth exports `signedInRun(run)`, the function counterpart of
 `signedIn` (D-79).
@@ -20435,6 +20441,8 @@ definePlugin({
 
 ## D-333: A plugin's model relates to the application's user
 
+Amended by D-411.
+
 Choice: amends D-110 (point 1).
 
 1. `ultimabase` exports `AppUser`, which stands for the application's user
@@ -25322,102 +25330,133 @@ await transaction(async () => {
 //     "details": { "until": "2026-12-01T00:00:00.000Z" } } }] }
 ```
 
-## D-411: Several user models, each its own kind of caller
+## D-411: Every user model has a kind, and several may coexist
 
-Choice: amends D-62, D-189 and D-410. An application may declare more than
-one user model: its users, and other people such as its staff, each model
-with its own fields, sign-in, sessions and tables (2026-11-28).
+Choice: amends D-10, D-62, D-79, D-114, D-121, D-123, D-124, D-126, D-129,
+D-181, D-189, D-333 and D-410. An application declares one user model or several:
+its users, and other people such as its staff, each model with its own
+fields, sign-in, sessions and tables. One model or several, the code is
+written the same way: every user model has a kind, and every rule, role and
+ACL that grants access names who it grants. This is a breaking change,
+released as 2.0.0 with an upgrade guide (2026-11-28).
 
-1. `defineUser` takes `kind`, a word in lower camel case: `kind: 'staff'`.
-   One user model has no `kind`, as every user model today; each other one
-   has its own. Startup stops on two models without a `kind`, on a kind
-   given twice, on models that all have one, and on the kinds `user`,
-   `anonymous` and `master`.
-2. A caller of a model with a kind has that kind, `{ kind: 'staff', user }`,
-   where `user` is its row as D-62 gives it. The model without a kind keeps
-   `{ kind: 'user', user }`. `as` takes the same shapes.
-3. Types: `Register.user` takes the union of the user models,
-   `user: typeof User | typeof StaffMember`. `defineUser` keeps its `kind`
-   in its type, so the caller is a union TypeScript narrows on `kind`:
-   `caller.kind === 'staff' && caller.user.role === 'admin'`.
-   `UserOf<Register>` is the row of the model without a kind. One program
+1. `defineUser` requires `kind`, a word in lower camel case:
+   `kind: 'user'`, `kind: 'staff'`. Startup stops on a model without one, on
+   a kind given twice, and on the kinds `anonymous` and `master`.
+2. A caller of a user model is `{ kind, user }`, where `user` is its row as
+   D-62 gives it: `{ kind: 'staff', user }`. `as` takes the same shapes.
+   `Register.user` takes the user model, or the union of them,
+   `user: typeof User | typeof StaffMember`; the caller is a union
+   TypeScript narrows on `kind`:
+   `caller.kind === 'staff' && caller.user.role === 'admin'`. One program
    still holds one declaration (D-62).
-4. `isAuthenticated`, `signedIn` and `signedInRun` name the kinds they let
-   in once there are two user models: `isAuthenticated('staff')`,
+3. `isAuthenticated`, `signedIn` and `signedInRun` name the kinds they let
+   in, a kind or a list of them: `isAuthenticated('user')`,
    `isAuthenticated(['user', 'staff'])`,
-   `signedIn('staff', ({ user }) => user.role === 'admin')`, where `user` is
-   that kind's row. Without a kind they are a type error there, so adding a
-   model lists every such rule to decide. With one user model they stay as
-   they are, and `'user'` is accepted.
-5. `isOwner`, `isSelf`, `currentUser` and `selfOrMaster` follow the model
-   they point at: `isOwner('handledBy')` holds for the staff member a
-   relation to `StaffMember` points to, `isSelf` for a caller of the
-   record's own model. A caller of any other model never matches, even with
-   an equal id.
-6. A model with a kind gets its own functions, its kind in front of each
-   name its `use` adds: `staffSignIn`, `staffSignOut`, `staffViewer`,
-   `staffChangePassword`, `staffRequestPasswordReset`, and so on, and their
-   types: `StaffSignInInput`, `StaffSignedIn`. REST and GraphQL use these
-   names (D-129). Commands stay on the model, `StaffMember.signIn` and
-   `StaffMember.revokeSessions`, and run as Master or as that model's own
-   caller.
+   `signedIn('staff', ({ user }) => user.role === 'admin')`,
+   `signedInRun('user', ({ user }) => ...)`. `user` is that kind's row, or
+   the union of the kinds listed. The forms without a kind no longer exist.
+4. `hasRole(...names)` is used inside `signedIn`, which says who:
+   `signedIn('staff', hasRole('support'))`. Its rule needs the `user` that
+   `signedIn` gives, so `hasRole('admin')` alone is a type error.
+   `hasRole(caller, ...names)` stays: the caller has its kind.
+5. `isOwner`, `isSelf`, `currentUser`, `selfOrMaster` and `viewer` (D-189)
+   follow the model they point at, and take no kind:
+   `isOwner('handledBy')` holds for the staff member a relation to
+   `StaffMember` points to, `isSelf` for a caller of the record's own model.
+   A caller of another model never matches, even with an equal id. The
+   types and GraphQL add `viewer` to the filters of relations to each user
+   model.
+6. A plugin's functions for a user model are declared once; the kernel
+   creates them for each user model whose `use` lists the plugin, its kind
+   in front of each name: `userSignIn`, `userViewer`, `staffSignIn`,
+   `staffChangePassword`, `staffRequestPasswordReset`, and their types:
+   `UserSignInInput`, `StaffSignedIn`. REST and GraphQL use these names
+   (D-129): `POST /api/functions/staffSignIn`. Commands stay on the model,
+   `User.signIn` and `StaffMember.revokeSessions`, and run as Master or as
+   that model's own caller.
 7. A plugin model relating to `AppUser` (D-333) exists once for each user
-   model whose `use` lists its plugin. The one for the model without a kind
-   is today's model, in today's tables (`auth_session`, `password_hash`).
-   Another one is named after its user model: `StaffMemberAuthSession`,
-   stored as `staff_member_auth_session`. A staff member's sessions,
-   accounts, hashes and tokens are rows of their own tables, deleted with
-   that staff member. Adding a model adds tables and changes none.
-8. A session token names no kind. auth reads the session in the table of
-   the model without a kind, then in each other one, and the caller cache
-   (D-332) keeps the answer. Changing a `kind` therefore renames code only:
-   its functions, its types and `caller.kind`; tables, sessions and
-   passwords stay. It is still a breaking change for clients, which call
-   `staffSignIn`. One cookie name serves every kind: a back office on its
-   own origin has its own cookie, and on a shared origin a sign-in replaces
-   the other kind's cookie.
-9. password's limits (D-114) count each model apart: a staff attempt's
-   subject is `StaffMember:<email>`, and the ceiling per address counts
-   every model. One email may be both a user and a staff member: two
-   accounts, two passwords.
-10. `password()`'s `signUp` fields are typed against their own model:
-    `signUp: ['biography']` on `StaffMember` is a type error when it has no
-    `biography`.
-11. `viewer` (D-189) works on a relation to any user model. It holds when
-    the caller is of the relation's target model and the related row is
-    its own; any other caller is no viewer there. The types and GraphQL add
-    it to the filters of relations to each user model.
-12. `onSignIn` (D-410) receives the kind: `SignIn` is a union narrowed on
+   model whose `use` lists its plugin, named after that model:
+   `UserAuthSession`, stored as `user_auth_session`, and
+   `StaffMemberAuthSession`, stored as `staff_member_auth_session`. A
+   user's sessions, accounts, hashes and tokens are rows of its model's
+   tables, deleted with it. Adding a user model adds tables and changes
+   none.
+8. A session token names no kind. auth reads the session in each user
+   model's table, and the caller cache (D-332) keeps the answer. Changing a
+   `kind` therefore renames code only, its functions, its types and
+   `caller.kind`: tables, sessions, passwords, roles and ACLs stay. One
+   cookie name serves every kind: a back office on its own origin has its
+   own cookie, and on a shared origin a sign-in replaces the other kind's
+   cookie.
+9. The kernel gives plugins what they need to serve any user model:
+   - `userOf(caller)`, the caller's `{ model, id, row }`, undefined for
+     anonymous and Master;
+   - `subjectOf(caller)`, the caller's subject, its model and id,
+     `'StaffMember:<id>'`, which a plugin stores and compares;
+   - the plugin hooks completing a caller (D-121) run for every user model.
+
+   No package compares `caller.kind` with a user kind: `yarn validate`
+   refuses it in production code. A plugin that does not know a model
+   treats its callers as it treats anonymous ones, and refuses.
+
+10. Roles: a role model names its user model, `members: () => StaffMember`,
+    and each user model has at most one: startup stops on two role models
+    with the same members. `hasRole` and `rolesOf` read the roles of the
+    caller's own model.
+11. ACL subjects name their model: `*`, `User:<id>`, `StaffMember:<id>`,
+    `Role:<id>`, `StaffRole:<id>`. The `ACL` methods take the model first:
+    `allowUser(User, ada, 'read')`, `denyUser`, `userCan(User, ada, 'read')`,
+    `users('read', User)`, `allowRole(Role, editors, 'write')`, `denyRole`,
+    `roleCan` and `roles('read', Role)`. A caller's subjects are `*`, its
+    own and its roles'. Renaming a model that holds ACLs needs its stored
+    subjects migrated; until then they grant nothing.
+12. password: `signUp` fields are typed against their own model, so
+    `signUp: ['biography']` on a model without `biography` is a type error.
+    Its limits (D-114) count each model apart, an attempt's subject being
+    `StaffMember:<email>`, and the ceiling per address counts every model.
+    One email may be both a user and a staff member: two accounts, two
+    passwords.
+13. `onSignIn` (D-410) receives the kind: `SignIn` is a union narrowed on
     `kind`, as the caller is.
-13. The other plugins treat a caller of a model with a kind as follows:
+14. The other plugins serve every user model:
     - files: the default upload rule lets in a caller of any user model; a
-      pending file is attached only by its uploader, its model and id;
-    - acl: such a caller is `*` only, so an ACL grants it nothing of its
-      own; a model's rules give staff their access;
-    - roles: roles belong to the model without a kind; `hasRole` is false
-      for another one, whose model holds its own role field;
-    - the keys plugins add to a caller (D-121) are given to the model
-      without a kind only; TOTP (#364) amends this if it needs them;
-    - realtime: a connection's caller is its model and id, read again per
-      kind (D-178);
-    - sentry tags `staff:<id>`; logs give `callerId` and, for a model with
-      a kind, `callerKind`.
-14. An application with one user model changes in nothing: names, tables,
-    columns, types, tokens and behavior stay as they are. The whole current
-    suite runs unchanged.
-15. The docs tell when to take a second model and when one model with
+      pending file is attached only by its uploader, by subject;
+    - realtime: a connection's caller is its subject, read again per model
+      (D-178);
+    - sentry tags the caller's subject; logs give `callerId` and
+      `callerModel`.
+15. `@ultimabase/testing` starts a plugin's test application with two user
+    models, so each plugin, the community's too, tests both.
+16. The upgrade to 2.0.0, written as a guide in the docs:
+    - add `kind: 'user'` to the user model;
+    - name the kind in each `isAuthenticated`, `signedIn`, `signedInRun`
+      and `hasRole`, and the model in each `ACL` method: TypeScript lists
+      every place;
+    - clients call the new function names, `signIn` becoming `userSignIn`,
+      in the same deploy;
+    - the plugin tables are renamed, `auth_session` to `user_auth_session`:
+      the plugins give the rename hints (D-251), so the migration renames
+      and keeps every session, account, hash and token;
+    - stored ACL subjects are rewritten once, `user:<id>` to `User:<id>`
+      and `role:<id>` to `Role:<id>`, by the script the guide gives, in the
+      same deploy; until then they grant nothing;
+    - password's limits start again from zero.
+17. The docs tell when to take a second model and when one model with
     profiles: two models separate two populations, staff and members, each
     with its own fields and access; one person with several roles, as the
     members of an organization, stays one user, with an `Organization` and
     a membership model holding the role.
 
-Tests, written with the code, each crossing two models:
+Tests, written with the code, each crossing two models unless noted:
 
 - a staff caller on a member model, field and function guarded by
-  `isAuthenticated('user')` and `signedIn('user', ...)`: refused; a member
-  on `'staff'`: refused; `['user', 'staff']` lets both in;
-- the bare `isAuthenticated`, `signedIn` and `signedInRun` with two models:
-  type errors, in a type test;
+  `isAuthenticated('user')`, `signedIn('user', ...)` and `signedInRun`:
+  refused; a member on `'staff'`: refused; `['user', 'staff']` lets both
+  in;
+- the forms without a kind, `hasRole` outside `signedIn` and
+  `signUp: ['biography']` on a model without it: type errors, in a type
+  test;
 - `isOwner`, `isSelf`, `currentUser` and `viewer: true` with a caller of
   the other model holding the same id: no match, no value, no row;
 - `staffSignIn` with a member's email and password: `INVALID_CREDENTIALS`;
@@ -25427,19 +25466,22 @@ Tests, written with the code, each crossing two models:
 - a member's token opens a member caller only, a staff token a staff
   caller only, through the cache too; an unknown token is unauthenticated;
 - renaming `kind` from `staff` to `admin` between two starts keeps the
-  staff member's session and password;
+  staff member's session, password, roles and ACLs;
 - `StaffMember.revokeSessions` ends the staff member's sessions and live
   queries and no member's; a live query of each kind reads its own caller
   again;
-- deleting a staff member deletes its rows in the staff tables only;
+- deleting a staff member deletes its rows in its own tables only;
+- a staff role gives a member nothing, and the reverse; a `StaffMember:`
+  subject grants that staff member only, and `User:` with a staff
+  member's id grants nothing;
+- a staff upload attached by a member is refused;
 - password's limits count one email's attempts apart in each model;
-- each line of point 13: a staff upload attached by a member is refused,
-  an ACL naming a member's id grants a staff caller nothing, `hasRole` is
-  false for staff;
-- `onSignIn` receives each kind; each startup refusal of point 1;
-- PostgreSQL: adding `StaffMember` to a database of the one-model
-  application plans `CREATE TABLE`s only, and the one-model application
-  plans nothing.
+- `onSignIn` receives each kind; each startup refusal of points 1 and 10;
+- a package comparing `caller.kind` with a user kind fails `yarn validate`;
+- PostgreSQL: a 1.x database of one user model upgrades by renaming its
+  plugin tables, with its sessions and passwords kept; adding
+  `StaffMember` then plans `CREATE TABLE`s only; one model alone is
+  covered by the whole suite, run with `kind: 'user'`.
 
 Why:
 
@@ -25447,48 +25489,53 @@ Why:
   biography, became optional for them, and every member rule had to keep
   staff out by a type field: one forgotten check let a staff account act
   as a member, and the reverse.
-- `isAuthenticated` keeps its meaning, signed in, and the kind says who.
-  Letting staff through the bare form would open every rule written before
-  the second model, about 130 in an application, without a word; the type
-  error lists them instead.
-- Tables and tokens that name the model, not the kind, let a kind be
-  renamed without losing an account.
-- Separate tables need no migration: today's rows stay where they are, a
-  member's query never reaches a staff session, and deleting a staff
-  member reaches only theirs.
-- A plugin that does not know a second model refuses rather than grants:
-  point 13 says where it grants.
+- One way to write it, one model or several. No default stands for « the
+  users »: a rule, a role or an ACL that grants access says who, so adding
+  a model opens nothing written before, and changes nothing either.
+- Plugins are written for several user models from the start, since every
+  application may have them; the kernel's copies, functions and subjects
+  make it the plain way to write one.
+- Tables, tokens and subjects that name the model, not the kind, let a
+  kind be renamed without losing an account.
+- Separate tables: a member's query never reaches a staff session, and
+  deleting a staff member reaches only theirs.
 - D-62's « a union nobody can use » no longer holds: the kind narrows it.
 
-Cost: auth and password pick the copy of their models for the caller's
-model in each query, and the kernel creates the copies at startup. A token
-the cache does not hold costs one read per user model, a single one for a
-member's. The framework's checks of `kind === 'user'`, in about thirty
-files, are each decided. An application adding a model rewrites its
-ready-made rules with a kind, mechanically. The union may cost type
-instantiations; D-62's 200-model bench measures it before the merge.
+Cost: every application changes, a major version: its ready-made rules and
+ACL calls name who, its clients call new function names, and its database
+renames the plugin tables in one migration. Rules are longer to write:
+`isAuthenticated('user')` for `isAuthenticated`. The kernel creates the
+plugin copies and functions at startup, and a token the cache does not
+hold costs one read per user model. The framework's checks of
+`kind === 'user'`, in about thirty files, are each rewritten. The union may
+cost type instantiations; D-62's 200-model bench measures it before the
+merge.
 
 Rejected:
 
-- `{ kind: 'user', model: 'StaffMember' }` with an `isCaller` helper, the first
-  proposal: every `isAuthenticated`, `signedIn` and `kind === 'user'` would
-  let staff in.
-- Ready-made rules meaning the model without a kind only: `isAuthenticated`
-  would refuse a signed-in staff member, a name that says something else.
-- Copies and tokens named after the kind (`StaffAuthSession`,
-  `staff.<random>`): renaming the kind would lose every session and
-  password.
-- A `prefix` option on `password()`: auth's own functions (`signOut`,
-  `viewer`) and its tables would still clash.
+- The model without a kind as the default, the version first written here:
+  an application with one model wrote differently from one with several,
+  `acl.allowUser(row)` meant « the users » without saying it, and adding a
+  model turned every rule into a type error to rewrite.
+- Today's function, table and subject names kept for the kind `user`: one
+  rule for every model is clearer, and a client updates with its server.
+- `{ kind: 'user', model: 'StaffMember' }` with an `isCaller` helper: every
+  `isAuthenticated`, `signedIn` and `kind === 'user'` would let staff in.
+- One table with variants, `member` and `staff`: one session table and one
+  `signIn` for both, so only rules keep them apart, and a variant's
+  required field cannot be `NOT NULL`.
+- Copies, tokens and subjects named after the kind (`staff_auth_session`,
+  `staff.<random>`, `staff:<id>`): renaming the kind would lose every
+  session, password and right.
+- Subjects of an id alone: access would rest on two tables never sharing
+  an id.
 - `AppUser` as a `oneOf` of the user models: D-247 names the keys
-  `<field>_<kind>_id`, which renames the `user_id` of today's tables, and
-  refuses `unique`, which one hash per user needs.
-- Copies named after every model (`UserAuthSession`): they rename today's
-  tables.
+  `<field>_<kind>_id` and refuses `unique`, which one hash per user needs.
 - A cookie per kind: two cookies on one origin, and the question of which
   one a request means; a back office's own origin already separates them.
+- Aliases for the 1.x forms: an alias is the default this decision removes.
 
-Example, before:
+Example, before (1.x):
 
 ```ts
 // One user model: staff are users with a type
@@ -25503,16 +25550,17 @@ export const User = defineUser({
 	}),
 })
 
-// Every member rule keeps staff out, and a staff rule checks the type
 read: signedIn(({ user }) => user.type === 'member'),
-read: signedIn(({ user }) => user.type === 'admin'),
+read: hasRole('editor'),
+acl.allowUser(ada, 'read')
 ```
 
-After:
+After (2.0):
 
 ```ts
 export const User = defineUser({
 	name: 'User',
+	kind: 'user',
 	use: [password({ signUp: ['name', 'biography'] })],
 	fields: (f) => ({ name: f.string(), biography: f.string() }),
 })
@@ -25527,6 +25575,11 @@ export const StaffMember = defineUser({
 	}),
 })
 
+export const StaffRole = defineRole({
+	name: 'StaffRole',
+	members: () => StaffMember,
+})
+
 declare module 'ultimabase' {
 	interface Register {
 		user: typeof User | typeof StaffMember
@@ -25535,8 +25588,12 @@ declare module 'ultimabase' {
 
 // Each rule names who it lets in
 read: isAuthenticated('user'),
+read: signedIn('user', hasRole('editor')),
 read: signedIn('staff', ({ user }) => user.role === 'admin'),
 read: isAuthenticated(['user', 'staff']),
+
+// Each ACL names the model
+acl.allowUser(User, ada, 'read').allowUser(StaffMember, bob, 'write')
 
 // A relation to a staff member, owned by that staff member
 const Report = defineModel({
@@ -25548,9 +25605,11 @@ const Report = defineModel({
 ```
 
 ```graphql
-# The back office signs in its staff
 mutation {
-	staffSignIn(input: { email: "ada@example.com", password: "..." }) {
+	userSignIn(input: { email: "ada@example.com", password: "..." }) {
+		token
+	}
+	staffSignIn(input: { email: "bob@example.com", password: "..." }) {
 		token
 	}
 }
