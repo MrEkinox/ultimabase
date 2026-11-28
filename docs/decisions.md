@@ -25340,9 +25340,11 @@ written the same way: every user model has a kind, and every rule, role and
 ACL that grants access names who it grants. This is a breaking change,
 released as 2.0.0 with an upgrade guide (2026-11-28).
 
-1. `defineUser` requires `kind`, a word in lower camel case:
-   `kind: 'user'`, `kind: 'staff'`. Startup stops on a model without one, on
-   a kind given twice, and on the kinds `anonymous` and `master`.
+1. A user model's kind is its `name` in lower camel case: `User` is
+   `'user'`, `StaffMember` is `'staffMember'`. `kind` gives another, a word
+   in lower camel case: `defineUser({ name: 'StaffMember', kind: 'staff' })`.
+   Startup stops on a kind two models share, on the kinds `anonymous` and
+   `master`, and on a `kind` that is not a word in lower camel case.
 2. A caller of a user model is `{ kind, user }`, where `user` is its row as
    D-62 gives it: `{ kind: 'staff', user }`. `as` takes the same shapes.
    `Register.user` takes the user model, or the union of them,
@@ -25377,15 +25379,24 @@ released as 2.0.0 with an upgrade guide (2026-11-28).
    that model's own caller.
 7. A plugin model relating to `AppUser` (D-333) exists once for each user
    model whose `use` lists its plugin, named after that model:
-   `UserAuthSession`, stored as `user_auth_session`, and
-   `StaffMemberAuthSession`, stored as `staff_member_auth_session`. A
+   `UserAuthSession` and `StaffMemberAuthSession`. Its table is named after
+   the user model's table, `user_auth_session` and
+   `staff_member_auth_session`, so a `dbName` on the user model (D-63)
+   names its plugins' tables too. A
    user's sessions, accounts, hashes and tokens are rows of its model's
    tables, deleted with it. Adding a user model adds tables and changes
    none.
 8. A session token names no kind. auth reads the session in each user
    model's table, and the caller cache (D-332) keeps the answer. Changing a
    `kind` therefore renames code only, its functions, its types and
-   `caller.kind`: tables, sessions, passwords, roles and ACLs stay. One
+   `caller.kind`: tables, sessions, passwords, roles and ACLs stay.
+   Renaming a user model, `StaffMember` to `Staff`, renames its kind when
+   it writes none, and its tables: `migrate create` writes the drops, each
+   with the rename it may be (D-232, D-251), which the developer puts in
+   their place to keep every row; its ACL subjects are rewritten, or grant
+   nothing. Writing `kind: 'staffMember'` and `dbName: 'staff_member'` on
+   the renamed model keeps its kind and its tables, and leaves only the ACL
+   subjects to rewrite. One
    cookie name serves every kind: a back office on its own origin has its
    own cookie, and on a shared origin a sign-in replaces the other kind's
    cookie.
@@ -25429,15 +25440,18 @@ released as 2.0.0 with an upgrade guide (2026-11-28).
 15. `@ultimabase/testing` starts a plugin's test application with two user
     models, so each plugin, the community's too, tests both.
 16. The upgrade to 2.0.0, written as a guide in the docs:
-    - add `kind: 'user'` to the user model;
+    - a user model named `User` has the kind `user`; one named otherwise,
+      `Account`, has the kind of its name, `account`, unless it writes
+      `kind`;
     - name the kind in each `isAuthenticated`, `signedIn`, `signedInRun`
       and `hasRole`, and the model in each `ACL` method: TypeScript lists
       every place;
     - clients call the new function names, `signIn` becoming `userSignIn`,
       in the same deploy;
     - the plugin tables are renamed, `auth_session` to `user_auth_session`:
-      the plugins give the rename hints (D-251), so the migration renames
-      and keeps every session, account, hash and token;
+      `migrate create` writes each drop with the rename it may be
+      (D-232, D-251), and the developer puts the renames in their place, so
+      every session, account, hash and token is kept;
     - stored ACL subjects are rewritten once, `user:<id>` to `User:<id>`
       and `role:<id>` to `Role:<id>`, by the script the guide gives, in the
       same deploy; until then they grant nothing;
@@ -25465,6 +25479,9 @@ Tests, written with the code, each crossing two models unless noted:
   the reverse;
 - a member's token opens a member caller only, a staff token a staff
   caller only, through the cache too; an unknown token is unauthenticated;
+- a model without `kind` has its name's, `staffMember`, and its functions
+  are `staffMemberSignIn`; renaming it with `kind` and `dbName` written
+  keeps its kind, its tables and its sessions; one model alone;
 - renaming `kind` from `staff` to `admin` between two starts keeps the
   staff member's session, password, roles and ACLs;
 - `StaffMember.revokeSessions` ends the staff member's sessions and live
@@ -25534,6 +25551,11 @@ Rejected:
 - A cookie per kind: two cookies on one origin, and the question of which
   one a request means; a back office's own origin already separates them.
 - Aliases for the 1.x forms: an alias is the default this decision removes.
+- `kind` written on every model: in most applications it repeats the name,
+  `name: 'User', kind: 'user'`.
+- The kind always the name's, with no `kind`: `StaffMember` could only be
+  `staffMemberSignIn`, and renaming a model would always rename its
+  functions.
 
 Example, before (1.x):
 
@@ -25558,13 +25580,14 @@ acl.allowUser(ada, 'read')
 After (2.0):
 
 ```ts
+// Its kind is 'user', from its name
 export const User = defineUser({
 	name: 'User',
-	kind: 'user',
 	use: [password({ signUp: ['name', 'biography'] })],
 	fields: (f) => ({ name: f.string(), biography: f.string() }),
 })
 
+// 'staff' rather than 'staffMember'
 export const StaffMember = defineUser({
 	name: 'StaffMember',
 	kind: 'staff',
