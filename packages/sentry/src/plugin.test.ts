@@ -26,6 +26,9 @@ import {
 import { z } from 'zod'
 import { sentryPlugin } from './index.ts'
 
+// The test's `@sentry/core`, which a test makes another version's (#387).
+vi.mock('@sentry/core', { spy: true })
+
 const M = { as: master }
 const me = '00000000-0000-4000-8000-000000000000'
 const anId: unknown = expect.any(String)
@@ -326,6 +329,35 @@ describe('sentryPlugin', () => {
 // What `Sentry.init` set, after it ran.
 const strategy = () => getAsyncContextStrategy(getMainCarrier())
 
+describe('sentryPlugin beside another version of @sentry/core', () => {
+	beforeEach(async () => {
+		warnings.length = 0
+		// Another version's copy reads its own carrier, which Sentry.init
+		// never set (#387).
+		vi.mocked(getMainCarrier).mockReturnValue({})
+		await start()
+	})
+	afterEach(async () => {
+		vi.mocked(getMainCarrier).mockRestore()
+		await app.stop()
+	})
+
+	it('nests its spans with the copy @sentry/node uses', async () => {
+		const spans = await trace(async () => countPosts.run(M))
+		expect(spans).toStrictEqual([
+			{ op: 'ultimabase.function', name: 'countPosts', parent: 'request' },
+			{ op: 'ultimabase.hook', name: 'Post.beforeFind', parent: 'Post.count' },
+			{
+				op: 'ultimabase.hook',
+				name: 'Post.beforeFind (watch)',
+				parent: 'Post.count',
+			},
+			{ op: 'ultimabase.operation', name: 'Post.count', parent: 'countPosts' },
+		])
+		expect(warnings).toStrictEqual([])
+	})
+})
+
 describe('sentryPlugin without Sentry’s store', () => {
 	let binding: ReturnType<typeof strategy>['getTracingChannelBinding']
 	beforeEach(async () => {
@@ -352,7 +384,7 @@ describe('sentryPlugin without Sentry’s store', () => {
 			{ op: 'ultimabase.operation', name: 'Post.count', parent: 'request' },
 		])
 		expect(warnings).toStrictEqual([
-			'Sentry’s spans of UltimaBase are flat: the application has two versions of @sentry/core; deduplicate them.',
+			`Sentry’s spans of UltimaBase are flat: @sentry/node ${Sentry.SDK_VERSION} binds no store to tracing channels.`,
 		])
 	})
 })

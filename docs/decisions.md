@@ -22107,10 +22107,14 @@ Choice: builds on D-360; D-92 for its dependency.
 6. Outside `NODE_ENV=test`, the plugin warns at start when `Sentry.init`
    has not run, and does nothing else: a development machine without a DSN
    starts as before.
-7. `@sentry/node` `^11.11.0` is a peer dependency, the application's own;
-   `@sentry/core` `^11.11.0` is a dependency, for the store of 3. Sentry
-   keeps that store per version, so two versions of `@sentry/core` in one
-   application give the flat spans of 3, and the warning names the fix.
+7. `@sentry/node` `^11.11.0` is a peer dependency, the application's own.
+   The store of 3 is read through the `@sentry/core` that `@sentry/node`
+   itself loads, resolved from its directory: Sentry keeps that store per
+   version, and a copy of the plugin's own drifted from it whenever the
+   application upgraded Sentry, which made the spans flat. The plugin has
+   no dependency on `@sentry/core`; the warning of 3 now means the
+   application's `@sentry/node` binds no store to tracing channels
+   (amended 2026-11-28, #387).
 
 Why:
 
