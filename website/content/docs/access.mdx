@@ -381,6 +381,11 @@ A client's filter refused as `INVALID_QUERY` answers `BAD_USER_INPUT`, a
   throws `A read rule returns a boolean or a filter.` or `A write rule returns
 a boolean or a filter.` A field rule returns a boolean:
   `A field rule returns a boolean.`
+- A `where(...)` of a rule or of `beforeFind` refuses a key set to
+  `undefined`, which a query reads as no condition: it throws
+  `A rule's where holds undefined at team.is.` rather than let every row
+  through. A condition a rule may skip is left out:
+  `where({ ...(team === undefined ? {} : { team }) })`.
 - A field read rule cannot return a filter.
 - A virtual a field read rule hides, and the `_count` of a hidden relation,
   are typed as present.

@@ -24432,6 +24432,8 @@ const response = await fetch(`${url}/api/posts`)
 
 ## D-397: 1.0.0, the first version for production
 
+Amended by D-414.
+
 Choice: amends D-60 and D-158 point 1, and applies D-345 point 3; every
 package moves to 1.0.0.
 
@@ -25416,4 +25418,83 @@ After:
 beforeCreate: async ({ data }) => {
 	data.width = data.file.inline.size?.width
 },
+```
+
+## D-413: A rule's `where` refuses `undefined`
+
+Choice: the `where(...)` an access rule, a view or a `beforeFind` hook
+receives throws a `TypeError` when its filter holds a key set to
+`undefined`, at any depth, lists of `AND`, `OR` and `NOT` included:
+`A rule's where holds undefined at team.is. Leave a condition out rather
+than set it to undefined.` The check runs when the rule builds its filter,
+on each call; the client receives `INTERNAL`, and the message is logged.
+A security fix, it ships in a patch version, as D-397 allows.
+
+1. A query's own `where` keeps D-84: `undefined` there is no condition.
+2. Plain objects and arrays are walked; any other value (a `Date`, a
+   `Decimal`) is a value, not a condition.
+3. `null` keeps its meaning.
+
+Why: in a rule, `undefined` is almost always a value not loaded yet, and it
+opens every row with nothing failing. A shared filter module caught in an
+import cycle reads its binding as `undefined` under a test runner's module
+transform or a CommonJS bundle (native ESM throws instead), and a rule
+written with an optional caller field does the same. Failing closed turns a
+silent leak into an error the first query shows.
+
+Rejected:
+
+- Refusing `undefined` in every `where`: it reverses D-84, which partial
+  search functions rely on.
+- Evaluating each rule at startup with a sample caller: a rule depends on
+  its caller, so a sample proves nothing about the real ones.
+- An `ifDefined()` helper: a spread already leaves a condition out.
+
+Example:
+
+```ts
+// Before: memberOfTeam is undefined in a cycle; every caller reads every note
+read: signedIn(({ where }) => where({ team: { is: memberOfTeam } })),
+
+// After: the same rule throws on its first call
+//   A rule's where holds undefined at team.is. Leave a condition out rather
+//   than set it to undefined.
+
+// A condition the rule may skip is left out
+read: signedIn(({ caller, where }) => {
+	const team = caller.user.team
+	return where({ ...(team === undefined ? {} : { team: { id: team } }) })
+}),
+```
+
+## D-414: A type that misdescribes a value is a bug, fixed in a minor
+
+Choice: amends D-397 point 2. A type that describes a value the code never
+receives at run time is a bug. Its fix ships in a minor version, even when
+code that compiled must then change, such as a narrowing where the type
+grows to `unknown`. Its changeset says what may no longer compile and what
+to write instead. A change of what the code receives at run time stays
+breaking.
+
+Why: code written against such a type compiled, but read a value that was
+not there; keeping the wrong type until a major version would keep every
+new application writing that code. D-412 is the first: a hook's `data`
+read what the caller sent, while it held what validation gave.
+
+Rejected: holding D-412 for 2.0, reverted from `main` meanwhile; the
+applications would keep casting in their hooks until then.
+
+Example:
+
+```ts
+// Before 1.1: compiled
+beforeCreate: ({ data }) => {
+	const label: JsonValue | undefined = data.meta
+}
+
+// From 1.1: a json field without a schema reads unknown, as its record
+// does; the hook narrows it, or the field gets a schema
+beforeCreate: ({ data }) => {
+	const label = typeof data.meta === 'string' ? data.meta : undefined
+}
 ```
