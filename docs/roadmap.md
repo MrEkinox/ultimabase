@@ -4,8 +4,8 @@ The path from the restart to the features of the previous base, then beyond.
 Each phase ends on a measurable exit criterion; the next phase starts once it
 is proven. The commit that meets a criterion ticks it here.
 
-Status: **Phase 8**. Phase 7 is closed: every feature of the previous base
-has an example. 1.0.0 is the first version for production (D-397).
+Status: **Beyond**. Phase 8 is closed: `npm create ultimabase` installs 1.0.0
+from `latest`, and every version before it is deprecated (D-397).
 
 What a user would notice of the phases below is on the website's roadmap
 page, `website/content/docs/roadmap.mdx`; a commit that changes such an item
@@ -321,7 +321,7 @@ Exit: every feature of the previous base has an example, in far fewer lines.
 - [x] Every package audited before 1.0.
 - [x] Decide 1.0: semver from it, a section of the upgrade page for each
       major version, checked by the repository test (D-397).
-- [ ] 1.0.0 published, and every version before it deprecated on npm.
+- [x] 1.0.0 published, and every version before it deprecated on npm.
 
 Exit: `npm create ultimabase` installs 1.0.0 from `latest`.
 
