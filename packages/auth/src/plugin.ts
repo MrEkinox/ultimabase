@@ -20,6 +20,7 @@ import {
 	master,
 	PublicError,
 	Refused,
+	transaction,
 } from 'ultimabase'
 import { recordingRuns } from 'ultimabase/internal'
 import manifest from '../package.json' with { type: 'json' }
@@ -72,8 +73,9 @@ export interface AuthApi {
 	/**
 	 * Opens a session for `userId`, and sets its cookie when a transport's
 	 * `client` is given, ending the session the cookie it replaces held.
+	 * `method` is the sign-in method's name, which `onSignIn` reads (D-410).
 	 */
-	signIn(userId: string, client?: Client): Promise<Opened>
+	signIn(userId: string, client?: Client, method?: string): Promise<Opened>
 	/** Ends every session of a user. */
 	revokeSessions(userId: string): Promise<void>
 	/** Refuses a user command unless `caller` is Master or the user `id`. */
@@ -95,10 +97,25 @@ export interface AuthApi {
 	liveSessions(ids: readonly string[]): Promise<ReadonlySet<string>>
 }
 
-/** `authPlugin()`'s options (D-165). */
+/** What `onSignIn` receives (D-410). */
+export interface SignIn {
+	/** The user's row, read as Master. */
+	readonly user: UserOf<Register>
+	/** The transport's client; `undefined` when server code signs in. */
+	readonly client: Client | undefined
+	/** The sign-in method's name, as `linkAccount` takes it, if given. */
+	readonly method: string | undefined
+}
+
+/** `authPlugin()`'s options (D-165, D-410). */
 export interface AuthOptions {
 	/** How long sessions last, in milliseconds: 30 and 365 days by default. */
 	readonly sessions?: Partial<Durations>
+	/**
+	 * Runs before any sign-in method opens a session, in its transaction: a
+	 * throw refuses the sign-in and rolls back what the function wrote.
+	 */
+	readonly onSignIn?: (signIn: SignIn) => void | Promise<void>
 }
 
 /** auth's commands on the user model (D-113). */
@@ -162,6 +179,27 @@ function usersOf(
 		)
 	}
 	return first
+}
+
+/** Runs `onSignIn` on the user `userId`, then opens its session (D-410). */
+async function guarded(
+	onSignIn: NonNullable<AuthOptions['onSignIn']>,
+	{ users, durations }: Pick<State, 'users' | 'durations'>,
+	{ userId, client, method }: { userId: string } & Omit<SignIn, 'user'>,
+): Promise<Opened> {
+	return transaction(async () => {
+		// A transport's queries are untyped; this is the user model's row.
+		const user: unknown = await users.queries.findUnique(
+			{ where: { id: userId } },
+			M,
+		)
+		if (user === null) {
+			throw new PublicError('NOT_FOUND', `User ${userId} does not exist.`)
+		}
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the user model is the one the application registers (D-62, D-80).
+		await onSignIn({ user: user as UserOf<Register>, client, method })
+		return openSession(userId, durations)
+	})
 }
 
 /** A session token's caller, read; `undefined` for an unknown one. */
@@ -243,10 +281,13 @@ const auth = definePlugin<Auth>({
 		// The cookie goes when its session can live no longer.
 		const maxAge = Math.min(Math.ceil(durations.longest / 1000), cookieAge)
 		return {
-			signIn: async (userId, client) => {
+			signIn: async (userId, client, method) => {
 				needsCookies(client)
 				const replaced = client?.cookies.get(cookie.name)
-				const opened = await openSession(userId, durations)
+				const { onSignIn } = context.options
+				const opened = await (onSignIn === undefined
+					? openSession(userId, durations)
+					: guarded(onSignIn, { users, durations }, { userId, client, method }))
 				client?.cookies.set(cookie.name, opened.token, {
 					...cookie.options,
 					maxAge,

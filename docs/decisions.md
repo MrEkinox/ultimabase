@@ -5344,7 +5344,7 @@ const { count } = await Notification.deleteMany(
 
 ## D-112: auth's sessions, Identify and the API of sign-in methods
 
-Amended by D-113, D-115, D-160, D-164 and D-165.
+Amended by D-113, D-115, D-160, D-164, D-165 and D-410.
 
 Choice: completes D-33, D-39, D-62, D-79 and D-106.
 
@@ -25193,4 +25193,125 @@ const { gone } = await push.send([recipient.id], {
 	url: `/chats/${chat.id}`,
 	tag: `chat-${chat.id}`,
 })
+```
+
+## D-410: auth's `onSignIn`, run before a session opens
+
+Choice: `authPlugin({ onSignIn })` runs the application's function each time
+a session is about to open, by any sign-in method. A throw refuses the
+sign-in; otherwise the function can record it.
+
+1. `AuthOptions` gains
+   `onSignIn?: (signIn: SignIn) => void | Promise<void>`, where `SignIn`
+   is `{ user, client, method }`:
+   - `user`, the user's row read as Master, every field, typed
+     `UserOf<Register>`;
+   - `client`, the transport's client, with its `address`; `undefined`
+     when server code signs in, as the `User.signIn` command without a
+     client;
+   - `method`, the sign-in method's name, as `linkAccount` takes it
+     (`'password'`), or `undefined` when its plugin gives none.
+2. `AuthApi.signIn(userId, client?, method?)` gains its third argument.
+   password passes `'password'` from `signUp`, `signIn`, `changePassword`
+   and the `User.signIn` command. Another sign-in method passes its own
+   name; one that passes none still works, with `method: undefined`.
+3. `signIn` reads the user, runs `onSignIn` and opens the session in one
+   `transaction()` (D-36), before it sets the cookie or ends the session
+   the cookie replaces. A throw rolls back the function's writes, opens no
+   session, sets no cookie and leaves the replaced one as it was. Without
+   `onSignIn`, `signIn` reads nothing more than today.
+4. A `PublicError` thrown reaches the client as any function's error does,
+   with its code, message and `details`; the codes are the application's
+   own, as `ACCOUNT_BANNED`. Any other error is an `INTERNAL`, logged.
+5. password checks the password first: someone without it gets
+   `INVALID_CREDENTIALS` and never learns that the account is refused. A
+   right password ends the attempts counted for its email and address
+   (D-114) before `onSignIn` runs, so a refusal does not count toward the
+   limit.
+6. `onSignIn` guards the sessions that open, not the sessions that exist:
+   nothing runs when a request reads a session. An application that bans
+   a user ends its sessions with `User.revokeSessions({ id })` in the same
+   transaction, which also ends its live queries and sockets (D-332).
+
+Why: an application suspends or bans users, and nothing stopped a banned
+user from signing in again right after its sessions were revoked. A
+function in front of password's `signIn` leaves the plugin's own open, and
+tells whether an email exists to anyone. An application can also have a
+legal duty to keep who signed in, from which address and when, and only
+auth sees every session open with its client. One hook serves both: it
+runs at the one place every method goes through, with the user and the
+address.
+
+Rejected:
+
+- Checking on each session read, as the issue proposed: a read on every
+  request for a case the application already closes with
+  `revokeSessions`, and a cached caller (D-332) would still need a feed.
+- Two options, a guard returning `true` or a refusal and a separate
+  `onSessionOpened`: two hooks at the same point, and a returned refusal
+  where a `PublicError` already carries a code and details.
+- A `flow` (`'signUp'`, `'signIn'`, `'changePassword'`) besides `method`:
+  no need for it yet; the record keeps who, from where and when.
+- A required `method`: it breaks every sign-in method written against
+  `signIn(userId, client?)`, a major version for a name.
+- A built-in sign-in log with its retention: the retention period is a
+  legal choice that differs between countries, and the application owns
+  its record model and its purge job.
+
+Example, before:
+
+```ts
+// the application's own sign-in, in front of password's
+export const appSignIn = defineFunction({
+	name: 'appSignIn',
+	input: z.object({ email: z.email(), password: z.string() }),
+	output: SignedIn,
+	run: async ({ input, client }) => {
+		const user = await User.findUnique(
+			{ where: { email: input.email } },
+			{ as: master },
+		)
+		// Says the account exists, to anyone, without the password.
+		if (user !== null && user.bannedAt !== null) {
+			throw new PublicError('ACCOUNT_BANNED', 'This account is banned.')
+		}
+		return User.signIn(input, { client })
+	},
+}).with({ access: allow.public })
+// password's own signIn stays open, and no sign-in is recorded
+```
+
+After:
+
+```ts
+authPlugin({
+	onSignIn: async ({ user, client, method }) => {
+		if (user.bannedAt !== null) {
+			throw new PublicError('ACCOUNT_BANNED', 'This account is banned.')
+		}
+		if (user.suspendedUntil !== null && user.suspendedUntil > new Date()) {
+			throw new PublicError('ACCOUNT_SUSPENDED', 'This account is suspended.', {
+				details: { until: user.suspendedUntil.toISOString() },
+			})
+		}
+		await SignInRecord.create(
+			{ data: { userId: user.id, address: client?.address ?? '', method } },
+			{ as: master },
+		)
+	},
+})
+
+// banning a user
+await transaction(async () => {
+	await User.update(
+		{ where: { id }, data: { bannedAt: new Date() } },
+		{ as: master },
+	)
+	await User.revokeSessions({ id }, { as: master })
+})
+
+// the client, after the right password
+// { "errors": [{ "message": "This account is suspended.",
+//   "extensions": { "code": "ACCOUNT_SUSPENDED",
+//     "details": { "until": "2026-12-01T00:00:00.000Z" } } }] }
 ```
