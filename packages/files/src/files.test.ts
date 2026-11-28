@@ -613,6 +613,26 @@ describe('a write', () => {
 		expect(storage.objects.size).toBe(0)
 	})
 
+	it('gives the hooks the file, so a field derives from it in the same write', async () => {
+		await start()
+		const { id: first } = await cover('first.png')
+		const { id } = await Post.create(
+			{ data: { title: 'a', cover: first } },
+			{ as: alice },
+		)
+		const named = async () =>
+			(await Post.findUnique({ where: { id } }, M))?.coverName
+		expect(await named()).toBe('first.png')
+		const { id: second } = await cover('second.png')
+		const where = { id }
+		await Post.update({ where, data: { cover: second } }, { as: alice })
+		expect(await named()).toBe('second.png')
+		await Post.update({ where, data: { title: 'b' } }, { as: alice })
+		expect(await named()).toBe('second.png')
+		await Post.update({ where, data: { cover: null } }, { as: alice })
+		expect(await named()).toBeNull()
+	})
+
 	it('deletes a deleted row’s files after the commit', async () => {
 		const { storage } = await start()
 		const { id } = await cover()

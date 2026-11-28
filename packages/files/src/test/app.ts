@@ -50,6 +50,8 @@ export const Post = defineModel({
 		}),
 		doc: file({ optional: true, accept: ['application/pdf', 'text/csv'] }),
 		attachments: file({ list: true, maxSize: 1024 }),
+		// Derived from the cover's inline value in the same write (D-412).
+		coverName: f.string({ optional: true }),
 	}),
 }).with({
 	access: {
@@ -57,6 +59,16 @@ export const Post = defineModel({
 		create: allow.public,
 		update: allow.public,
 		delete: allow.public,
+	},
+	hooks: {
+		beforeCreate: ({ data }) => {
+			data.coverName = data.cover?.inline.named ?? null
+		},
+		beforeUpdate: ({ data }) => {
+			if (data.cover !== undefined) {
+				data.coverName = data.cover?.inline.named ?? null
+			}
+		},
 	},
 })
 
