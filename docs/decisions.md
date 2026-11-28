@@ -4760,9 +4760,14 @@ startsWith, endsWith }`, `is`/`isNot`, `some`/`every`/`none`,
    validated, Master's included, when its fields of one response key,
    merged as GraphQL merges them, fragments included, make more than 1,000
    pairs: graphql-js's overlapping-fields rule compares every two of them,
-   and 180 copies of `p: posts(first: i) { totalCount }` took 460 ms. The
-   pairs within a fragment count once, where it is defined; a chain of
-   fragments that spread each other and merge their fields counts more than
+   and 180 copies of `p: posts(first: i) { totalCount }` took 460 ms. Two
+   identical leaves (same name, alias, arguments and directives, no
+   selection) count for a twentieth of a pair: they take about 0.05 µs, and
+   the `id` and `__typename` of colocated fragments reached the bound. The
+   refusal names the key that costs the most, how many times it repeats and
+   the pairs (amended 2026-11-28). The pairs within a fragment count once,
+   where it is defined; a chain of fragments that spread each other and
+   merge their fields counts more than
    the rule compares, and is refused past about a dozen. A document of a
    caller other than Master with more than 20 root fields, a `totalCount`
    counting one more, is refused before it runs: each is a query or a write
