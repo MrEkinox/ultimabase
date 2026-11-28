@@ -249,4 +249,8 @@ export const sdkBilling = (client: Stripe): BillingGateway => ({
 			})
 			await client.subscriptions.update(id, { default_payment_method: '' })
 		}),
+	cancelAtPeriodEnd: async (id) =>
+		guarded(id, async () => {
+			await client.subscriptions.update(id, { cancel_at_period_end: true })
+		}),
 })
