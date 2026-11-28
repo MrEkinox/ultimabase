@@ -51,9 +51,12 @@ export type {
 	FieldShapes,
 	ModelFields,
 	ModelIndexes,
+	ModelUses,
 	ModelOf,
 } from './define-model.ts'
 export { AppUser } from './app-user.ts'
+export { copyOf } from './plugin-copies.ts'
+export type { UserFunctions } from './user-functions.ts'
 export { defineModel } from './define-model.ts'
 export type {
 	Codes,

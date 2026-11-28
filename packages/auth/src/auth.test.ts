@@ -1,5 +1,5 @@
 // `authPlugin()` and `defineUser` (D-112, D-113): a session's token by Bearer
-// or cookie, its lifetime, sign-out, revocation, `viewer`, linked accounts,
+// or cookie, its lifetime, sign-out, revocation, `userViewer`, linked accounts,
 // the one user model and the warning without a sign-in method.
 import { graphqlPlugin } from '@ultimabase/graphql'
 import { get } from 'node:http'
@@ -8,9 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Adapter, Caller, PluginTypes } from 'ultimabase'
 import { defineApp, defineModel, definePlugin, memory } from 'ultimabase'
 import { completedCaller, recording } from 'ultimabase/internal'
-import { AuthAccount } from './accounts.ts'
 import { authPlugin } from './index.ts'
-import { AuthSession } from './sessions.ts'
 import {
 	bearer,
 	callerOf,
@@ -26,6 +24,8 @@ import {
 	socket,
 	started,
 	User,
+	UserAuthAccount,
+	UserAuthSession,
 } from './test/app.ts'
 
 let stop: (() => Promise<void>) | undefined
@@ -40,12 +40,12 @@ function signingOutOnRenewal(): Adapter {
 	const database = memory()
 	type Write = Parameters<Adapter['write']>[0]
 	const signOut: Write = {
-		changes: [{ kind: 'delete', model: 'AuthSession', where: {} }],
+		changes: [{ kind: 'delete', model: 'UserAuthSession', where: {} }],
 	}
 	// The renewal loads no row: its locked check stands for it (D-341).
 	const renews = (write: Write): boolean =>
 		write.checks?.some(
-			(check) => check.model === 'AuthSession' && check.lock === 'update',
+			(check) => check.model === 'UserAuthSession' && check.lock === 'update',
 		) ?? false
 	return {
 		start: async (schema, logger) => database.start(schema, logger),
@@ -154,7 +154,7 @@ describe('a session', () => {
 	it('stores the token’s digest only', async () => {
 		const { url, ada } = await server()
 		const { token } = await signIn(url, ada.id)
-		const [session] = await AuthSession.findMany(
+		const [session] = await UserAuthSession.findMany(
 			{ include: { user: { select: { id: true } } } },
 			M,
 		)
@@ -174,7 +174,7 @@ describe('the caller’s session (D-407)', () => {
 		const { url, ada } = await server()
 		const first = await signIn(url, ada.id)
 		const second = await signIn(url, ada.id)
-		const sessions = await AuthSession.findMany(
+		const sessions = await UserAuthSession.findMany(
 			{ orderBy: { createdAt: 'asc' } },
 			M,
 		)
@@ -196,7 +196,7 @@ describe('the caller’s session (D-407)', () => {
 		const bob = await User.create({ data: { email: 'bob@example.com' } }, M)
 		await signIn(url, ada.id)
 		await signIn(url, bob.id)
-		const sessions = await AuthSession.findMany(
+		const sessions = await UserAuthSession.findMany(
 			{ include: { user: { select: { id: true } } } },
 			M,
 		)
@@ -221,7 +221,7 @@ describe('a session’s lifetime', () => {
 		const now = Date.now()
 		vi.spyOn(Date, 'now').mockReturnValue(now + 30 * day + 1)
 		expect((await callerOf(url, bearer(token))).status).toBe(401)
-		expect(await AuthSession.count({}, M)).toBe(0)
+		expect(await UserAuthSession.count({}, M)).toBe(0)
 	})
 
 	it('is renewed when used with less than 15 days left', async () => {
@@ -230,20 +230,20 @@ describe('a session’s lifetime', () => {
 		const now = Date.now()
 		vi.spyOn(Date, 'now').mockReturnValue(now + 20 * day)
 		expect((await callerOf(url, bearer(token))).status).toBe(200)
-		const [renewed] = await AuthSession.findMany({}, M)
+		const [renewed] = await UserAuthSession.findMany({}, M)
 		expect(renewed?.expiresAt.getTime()).toBe(now + 50 * day)
 	})
 
 	it('ends one year after its sign-in, however often it is used', async () => {
 		const { url, ada } = await server()
 		const { token } = await signIn(url, ada.id)
-		const [opened] = await AuthSession.findMany({}, M)
+		const [opened] = await UserAuthSession.findMany({}, M)
 		const now = opened?.createdAt.getTime() ?? 0
 		for (let used = 20; used < 365; used += 20) {
 			vi.spyOn(Date, 'now').mockReturnValue(now + used * day)
 			expect((await callerOf(url, bearer(token))).status).toBe(200)
 		}
-		const [renewed] = await AuthSession.findMany({}, M)
+		const [renewed] = await UserAuthSession.findMany({}, M)
 		expect(renewed?.expiresAt.getTime()).toBe(now + 365 * day)
 		// Renewed to its end on day 340, it is not written again on day 360.
 		expect(renewed?.updatedAt.getTime()).toBe(now + 340 * day)
@@ -267,7 +267,7 @@ describe('a session’s lifetime', () => {
 			recording(async () =>
 				given.identify?.(new Request(url, { headers: bearer(token) })),
 			)
-		const [opened] = await AuthSession.findMany({}, M)
+		const [opened] = await UserAuthSession.findMany({}, M)
 		expect((await identified()).expires).toStrictEqual(opened?.expiresAt)
 		const now = Date.now()
 		vi.spyOn(Date, 'now').mockReturnValue(now + 20 * day)
@@ -283,10 +283,10 @@ describe('a session’s lifetime', () => {
 		const { reads } = await recording(async () =>
 			given.identify?.(new Request(url, { headers: bearer(token) })),
 		)
-		const [session] = await AuthSession.findMany({}, M)
+		const [session] = await UserAuthSession.findMany({}, M)
 		expect(reads.map(({ model, ids }) => ({ model, ids }))).toEqual(
 			expect.arrayContaining([
-				{ model: 'AuthSession', ids: [session?.id] },
+				{ model: 'UserAuthSession', ids: [session?.id] },
 				{ model: 'User', ids: [ada.id] },
 			]),
 		)
@@ -295,10 +295,10 @@ describe('a session’s lifetime', () => {
 	it('keeps its end when used with more than 15 days left', async () => {
 		const { url, ada } = await server()
 		const { token } = await signIn(url, ada.id)
-		const [opened] = await AuthSession.findMany({}, M)
+		const [opened] = await UserAuthSession.findMany({}, M)
 		vi.spyOn(Date, 'now').mockReturnValue(Date.now() + day)
 		expect((await callerOf(url, bearer(token))).status).toBe(200)
-		const [used] = await AuthSession.findMany({}, M)
+		const [used] = await UserAuthSession.findMany({}, M)
 		expect(used?.expiresAt).toStrictEqual(opened?.expiresAt)
 	})
 
@@ -316,10 +316,10 @@ describe('a session’s lifetime', () => {
 	it('over a WebSocket, fails and leaves the sessions as they were', async () => {
 		const { url, ada } = await server()
 		const { token } = await signIn(url, ada.id)
-		const [held] = await AuthSession.findMany({}, M)
-		const signing = given.auth?.signIn(ada.id, socket(token))
+		const [held] = await UserAuthSession.findMany({}, M)
+		const signing = given.auth?.signIn('User', ada.id, socket(token))
 		await expect(signing).rejects.toMatchObject(overSocket)
-		expect(await AuthSession.findMany({}, M)).toStrictEqual([held])
+		expect(await UserAuthSession.findMany({}, M)).toStrictEqual([held])
 		expect((await callerOf(url, bearer(token))).status).toBe(200)
 	})
 
@@ -330,7 +330,7 @@ describe('a session’s lifetime', () => {
 		await signIn(url, bob.id)
 		vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 31 * day)
 		await signIn(url, ada.id)
-		expect(await AuthSession.count({}, M)).toBe(1)
+		expect(await UserAuthSession.count({}, M)).toBe(1)
 	})
 })
 
@@ -346,15 +346,15 @@ describe('sessions an application sets', () => {
 	it('end a lifetime after their last use, renewed with half of it left', async () => {
 		const { url, ada } = await shorter()
 		const { token } = await signIn(url, ada.id)
-		const [opened] = await AuthSession.findMany({}, M)
+		const [opened] = await UserAuthSession.findMany({}, M)
 		const now = (opened?.expiresAt.getTime() ?? 0) - 8 * hour
 		vi.spyOn(Date, 'now').mockReturnValue(now + 3 * hour)
 		expect((await callerOf(url, bearer(token))).status).toBe(200)
-		const [kept] = await AuthSession.findMany({}, M)
+		const [kept] = await UserAuthSession.findMany({}, M)
 		expect(kept?.expiresAt.getTime()).toBe(now + 8 * hour)
 		vi.spyOn(Date, 'now').mockReturnValue(now + 5 * hour)
 		expect((await callerOf(url, bearer(token))).status).toBe(200)
-		const [renewed] = await AuthSession.findMany({}, M)
+		const [renewed] = await UserAuthSession.findMany({}, M)
 		expect(renewed?.expiresAt.getTime()).toBe(now + 13 * hour)
 		vi.spyOn(Date, 'now').mockReturnValue(now + 13 * hour + 1)
 		expect((await callerOf(url, bearer(token))).status).toBe(401)
@@ -366,13 +366,13 @@ describe('sessions an application sets', () => {
 		expect(signed.setCookie).toBe(
 			`ultimabase_session=${signed.token}; Max-Age=86400; Path=/; HttpOnly; SameSite=Lax`,
 		)
-		const [opened] = await AuthSession.findMany({}, M)
+		const [opened] = await UserAuthSession.findMany({}, M)
 		const now = opened?.createdAt.getTime() ?? 0
 		for (let used = 5; used <= 20; used += 5) {
 			vi.spyOn(Date, 'now').mockReturnValue(now + used * hour)
 			expect((await callerOf(url, bearer(signed.token))).status).toBe(200)
 		}
-		const [renewed] = await AuthSession.findMany({}, M)
+		const [renewed] = await UserAuthSession.findMany({}, M)
 		expect(renewed?.expiresAt.getTime()).toBe(now + day)
 		vi.spyOn(Date, 'now').mockReturnValue(now + day + 1)
 		expect((await callerOf(url, bearer(signed.token))).status).toBe(401)
@@ -442,7 +442,7 @@ describe('signing out', () => {
 			})
 			expect((await callerOf(url, bearer(token))).status).toBe(401)
 		}
-		expect(await AuthSession.count({}, M)).toBe(0)
+		expect(await UserAuthSession.count({}, M)).toBe(0)
 	})
 
 	it('ends the session of a caller its plugins completed', async () => {
@@ -471,7 +471,7 @@ describe('signing out', () => {
 		const headers = { ...bearer(first.token), ...cookie(second.token) }
 		const signedOut = await signOut(url, headers)
 		expect(signedOut.setCookie).toStrictEqual([cleared])
-		expect(await AuthSession.count({}, M)).toBe(0)
+		expect(await UserAuthSession.count({}, M)).toBe(0)
 	})
 
 	it('ends only the request’s session', async () => {
@@ -515,26 +515,32 @@ describe('signing out', () => {
 	})
 })
 
-describe('viewer', () => {
+describe('userViewer', () => {
 	it('is the caller’s user, read as the caller', async () => {
 		const { url, ada } = await server()
 		await User.update({ where: { id: ada.id }, data: { note: 'private' } }, M)
 		const { token } = await signIn(url, ada.id)
-		const read = await graphqlOf(url, '{ viewer { id email } }', bearer(token))
+		const read = await graphqlOf(
+			url,
+			'{ userViewer { id email } }',
+			bearer(token),
+		)
 		expect(read.body).toStrictEqual({
-			data: { viewer: { id: ada.id, email: ada.email } },
+			data: { userViewer: { id: ada.id, email: ada.email } },
 		})
 		const caller: Caller = { kind: 'user', user: ada }
-		const viewed = await functionNamed('viewer').run(undefined, { as: caller })
+		const viewed = await functionNamed('userViewer').run(undefined, {
+			as: caller,
+		})
 		expect(viewed).toMatchObject({ id: ada.id, email: ada.email })
 		expect(viewed).not.toHaveProperty('note')
 	})
 
 	it('is null when anonymous, as Master, or when the rule refuses the row', async () => {
 		const { url } = await server()
-		const read = await graphqlOf(url, '{ viewer { id } }')
-		expect(read.body).toStrictEqual({ data: { viewer: null } })
-		const viewer = functionNamed('viewer')
+		const read = await graphqlOf(url, '{ userViewer { id } }')
+		expect(read.body).toStrictEqual({ data: { userViewer: null } })
+		const viewer = functionNamed('userViewer')
 		await expect(viewer.run(undefined, M)).resolves.toBeNull()
 		const ghost: Caller = { kind: 'user', user: { id: 'ghost' } }
 		await expect(viewer.run(undefined, { as: ghost })).resolves.toBeNull()
@@ -558,7 +564,7 @@ describe('revoking', () => {
 		const { url, ada } = await server()
 		await signIn(url, ada.id)
 		await User.delete({ where: { id: ada.id } }, M)
-		expect(await AuthSession.count({}, M)).toBe(0)
+		expect(await UserAuthSession.count({}, M)).toBe(0)
 	})
 
 	it('is the command User.revokeSessions, as Master or as the user', async () => {
@@ -595,12 +601,12 @@ describe('linked accounts', () => {
 	it('find the user a method’s subject signs in as', async () => {
 		const { ada } = await server()
 		const auth = given.auth
-		await auth?.linkAccount(ada.id, 'password', 'ada@example.com')
+		await auth?.linkAccount('User', ada.id, 'password', 'ada@example.com')
 		await expect(
-			auth?.accountOf('password', 'ada@example.com'),
+			auth?.accountOf('User', 'password', 'ada@example.com'),
 		).resolves.toStrictEqual({ userId: ada.id })
 		await expect(
-			auth?.accountOf('google', 'ada@example.com'),
+			auth?.accountOf('User', 'google', 'ada@example.com'),
 		).resolves.toBeUndefined()
 	})
 
@@ -608,43 +614,54 @@ describe('linked accounts', () => {
 		const { ada } = await server()
 		const grace = await User.create({ data: { email: 'grace@example.com' } }, M)
 		const auth = given.auth
-		await auth?.linkAccount(grace.id, 'password', 'grace@example.com')
-		await auth?.linkAccount(ada.id, 'google', '1234')
-		await auth?.linkAccount(ada.id, 'password', 'ada@example.com')
-		await expect(auth?.subjectOf(ada.id, 'password')).resolves.toBe(
+		await auth?.linkAccount('User', grace.id, 'password', 'grace@example.com')
+		await auth?.linkAccount('User', ada.id, 'google', '1234')
+		await auth?.linkAccount('User', ada.id, 'password', 'ada@example.com')
+		await expect(auth?.subjectOf('User', ada.id, 'password')).resolves.toBe(
 			'ada@example.com',
 		)
-		await expect(auth?.subjectOf(ada.id, 'github')).resolves.toBeUndefined()
+		await expect(
+			auth?.subjectOf('User', ada.id, 'github'),
+		).resolves.toBeUndefined()
 	})
 
 	it('unlink one method’s account, and none linked is no error', async () => {
 		const { ada } = await server()
 		const auth = given.auth
-		await auth?.linkAccount(ada.id, 'google', '1234')
-		await auth?.linkAccount(ada.id, 'password', 'ada@example.com')
-		await auth?.unlinkAccount(ada.id, 'password')
-		await auth?.unlinkAccount(ada.id, 'github')
-		await expect(auth?.subjectOf(ada.id, 'password')).resolves.toBeUndefined()
-		await expect(auth?.subjectOf(ada.id, 'google')).resolves.toBe('1234')
+		await auth?.linkAccount('User', ada.id, 'google', '1234')
+		await auth?.linkAccount('User', ada.id, 'password', 'ada@example.com')
+		await auth?.unlinkAccount('User', ada.id, 'password')
+		await auth?.unlinkAccount('User', ada.id, 'github')
+		await expect(
+			auth?.subjectOf('User', ada.id, 'password'),
+		).resolves.toBeUndefined()
+		await expect(auth?.subjectOf('User', ada.id, 'google')).resolves.toBe(
+			'1234',
+		)
 	})
 
 	it('take a method’s subject once', async () => {
 		const { ada } = await server()
 		const grace = await User.create({ data: { email: 'grace@example.com' } }, M)
-		await given.auth?.linkAccount(ada.id, 'password', 'ada@example.com')
-		await given.auth?.linkAccount(ada.id, 'google', '1234')
+		await given.auth?.linkAccount('User', ada.id, 'password', 'ada@example.com')
+		await given.auth?.linkAccount('User', ada.id, 'google', '1234')
 		await expect(
-			given.auth?.linkAccount(grace.id, 'password', 'ada@example.com'),
+			given.auth?.linkAccount('User', grace.id, 'password', 'ada@example.com'),
 		).rejects.toMatchObject({ code: 'UNIQUE_VIOLATION' })
 	})
 
 	it('go with the user', async () => {
 		const { ada } = await server()
 		const grace = await User.create({ data: { email: 'grace@example.com' } }, M)
-		await given.auth?.linkAccount(ada.id, 'password', 'ada@example.com')
-		await given.auth?.linkAccount(grace.id, 'password', 'grace@example.com')
+		await given.auth?.linkAccount('User', ada.id, 'password', 'ada@example.com')
+		await given.auth?.linkAccount(
+			'User',
+			grace.id,
+			'password',
+			'grace@example.com',
+		)
 		await User.delete({ where: { id: ada.id } }, M)
-		const left = await AuthAccount.findMany(
+		const left = await UserAuthAccount.findMany(
 			{ include: { user: { select: { id: true } } } },
 			M,
 		)
@@ -653,33 +670,27 @@ describe('linked accounts', () => {
 })
 
 describe('the user model', () => {
-	it('is required', async () => {
-		const app = defineApp({
-			database: memory(),
-			plugins: [httpPlugin({ port: 0 }), authPlugin()],
-			models: [],
-			logger: listening([]),
-		})
-		await expect(app.start()).rejects.toThrow(
-			"AuthSession.user: the auth plugin needs the application's user model, and none is declared.",
-		)
-	})
-
-	it('is declared with defineUser', async () => {
+	// The kernel copies auth's sessions and accounts for each (D-411).
+	it.each([
+		['with no model', []],
+		['when no model lists auth', ['Account']],
+	])('is required: startup stops %s', async (_, names) => {
 		const users = definePlugin({ name: 'users', userModel: true })
-		const Account = defineModel({
-			name: 'Account',
-			use: [users.use()],
-			fields: (f) => ({ name: f.string() }),
-		})
+		const models = names.map((name) =>
+			defineModel({
+				name,
+				use: [users.use()],
+				fields: (f) => ({ name: f.string() }),
+			}),
+		)
 		const app = defineApp({
 			database: memory(),
 			plugins: [httpPlugin({ port: 0 }), users.plugin(), authPlugin()],
-			models: [Account],
+			models,
 			logger: listening([]),
 		})
 		await expect(app.start()).rejects.toThrow(
-			'authPlugin() needs a user model: declare it with defineUser.',
+			'AuthSession: the auth plugin needs a user model whose use lists it, and none does.',
 		)
 	})
 })
@@ -758,7 +769,7 @@ describe('the cookie', () => {
 			expect(ownPage.status).toBe(415)
 		}
 		expect((await callerOf(url, cookie(token))).status).toBe(200)
-		expect(await AuthSession.count({}, M)).toBe(1)
+		expect(await UserAuthSession.count({}, M)).toBe(1)
 	})
 
 	it('is Secure and __Host- in production, set and cleared so', async () => {

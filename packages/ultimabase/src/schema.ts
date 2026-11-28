@@ -21,6 +21,7 @@ import { installedUses } from './plugin-use.ts'
 import type { OneOfInfo } from './one-of-schema.ts'
 import { facing, oneOfOf } from './one-of-schema.ts'
 import { oneSidedOf } from './one-sided.ts'
+import { withCopies } from './plugin-copies.ts'
 import { checkOneViews, oneViewField } from './one-views.ts'
 import { checkRelations, isFiltered, viewField } from './relations.ts'
 import { checkIndexes, checkSearch } from './schema-indexes.ts'
@@ -184,9 +185,9 @@ function definitionsOf(
 	values: readonly unknown[],
 	plugins: readonly PluginCode[],
 ): {
-	readonly definitions: ReadonlyMap<string, ModelDefinition>
-	readonly names: ReadonlyMap<object, string>
-	readonly owners: ReadonlyMap<string, string | undefined>
+	readonly definitions: Map<string, ModelDefinition>
+	readonly names: Map<object, string>
+	readonly owners: Map<string, string | undefined>
 } {
 	const definitions = new Map<string, ModelDefinition>()
 	const names = new Map<object, string>()
@@ -239,7 +240,8 @@ export function resolve(
 	plugins: readonly PluginCode[] = [],
 ): Resolved {
 	const { definitions, names, owners } = definitionsOf(values, plugins)
-	const targets = targetsOf(definitions, names, owners)
+	const served = withCopies({ definitions, names, owners })
+	const targets = targetsOf(definitions, names, owners, served)
 	const links: Linked[] = []
 	const views: Linked[] = []
 	const oneOfs = new Map<string, Map<string, OneOfInfo>>()

@@ -107,6 +107,31 @@ export type ModelOf<
 > &
 	Commands<U[number], AllFields<F, U[number]>>
 
+/**
+ * Each entry's options, checked against the model's fields: a plugin's
+ * `options` may name them through `this['fields']`, `password({ signUp })`
+ * (D-411). TypeScript first checks the call before reading `fields`, while
+ * `F` is still any field name: the check waits for the real fields.
+ */
+type UseCheck<U, F> = string extends keyof F
+	? unknown
+	: {
+			readonly [I in keyof U]: U[I] extends { readonly options: object }
+				? U[I] extends ModelUse<string, infer T>
+					? ForModel<T, F> extends { readonly options: infer O }
+						? { readonly options: O }
+						: unknown
+					: unknown
+				: unknown
+		}
+
+/** `use`, whose entries' options are checked against the model's fields (D-411). */
+export type ModelUses<
+	U extends readonly ModelUse<string, PluginTypes>[],
+	F,
+	Checked extends readonly ModelUse<string, PluginTypes>[] = U,
+> = U & NoInfer<UseCheck<U, AllFields<F, Checked[number]>>>
+
 /** `indexes`, whose fields are checked against the model's (D-52). */
 export type ModelIndexes<
 	X,
@@ -125,7 +150,7 @@ export function defineModel<
 	readonly description?: string
 	/** The stored table's or collection's name (D-63). */
 	readonly dbName?: string
-	readonly use?: U
+	readonly use?: ModelUses<U, F>
 	/** The only form (D-12). */
 	readonly fields: ModelFields<F, U>
 	readonly indexes?: ModelIndexes<X, F, U>
@@ -186,12 +211,7 @@ function createModel(definition: {
 	])
 	const fields = new Map<string, FieldDefinition>()
 	addFields(name, built, fields, new Map())
-	const queries: { [operation: string]: unknown } = {}
-	for (const operation of operations) {
-		queries[operation] = async (args?: unknown, options?: unknown) =>
-			query(name, operation, args, options)
-	}
-	Object.freeze(queries)
+	const queries = queriesOf(name)
 	const { uses, commands, indexes } = usedBy(
 		name,
 		definition.use,
@@ -222,6 +242,16 @@ function createModel(definition: {
 	for (const [command, { value }] of commands) members[command] = value
 	const shared = { record, queries, commands, added: false }
 	return modelValue(shared, members)
+}
+
+/** The operations of the model named `name`, which run its queries. */
+export function queriesOf(name: string): object {
+	const queries: { [operation: string]: unknown } = {}
+	for (const operation of operations) {
+		queries[operation] = async (args?: unknown, options?: unknown) =>
+			query(name, operation, args, options)
+	}
+	return Object.freeze(queries)
 }
 
 /** What a model's values share: `.commands` adds to them once. */

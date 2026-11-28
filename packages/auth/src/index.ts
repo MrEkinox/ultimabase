@@ -10,6 +10,7 @@ export type {
 	Opened,
 	SignIn,
 } from './plugin.ts'
+export type { Kind } from './rules.ts'
 export { authPlugin } from './plugin.ts'
 export {
 	currentUser,

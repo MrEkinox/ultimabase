@@ -794,3 +794,24 @@ describe('a plugin’s models', () => {
 		}
 	})
 })
+
+// An entry's options may name the model's fields (D-411): `defineModel`
+// checks them once it knows the fields.
+type FieldName<F> = unknown extends F ? string : Extract<keyof F, string>
+type ListerOptions<F> = { readonly listed?: readonly FieldName<F>[] }
+interface Lister extends PluginTypes {
+	readonly name: 'lister'
+	readonly options: ListerOptions<this['fields']>
+}
+const lister = definePlugin<Lister>({ name: 'lister' })
+defineModel({
+	name: 'Listed',
+	use: [lister.use({ listed: ['title'] }), lens.use()],
+	fields: (f) => ({ title: f.string() }),
+})
+defineModel({
+	name: 'Unlisted',
+	// @ts-expect-error -- `biography` is not one of the model's fields.
+	use: [lister.use({ listed: ['biography'] })],
+	fields: (f) => ({ title: f.string() }),
+})

@@ -10,7 +10,8 @@ export const kept = { most: 10_000 }
 export interface Read {
 	readonly caller: Identity
 	readonly sessionId: string
-	readonly userId: string
+	/** Its user's model and id, `StaffMember:<id>` (D-411). */
+	readonly subject: string
 	readonly expiresAt: Date
 	/** When the session is next renewed, or ends: it is read again then. */
 	readonly renewAt: number
@@ -33,7 +34,7 @@ export interface Cache {
 	readonly lost: () => void
 	readonly missed: () => void
 	readonly dropToken: (token: string) => void
-	readonly dropUser: (userId: string) => void
+	readonly dropUser: (subject: string) => void
 }
 
 /** The running applications' caches, for what this process ends. */
@@ -44,9 +45,12 @@ export function droppedToken(token: string): void {
 	for (const cache of live) cache.dropToken(token)
 }
 
-/** Gives up `userId`'s tokens in every running application of this process. */
-export function droppedUser(userId: string): void {
-	for (const cache of live) cache.dropUser(userId)
+/**
+ * Gives up the tokens of `userId` of `model` in every running application of
+ * this process.
+ */
+export function droppedUser(model: string, userId: string): void {
+	for (const cache of live) cache.dropUser(`${model}:${userId}`)
 }
 
 /**
@@ -64,8 +68,10 @@ function taken(
 	return false
 }
 
-/** A cache for the user model `users`, in `live` while it runs. */
-export function cacheOf(users: string): Cache {
+/** A cache for the user models `users`, in `live` while it runs. */
+export function cacheOf(users: readonly string[]): Cache {
+	const sessions = new Set(users.map((user) => `${user}AuthSession`))
+	const models = new Set(users)
 	const byToken = new Map<string, Read>()
 	const bySession = new Map<string, string>()
 	const byUser = new Map<string, Set<string>>()
@@ -81,9 +87,9 @@ export function cacheOf(users: string): Cache {
 		if (entry === undefined) return
 		byToken.delete(token)
 		bySession.delete(entry.sessionId)
-		const tokens = byUser.get(entry.userId)
+		const tokens = byUser.get(entry.subject)
 		tokens?.delete(token)
-		if (tokens?.size === 0) byUser.delete(entry.userId)
+		if (tokens?.size === 0) byUser.delete(entry.subject)
 	}
 	const clear = (): void => {
 		byToken.clear()
@@ -95,9 +101,9 @@ export function cacheOf(users: string): Cache {
 		epoch += 1
 		drop(token)
 	}
-	const dropUser = (userId: string): void => {
+	const dropUser = (subject: string): void => {
 		epoch += 1
-		for (const token of byUser.get(userId) ?? []) drop(token)
+		for (const token of byUser.get(subject) ?? []) drop(token)
 	}
 	const dropSession = (sessionId: string): void => {
 		epoch += 1
@@ -110,9 +116,9 @@ export function cacheOf(users: string): Cache {
 		if (byToken.size >= kept.most && first.done !== true) drop(first.value)
 		byToken.set(token, read)
 		bySession.set(read.sessionId, token)
-		const tokens = byUser.get(read.userId) ?? new Set()
+		const tokens = byUser.get(read.subject) ?? new Set()
 		tokens.add(token)
-		byUser.set(read.userId, tokens)
+		byUser.set(read.subject, tokens)
 	}
 
 	return {
@@ -142,12 +148,14 @@ export function cacheOf(users: string): Cache {
 		},
 		changed: (changes) => {
 			for (const change of changes) {
-				const whole =
-					change.model === 'AuthSession'
-						? taken(change, dropSession)
-						: change.model === users
-							? taken(change, dropUser)
-							: undefined
+				const { model } = change
+				const whole = sessions.has(model)
+					? taken(change, dropSession)
+					: models.has(model)
+						? taken(change, (id) => {
+								dropUser(`${model}:${id}`)
+							})
+						: undefined
 				// A change that lists no ids may be any session or user.
 				if (whole === true) clear()
 			}

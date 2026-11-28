@@ -2,9 +2,18 @@
 // by the database, the sessions a deleted user leaves, and the kept callers
 // another server's writes reach through the feed (D-332).
 import { expect, it, vi } from 'vitest'
-import { AuthAccount, linkAccount } from './accounts.ts'
-import { AuthSession } from './sessions.ts'
-import { bearer, callerOf, day, M, signIn, started, User } from './test/app.ts'
+import { linkAccount } from './accounts.ts'
+import {
+	bearer,
+	callerOf,
+	day,
+	M,
+	signIn,
+	started,
+	User,
+	UserAuthAccount,
+	UserAuthSession,
+} from './test/app.ts'
 import { database, urls } from './test/postgres.ts'
 
 for (const url of urls) {
@@ -19,21 +28,21 @@ for (const url of urls) {
 			const now = Date.now()
 			vi.spyOn(Date, 'now').mockReturnValue(now + 20 * day)
 			expect((await callerOf(running.url, bearer(token))).status).toBe(200)
-			const [renewed] = await AuthSession.findMany({}, M)
+			const [renewed] = await UserAuthSession.findMany({}, M)
 			expect(renewed?.expiresAt.getTime()).toBe(now + 50 * day)
 
 			// Signing in past the end deletes the expired session.
 			vi.spyOn(Date, 'now').mockReturnValue(now + 51 * day)
 			const next = await signIn(running.url, ada.id)
-			expect(await AuthSession.count({}, M)).toBe(1)
+			expect(await UserAuthSession.count({}, M)).toBe(1)
 			expect((await callerOf(running.url, bearer(token))).status).toBe(401)
 
 			// A deleted user's sessions and accounts go with it (D-333).
 			await signIn(running.url, ada.id)
-			await linkAccount(ada.id, 'google', '1234')
+			await linkAccount('User', ada.id, 'google', '1234')
 			await User.delete({ where: { id: ada.id } }, M)
-			expect(await AuthSession.count({}, M)).toBe(0)
-			expect(await AuthAccount.count({}, M)).toBe(0)
+			expect(await UserAuthSession.count({}, M)).toBe(0)
+			expect(await UserAuthAccount.count({}, M)).toBe(0)
 			expect((await callerOf(running.url, bearer(next.token))).status).toBe(401)
 		} finally {
 			vi.restoreAllMocks()
@@ -57,7 +66,7 @@ for (const url of urls) {
 					{ user: { email: 'ada@lovelace.dev' } },
 				),
 			)
-			await AuthSession.deleteMany(
+			await UserAuthSession.deleteMany(
 				{ where: { user: { is: { id: ada.id } } } },
 				M,
 			)

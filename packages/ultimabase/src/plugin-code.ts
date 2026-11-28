@@ -135,6 +135,7 @@ export function pluginCode(definition: unknown): PluginCode {
 		lost: part('lost'),
 		missed: part('missed'),
 		functions: part('functions'),
+		userFunctions: part('userFunctions'),
 		models: Object.freeze([...models]),
 		plugins: apisOf(name, [...requires, ...optional]),
 	})

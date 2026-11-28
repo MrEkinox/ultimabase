@@ -1,10 +1,11 @@
-// `AppUser` (D-333): a plugin's own model relates to the application's user
-// model, resolved at startup; the user model gains no field, and a deleted
-// user takes the rows that cascade with it.
+// `AppUser` (D-333, D-411): a plugin's own model relating to it is copied for
+// each user model listing the plugin, stored beside its table; the user model
+// gains no field, and a deleted user takes the rows that cascade with it.
 import { afterEach, describe, expect, it } from 'vitest'
 import type { PluginTypes } from './index.ts'
 import {
 	AppUser,
+	copyOf,
 	defineApp,
 	defineModel,
 	definePlugin,
@@ -21,11 +22,6 @@ const manifest = {
 }
 
 const users = definePlugin({ name: 'users', userModel: true })
-const Account = defineModel({
-	name: 'Account',
-	use: [users.use()],
-	fields: (f) => ({ name: f.string() }),
-})
 
 const Badge = defineModel({
 	name: 'BadgesBadge',
@@ -44,67 +40,101 @@ const badges = definePlugin<Badges>({
 	models: [Badge],
 })
 
-const app = defineApp({
+const Account = defineModel({
+	name: 'Account',
+	use: [users.use(), badges.use()],
+	fields: (f) => ({ name: f.string() }),
+})
+const Member = defineModel({
+	name: 'Member',
+	dbName: 'members',
+	use: [users.use(), badges.use()],
+	fields: (f) => ({ name: f.string() }),
+})
+// A user model whose use does not list badges has no badges.
+const Guest = defineModel({
+	name: 'Guest',
+	use: [users.use()],
+	fields: (f) => ({ name: f.string() }),
+})
+
+const options = {
 	database: memory(),
 	plugins: [users.plugin(), badges.plugin()],
-	models: [Account],
-})
+	models: [Account, Member, Guest],
+}
+const app = defineApp(options)
 afterEach(async () => app.stop())
 
 describe('a relation to AppUser', () => {
-	it('relates to the user model, which gains no field', () => {
-		const schema = schemaOf({
-			database: memory(),
-			plugins: [users.plugin(), badges.plugin()],
-			models: [Account],
+	it('is copied for each user model listing its plugin, which gains no field', () => {
+		const { models } = schemaOf(options)
+		const model = (name: string) => models.find((each) => each.name === name)
+		expect(models.map(({ name, dbName }) => [name, dbName])).toStrictEqual([
+			['Account', undefined],
+			['Member', 'members'],
+			['Guest', undefined],
+			['AccountBadgesBadge', undefined],
+			['MemberBadgesBadge', 'members_badges_badge'],
+		])
+		const holder = (name: string) =>
+			model(name)?.fields.find((field) => field.name === 'holder')
+		expect(holder('AccountBadgesBadge')).toMatchObject({
+			target: 'Account',
+			stored: true,
 		})
-		const fields = (name: string) =>
-			schema.models
-				.find((model) => model.name === name)
-				?.fields.map((field) => [field.name, field.kind])
-		expect(fields('BadgesBadge')).toContainEqual(['holder', 'one'])
-		const holder = schema.models
-			.find((model) => model.name === 'BadgesBadge')
-			?.fields.find((field) => field.name === 'holder')
-		expect(holder).toMatchObject({ target: 'Account', stored: true })
-		expect(fields('Account')).not.toContainEqual(
-			expect.arrayContaining(['many']),
+		expect(holder('MemberBadgesBadge')).toMatchObject({ target: 'Member' })
+		expect(model('Account')?.fields.map((field) => field.kind)).not.toContain(
+			'many',
 		)
 	})
 
-	it('connects, filters, includes, and cascades from the user', async () => {
+	it('connects, filters, includes, and cascades from its own user model', async () => {
 		await app.start()
 		const ada = await Account.create({ data: { name: 'Ada' } }, M)
 		const grace = await Account.create({ data: { name: 'Grace' } }, M)
+		const bob = await Member.create({ data: { name: 'Bob' } }, M)
+		const accounts = copyOf(Badge, 'Account')
+		const members = copyOf(Badge, 'Member')
 		for (const [holder, label] of [
 			[ada.id, 'first'],
 			[grace.id, 'first'],
 		] as const) {
-			await Badge.create(
+			await accounts.create(
 				{ data: { label, holder: { connect: { id: holder } } } },
 				M,
 			)
 		}
-		const held = await Badge.findMany(
+		const badge = { label: 'first', holder: { connect: { id: bob.id } } }
+		await members.create({ data: badge }, M)
+		const held = await accounts.findMany(
 			{
 				where: { holder: { is: { id: ada.id } } },
 				include: { holder: { select: { id: true } } },
 			},
 			M,
 		)
-		expect(held.map((badge) => badge.holder?.id)).toEqual([ada.id])
+		expect(held.map((one) => one.holder?.id)).toEqual([ada.id])
 		await expect(
-			Badge.create(
+			accounts.create(
 				{ data: { label: 'first', holder: { connect: { id: ada.id } } } },
 				M,
 			),
 		).rejects.toMatchObject({ code: 'UNIQUE_VIOLATION' })
+		// A member's badge relates to a member, not to an account.
+		await expect(
+			members.create(
+				{ data: { label: 'second', holder: { connect: { id: ada.id } } } },
+				M,
+			),
+		).rejects.toMatchObject({ code: 'NOT_FOUND' })
 		await Account.delete({ where: { id: ada.id } }, M)
-		const left = await Badge.findMany(
+		const left = await accounts.findMany(
 			{ include: { holder: { select: { id: true } } } },
 			M,
 		)
-		expect(left.map((badge) => badge.holder?.id)).toEqual([grace.id])
+		expect(left.map((one) => one.holder?.id)).toEqual([grace.id])
+		expect(await members.count({}, M)).toBe(1)
 	})
 })
 
@@ -128,13 +158,27 @@ async function refusal(options: {
 }
 
 describe('AppUser is refused', () => {
-	it('when the application declares no user model', async () => {
+	it('when no user model lists its plugin', async () => {
 		const Plain = defineModel({
 			name: 'Plain',
 			fields: (f) => ({ name: f.string() }),
 		})
-		expect(await refusal({ plugins: [badges.plugin()], models: [Plain] })).toBe(
-			"BadgesBadge.holder: the badges plugin needs the application's user model, and none is declared.",
+		const message =
+			'BadgesBadge: the badges plugin needs a user model whose use lists it, and none does.'
+		for (const models of [[Plain], [Guest]]) {
+			expect(
+				await refusal({ plugins: [users.plugin(), badges.plugin()], models }),
+			).toBe(message)
+		}
+	})
+
+	it('when a copy takes the name of another model', async () => {
+		const Taken = defineModel({
+			name: 'AccountBadgesBadge',
+			fields: (f) => ({ name: f.string() }),
+		})
+		expect(await refusal({ ...options, models: [Account, Taken] })).toBe(
+			'AccountBadgesBadge: badges copies BadgesBadge for Account under this name, which another model has.',
 		)
 	})
 
@@ -144,8 +188,8 @@ describe('AppUser is refused', () => {
 			fields: (f) => ({ author: f.one(() => AppUser) }),
 		})
 		expect(
-			await refusal({ plugins: [users.plugin()], models: [Account, Post] }),
-		).toBe('Post.author: relate to Account itself, not to AppUser.')
+			await refusal({ plugins: [users.plugin()], models: [Guest, Post] }),
+		).toBe('Post.author: relate to Guest itself, not to AppUser.')
 		expect(await refusal({ plugins: [], models: [Post] })).toBe(
 			'Post.author: relate to the user model itself, not to AppUser.',
 		)
@@ -153,7 +197,7 @@ describe('AppUser is refused', () => {
 
 	it('in models', async () => {
 		expect(
-			await refusal({ plugins: [users.plugin()], models: [Account, AppUser] }),
+			await refusal({ plugins: [users.plugin()], models: [Guest, AppUser] }),
 		).toBe(
 			'models lists AppUser, which stands for the user model; list the user model instead.',
 		)

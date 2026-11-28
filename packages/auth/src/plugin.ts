@@ -1,18 +1,13 @@
 // `authPlugin()` (D-112, D-113): the caller of each request from its
 // session, the API sign-in methods open sessions and link accounts with, and
 // its functions and command.
-import type { Http } from '@ultimabase/http'
 import { httpPlugin } from '@ultimabase/http'
 import type {
-	Client,
+	ExposedModel,
 	Identity,
 	OutputSpec,
 	PluginOf,
-	PluginTypes,
-	QueryOptions,
-	Register,
 	UseOf,
-	UserOf,
 } from 'ultimabase'
 import {
 	definePlugin,
@@ -34,7 +29,12 @@ import {
 import type { Cache, Read } from './cache.ts'
 import { cacheOf, droppedUser, live } from './cache.ts'
 import type { Users } from './functions.ts'
-import { authFunctions, callerTokens, needsCookies } from './functions.ts'
+import {
+	callerTokens,
+	needsCookies,
+	signOutFunction,
+	viewerFunction,
+} from './functions.ts'
 import { selfOrMaster } from './rules.ts'
 import type { Durations, Opened } from './sessions.ts'
 import {
@@ -47,94 +47,18 @@ import {
 	sessionOf,
 } from './sessions.ts'
 import type { Cookie } from './token.ts'
+import type { Auth, AuthOptions, CallerSession, SignIn } from './types.ts'
 import { bearerOf, cookieAge, cookieOf, cookieTokenOf } from './token.ts'
 
+export type {
+	Auth,
+	AuthApi,
+	AuthCommands,
+	AuthOptions,
+	CallerSession,
+	SignIn,
+} from './types.ts'
 export type { Opened } from './sessions.ts'
-
-/** The session a user caller was read from (D-407). */
-export interface CallerSession {
-	/** The session's id, never its token. */
-	readonly id: string
-}
-
-declare module 'ultimabase' {
-	interface UserCallerKeys {
-		/**
-		 * The session of the token the caller was read from; `undefined` for
-		 * a user caller no token built, as `asUser` (D-407). Optional, so that
-		 * a caller written by hand compiles.
-		 */
-		readonly session?: CallerSession | undefined
-	}
-}
-
-/** What auth offers the sign-in methods (D-33, D-112, D-113). */
-export interface AuthApi {
-	/**
-	 * Opens a session for `userId`, and sets its cookie when a transport's
-	 * `client` is given, ending the session the cookie it replaces held.
-	 * `method` is the sign-in method's name, which `onSignIn` reads (D-410).
-	 */
-	signIn(userId: string, client?: Client, method?: string): Promise<Opened>
-	/** Ends every session of a user. */
-	revokeSessions(userId: string): Promise<void>
-	/** Refuses a user command unless `caller` is Master or the user `id`. */
-	selfOrMaster: typeof selfOrMaster
-	/** Refuses a WebSocket's `client`, which sets no cookie (D-354). */
-	needsCookies: typeof needsCookies
-	/** Links `userId` to `subject` of `method`; a taken pair is a `UNIQUE_VIOLATION`. */
-	linkAccount(userId: string, method: string, subject: string): Promise<void>
-	/** The user `subject` of `method` signs in as, if any. */
-	accountOf(
-		method: string,
-		subject: string,
-	): Promise<{ readonly userId: string } | undefined>
-	/** The subject `userId` is known by to `method`, if linked (D-117). */
-	subjectOf(userId: string, method: string): Promise<string | undefined>
-	/** Unlinks `userId`'s account of `method`; none linked is no error (D-162). */
-	unlinkAccount(userId: string, method: string): Promise<void>
-	/** The ids, among `ids`, of the sessions still live (D-407). */
-	liveSessions(ids: readonly string[]): Promise<ReadonlySet<string>>
-}
-
-/** What `onSignIn` receives (D-410). */
-export interface SignIn {
-	/** The user's row, read as Master. */
-	readonly user: UserOf<Register>
-	/** The transport's client; `undefined` when server code signs in. */
-	readonly client: Client | undefined
-	/** The sign-in method's name, as `linkAccount` takes it, if given. */
-	readonly method: string | undefined
-}
-
-/** `authPlugin()`'s options (D-165, D-410). */
-export interface AuthOptions {
-	/** How long sessions last, in milliseconds: 30 and 365 days by default. */
-	readonly sessions?: Partial<Durations>
-	/**
-	 * Runs before any sign-in method opens a session, in its transaction: a
-	 * throw refuses the sign-in and rolls back what the function wrote.
-	 */
-	readonly onSignIn?: (signIn: SignIn) => void | Promise<void>
-}
-
-/** auth's commands on the user model (D-113). */
-export interface AuthCommands {
-	/** Ends every session of the user, as Master or as the user. */
-	revokeSessions(
-		where: { readonly id: string },
-		options?: QueryOptions,
-	): Promise<void>
-}
-
-/** auth's types (D-57). */
-export interface Auth extends PluginTypes {
-	readonly name: 'auth'
-	readonly requires: Http
-	readonly appOptions: AuthOptions
-	readonly api: AuthApi
-	readonly commands: AuthCommands
-}
 
 /** The models `defineUser` returned, each with its output `User`, or `null`. */
 export const userModels: WeakMap<object, OutputSpec> = new WeakMap()
@@ -142,7 +66,8 @@ export const userModels: WeakMap<object, OutputSpec> = new WeakMap()
 /** What each running application's auth reads, by its context. */
 interface State {
 	readonly cookie: Cookie
-	readonly users: Users
+	/** The user models listing auth, by name (D-411). */
+	readonly users: ReadonlyMap<string, Users>
 	readonly durations: Durations
 	/** The callers by token, while nothing changes them (D-332). */
 	readonly cache: Cache
@@ -161,31 +86,33 @@ function stateOf(context: object): State {
 	return state
 }
 
-/** The one user model among the application's models (D-62). */
-function usersOf(
-	models: readonly {
-		readonly schema: { readonly name: string }
-		readonly queries: Users['queries']
-	}[],
-): Users & { readonly name: string } {
-	// The kernel refuses two user models (D-189).
-	const [first] = models.flatMap(({ schema, queries }) => {
-		const output = userModels.get(queries)
-		return output === undefined ? [] : [{ name: schema.name, queries, output }]
-	})
-	if (first === undefined) {
-		throw new Refused(
-			'authPlugin() needs a user model: declare it with defineUser.',
-		)
+/** A user model listing auth, as `defineUser` declared it (D-62, D-411). */
+function usersFrom({ schema, kind, queries }: ExposedModel): Users {
+	const output = userModels.get(queries)
+	if (output === undefined || kind === undefined) {
+		throw new Refused(`${schema.name}: declare a user model with defineUser.`)
 	}
-	return first
+	return { name: schema.name, kind, queries, output }
 }
+
+/** The user models listing auth, by name (D-411). */
+const usersOf = (models: readonly ExposedModel[]): Map<string, Users> =>
+	new Map(
+		models
+			.filter(({ used }) => used)
+			.map((model) => [model.schema.name, usersFrom(model)]),
+	)
 
 /** Runs `onSignIn` on the user `userId`, then opens its session (D-410). */
 async function guarded(
 	onSignIn: NonNullable<AuthOptions['onSignIn']>,
-	{ users, durations }: Pick<State, 'users' | 'durations'>,
-	{ userId, client, method }: { userId: string } & Omit<SignIn, 'user'>,
+	users: Users,
+	durations: Durations,
+	{
+		userId,
+		client,
+		method,
+	}: { userId: string } & Omit<SignIn, 'kind' | 'user'>,
 ): Promise<Opened> {
 	return transaction(async () => {
 		// A transport's queries are untyped; this is the user model's row.
@@ -194,11 +121,15 @@ async function guarded(
 			M,
 		)
 		if (user === null) {
-			throw new PublicError('NOT_FOUND', `User ${userId} does not exist.`)
+			throw new PublicError(
+				'NOT_FOUND',
+				`${users.name} ${userId} does not exist.`,
+			)
 		}
-		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the user model is the one the application registers (D-62, D-80).
-		await onSignIn({ user: user as UserOf<Register>, client, method })
-		return openSession(userId, durations)
+		const { kind } = users
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the row of the user model of the kind `kind`, as the application registers it (D-411).
+		await onSignIn({ kind, user, client, method } as SignIn)
+		return openSession(users.name, userId, durations)
 	})
 }
 
@@ -207,23 +138,25 @@ async function readCaller(
 	token: string,
 	{ users, durations }: State,
 ): Promise<Read | undefined> {
-	const session = await sessionOf(token, durations)
-	if (session === undefined) return undefined
+	const session = await sessionOf(token, [...users.keys()], durations)
+	const model = session && users.get(session.model)
+	if (session === undefined || model === undefined) return undefined
 	// A transport's queries are untyped; this is the user model's row.
-	const user: unknown = await users.queries.findUnique(
+	const user: unknown = await model.queries.findUnique(
 		{ where: { id: session.userId } },
 		M,
 	)
 	if (user === null || typeof user !== 'object') return undefined
 	// Every request the cache gives it to reads the same row (D-332).
 	Object.freeze(user)
-	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the user model is the one the application registers (D-62, D-80).
-	const caller: Identity = { kind: 'user', user: user as UserOf<Register> }
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the row of the user model of the kind `kind`, as the application registers it (D-411).
+	const caller = { kind: model.kind, user } as Identity & { user: object }
 	// The completed caller keeps this row (D-121).
-	callerTokens.set(caller.user, token)
+	callerTokens.set(user, token)
 	const { id, userId, expiresAt, renewAt } = session
-	rowSessions.set(caller.user, Object.freeze({ id }))
-	return { caller, sessionId: id, userId, expiresAt, renewAt }
+	rowSessions.set(user, Object.freeze({ id }))
+	const subject = `${model.name}:${userId}`
+	return { caller, sessionId: id, subject, expiresAt, renewAt }
 }
 
 /**
@@ -257,43 +190,53 @@ const auth = definePlugin<Auth>({
 	hooks: {
 		// Its sessions and accounts cascade (D-333); this process's callers
 		// of the user go at once, the others' when the feed tells them.
-		afterDelete: ({ record }) => {
-			droppedUser(record.id)
+		afterDelete: ({ name, record }) => {
+			droppedUser(name, record.id)
 		},
 	},
 	// The row Identify read keeps its session; any other row has none.
 	caller: ({ user }) => ({ session: rowSessions.get(user) }),
-	commands: () => ({
+	commands: ({ name }) => ({
 		revokeSessions: async ({ id }, options) => {
-			selfOrMaster(options?.as, id, 'revokeSessions')
-			await revokeSessions(id)
+			selfOrMaster(options?.as, name, id, 'revokeSessions')
+			await revokeSessions(name, id)
 		},
 	}),
-	// Its own cookie and user model: this context is not the API's.
-	functions: ({ models }) => authFunctions(cookieOf(), usersOf(models)),
+	// Its own cookie and user models: this context is not the API's.
+	functions: ({ models }) => [
+		signOutFunction(cookieOf(), [...usersOf(models).keys()]),
+	],
+	userFunctions: (user) => [viewerFunction(user, usersFrom(user.model))],
 	// Built before any plugin starts, so before the server listens.
 	api: (context) => {
 		const cookie = cookieOf()
 		const durations = durationsOf(context.options.sessions)
 		const users = usersOf(context.models)
-		const cache = cacheOf(users.name)
+		const names = [...users.keys()]
+		const cache = cacheOf(names)
 		states.set(context, { cookie, users, durations, cache })
 		// The cookie goes when its session can live no longer.
 		const maxAge = Math.min(Math.ceil(durations.longest / 1000), cookieAge)
 		return {
-			signIn: async (userId, client, method) => {
+			signIn: async (model, userId, client, method) => {
+				const user = users.get(model)
+				if (user === undefined) {
+					throw new Refused(
+						`auth signs in users of a model whose use lists it, not ${model}.`,
+					)
+				}
 				needsCookies(client)
 				const replaced = client?.cookies.get(cookie.name)
 				const { onSignIn } = context.options
 				const opened = await (onSignIn === undefined
-					? openSession(userId, durations)
-					: guarded(onSignIn, { users, durations }, { userId, client, method }))
+					? openSession(model, userId, durations)
+					: guarded(onSignIn, user, durations, { userId, client, method }))
 				client?.cookies.set(cookie.name, opened.token, {
 					...cookie.options,
 					maxAge,
 				})
 				// The cookie it replaces would leave a session nobody can end (D-115).
-				if (replaced !== undefined) await closeSession(replaced)
+				if (replaced !== undefined) await closeSession(names, replaced)
 				return opened
 			},
 			revokeSessions,
@@ -303,7 +246,7 @@ const auth = definePlugin<Auth>({
 			accountOf,
 			subjectOf,
 			unlinkAccount,
-			liveSessions,
+			liveSessions: async (ids) => liveSessions(names, ids),
 		}
 	},
 	// A sign-in method requires auth: without one, nobody signs in (D-164).

@@ -1,9 +1,18 @@
 // Sessions (D-112): an opaque token, of which the database keeps only the
 // SHA-256 digest, ending a lifetime after its last use and at the longest
-// after its sign-in (D-115), both the application's (D-165).
+// after its sign-in (D-115), both the application's (D-165). Each user model
+// has its sessions, in its copy of `AuthSession` (D-411); a token names no
+// model, so a request's is looked for in each.
 import { createHash, randomBytes } from 'node:crypto'
 import type { Field, ModelOf, One, ScalarOptions } from 'ultimabase'
-import { AppUser, defineModel, master, PublicError, Refused } from 'ultimabase'
+import {
+	AppUser,
+	copyOf,
+	defineModel,
+	master,
+	PublicError,
+	Refused,
+} from 'ultimabase'
 import { droppedToken, droppedUser } from './cache.ts'
 
 const M = { as: master }
@@ -39,7 +48,7 @@ type SessionFields = {
 	readonly expiresAt: Field<Date, ScalarOptions<Date>>
 }
 
-/** auth's own model (D-110), which goes with its user (D-333). */
+/** auth's own model (D-110), copied for each user model (D-333, D-411). */
 export const AuthSession: ModelOf<'AuthSession', SessionFields, []> =
 	defineModel({
 		name: 'AuthSession',
@@ -60,19 +69,25 @@ export interface Opened {
 	readonly expiresAt: Date
 }
 
-/** Opens a session for `userId`, ending every expired one (D-115). */
+/** The sessions of the user model `model` (D-411). */
+const sessions = (model: string): typeof AuthSession =>
+	copyOf(AuthSession, model)
+
+/**
+ * Opens a session for `userId` of `model`, ending every expired one of that
+ * model (D-115).
+ */
 export async function openSession(
+	model: string,
 	userId: string,
 	{ lifetime }: Durations,
 ): Promise<Opened> {
 	const now = Date.now()
-	await AuthSession.deleteMany(
-		{ where: { expiresAt: { lte: new Date(now) } } },
-		M,
-	)
+	const Session = sessions(model)
+	await Session.deleteMany({ where: { expiresAt: { lte: new Date(now) } } }, M)
 	const token = randomBytes(32).toString('base64url')
 	const expiresAt = new Date(now + lifetime)
-	await AuthSession.create(
+	await Session.create(
 		{
 			data: {
 				tokenHash: digest(token),
@@ -88,38 +103,55 @@ export async function openSession(
 /** A session as a request finds it. */
 export interface Found {
 	readonly id: string
+	/** Its user model's name. */
+	readonly model: string
 	readonly userId: string
 	readonly expiresAt: Date
 	/** When it is next renewed, or else ends (D-332). */
 	readonly renewAt: number
 }
 
+/** The session of `tokenHash` among the user models', and its model. */
+async function stored(models: readonly string[], tokenHash: string) {
+	const rows = await Promise.all(
+		models.map(async (model) => {
+			const row = await sessions(model).findUnique(
+				{ where: { tokenHash }, include: { user: { select: { id: true } } } },
+				M,
+			)
+			return row === null ? [] : [{ model, row }]
+		}),
+	)
+	return rows.flat()[0]
+}
+
 /**
- * The session `token` opened, renewed when it has less than half its lifetime
- * left, up to the longest after its sign-in; `undefined` for an unknown one,
- * or an expired one, deleted.
+ * The session `token` opened, in the user models `models`, renewed when it
+ * has less than half its lifetime left, up to the longest after its sign-in;
+ * `undefined` for an unknown one, or an expired one, deleted.
  */
 export async function sessionOf(
 	token: string,
+	models: readonly string[],
 	{ lifetime, longest }: Durations,
 ): Promise<Found | undefined> {
 	const tokenHash = digest(token)
-	const session = await AuthSession.findUnique(
-		{ where: { tokenHash }, include: { user: { select: { id: true } } } },
-		M,
-	)
+	const found = await stored(models, tokenHash)
 	// A user in the trash has its sessions back once restored (D-333).
-	if (session === null || session.user === null) return undefined
-	const userId = session.user.id
+	if (found === undefined || found.row.user === null) return undefined
+	const { model, row: session } = found
+	const Session = sessions(model)
+	const userId = found.row.user.id
 	const now = Date.now()
 	const left = session.expiresAt.getTime() - now
 	if (left <= 0) {
-		await AuthSession.deleteMany({ where: { tokenHash } }, M)
+		await Session.deleteMany({ where: { tokenHash } }, M)
 		return undefined
 	}
 	const last = session.createdAt.getTime() + longest
-	const found = (expiresAt: Date): Found => ({
+	const renewed = (expiresAt: Date): Found => ({
 		id: session.id,
+		model,
 		userId,
 		expiresAt,
 		// Renewed with less than half its lifetime left, unless at its longest.
@@ -131,7 +163,7 @@ export async function sessionOf(
 	const end = Math.min(now + lifetime, last)
 	if (left < lifetime / 2 && end > session.expiresAt.getTime()) {
 		try {
-			await AuthSession.update(
+			await Session.update(
 				{ where: { tokenHash }, data: { expiresAt: new Date(end) } },
 				M,
 			)
@@ -142,40 +174,56 @@ export async function sessionOf(
 			}
 			throw error
 		}
-		return found(new Date(end))
+		return renewed(new Date(end))
 	}
-	return found(session.expiresAt)
+	return renewed(session.expiresAt)
 }
 
 /**
- * The ids, among `ids`, of the sessions that exist, have not expired and
- * whose user is not in the trash (D-407).
+ * The ids, among `ids`, of the sessions of the user models `models` that
+ * exist, have not expired and whose user is not in the trash (D-407).
  */
 export async function liveSessions(
+	models: readonly string[],
 	ids: readonly string[],
 ): Promise<ReadonlySet<string>> {
 	if (ids.length === 0) return new Set()
-	const rows = await AuthSession.findMany(
-		{
-			where: { id: { in: [...ids] }, expiresAt: { gt: new Date(Date.now()) } },
-			select: { id: true, user: { select: { id: true } } },
-		},
-		M,
+	const where = {
+		id: { in: [...ids] },
+		expiresAt: { gt: new Date(Date.now()) },
+	}
+	const rows = await Promise.all(
+		models.map(async (model) =>
+			sessions(model).findMany(
+				{ where, select: { id: true, user: { select: { id: true } } } },
+				M,
+			),
+		),
 	)
 	// A user in the trash has its sessions back once restored (D-333).
-	const held = rows.filter(({ user }) => user !== null)
+	const held = rows.flat().filter(({ user }) => user !== null)
 	return new Set(held.map(({ id }) => id))
 }
 
-/** Ends the session `token` opened, if any. */
-export async function closeSession(token: string): Promise<void> {
-	await AuthSession.deleteMany({ where: { tokenHash: digest(token) } }, M)
+/** Ends the session `token` opened, if any, in the user models `models`. */
+export async function closeSession(
+	models: readonly string[],
+	token: string,
+): Promise<void> {
+	const where = { tokenHash: digest(token) }
+	for (const model of models) await sessions(model).deleteMany({ where }, M)
 	// This process sees it at once; the others, when the feed tells them.
 	droppedToken(token)
 }
 
-/** Ends every session of a user. */
-export async function revokeSessions(userId: string): Promise<void> {
-	await AuthSession.deleteMany({ where: { user: { is: { id: userId } } } }, M)
-	droppedUser(userId)
+/** Ends every session of the user `userId` of `model`. */
+export async function revokeSessions(
+	model: string,
+	userId: string,
+): Promise<void> {
+	await sessions(model).deleteMany(
+		{ where: { user: { is: { id: userId } } } },
+		M,
+	)
+	droppedUser(model, userId)
 }

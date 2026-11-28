@@ -1,5 +1,6 @@
 // A plugin is an interface of types and one `definePlugin` (D-57). Its types
 // travel with its values; nothing is declared globally (D-24).
+import type { UserFunctions } from './user-functions.ts'
 import type { Logger } from './app-options.ts'
 import type { Codes } from './errors.ts'
 import type { FieldBuilders } from './fields.ts'
@@ -280,6 +281,14 @@ export type PluginDefinition<T extends PluginTypes> = {
 	readonly functions?: (
 		context: Omit<PluginContext<T>, 'functions'>,
 	) => readonly FunctionShape[]
+	/**
+	 * Its functions for one user model, built for each user model whose `use`
+	 * lists the plugin, named with `user.name` and `user.type` (D-411).
+	 */
+	readonly userFunctions?: (
+		user: UserFunctions,
+		context: Omit<PluginContext<T>, 'functions'>,
+	) => readonly FunctionShape[]
 } & CodePart<
 	T,
 	'commands',
@@ -304,12 +313,15 @@ export interface Plugin<T extends PluginTypes> {
 	readonly use: PluginEntry<T>
 }
 /** Without options, the entry is the plugin's own types; with them, its
- * types read the options' literal values. */
+ * types read the options' literal values, which `defineModel` checks
+ * against the model's fields (D-411). */
 export interface PluginEntry<T extends PluginTypes> {
 	(): ModelUse<T['name'], T>
 	<const O extends EntryOptions<T>>(
 		options: O,
-	): ModelUse<T['name'], T & { readonly options: O }>
+	): ModelUse<T['name'], T & { readonly options: O }> & {
+		readonly options: O
+	}
 }
 /** The type of a plugin's entry function, for its export. */
 export type UseOf<T extends PluginTypes> = Plugin<T>['use']

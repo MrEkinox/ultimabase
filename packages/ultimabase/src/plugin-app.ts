@@ -20,6 +20,7 @@ import { Refused } from './errors.ts'
 import { sizeNote } from './sizes.ts'
 import type { Enum, StandardSchema } from './fields.ts'
 import { standardOf } from './validation.ts'
+import { userFunctionsOf } from './user-functions.ts'
 
 /** Each plugin after the plugins it needs; a cycle stops startup. */
 function needsFirst(plugins: readonly PluginRecord[]): readonly PluginRecord[] {
@@ -257,12 +258,18 @@ export function withContexts(
 		{ plugin: undefined, values: appFunctions },
 	]
 	for (const { code, base } of bases) {
-		if (code.functions === undefined) continue
-		const values: unknown = Reflect.apply(code.functions, undefined, [base])
+		const values: unknown =
+			code.functions === undefined
+				? []
+				: Reflect.apply(code.functions, undefined, [base])
 		if (!Array.isArray(values)) {
 			throw new TypeError(`${code.name}.functions returns an array.`)
 		}
-		sources.push({ plugin: code.name, values })
+		const perUser =
+			code.userFunctions === undefined
+				? []
+				: userFunctionsOf(code.name, code.userFunctions, base.models, base)
+		sources.push({ plugin: code.name, values: [...values, ...perUser] })
 	}
 	const functions = resolveFunctions(
 		sources,

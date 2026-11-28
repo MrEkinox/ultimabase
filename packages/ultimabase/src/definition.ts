@@ -121,6 +121,8 @@ export type PluginCode = {
 	readonly models: readonly unknown[]
 	/** Builds its functions when the application starts (D-113). */
 	readonly functions: Function | undefined
+	/** Builds its functions for each user model listing it (D-411). */
+	readonly userFunctions: Function | undefined
 	/** The APIs of the plugins it needs, read when used (D-89). */
 	readonly plugins: object
 }

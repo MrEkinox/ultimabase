@@ -1,47 +1,91 @@
 // auth's ready-made rules and default (D-10, D-62, D-79, D-83, D-241), and their
 // function counterpart (D-181): each reads the caller, the record's stored
 // keys (D-77) and the value written.
-import type { Caller, CallerRule, Identity, Register, UserOf } from 'ultimabase'
-import { isMaster, PublicError, viewerOf } from 'ultimabase'
+import type { Caller, CallerRule, Identity, UserIdentity } from 'ultimabase'
+import { isMaster, PublicError, userOf, viewerOf } from 'ultimabase'
 
-/** The rule "the caller is signed in" (D-10). */
-export const isAuthenticated: CallerRule = ({ caller }) =>
-	caller.kind === 'user'
+/** A user model's kind, as the application registers it (D-411). */
+export type Kind = UserIdentity['kind']
+/** The kinds a rule lets in: one, or a list of them (D-411). */
+export type Kinds<K extends Kind> = K | readonly K[]
+/** The row of a caller of the kind `K`, or of any kind `K` lists. */
+export type UserOfKind<K extends string> = UserIdentity extends infer U
+	? U extends { readonly kind: infer C; readonly user: infer R }
+		? K extends C
+			? R
+			: never
+		: never
+	: never
 
-/**
- * A rule for signed-in callers only, which receives `user` (D-79); it is
- * `false` for anyone else. Its facts come from where it is used, as `anyOf`'s
- * do; a read rule may still return a filter.
- */
-export function signedIn<
-	Facts extends { readonly caller: Caller },
-	R extends boolean | object,
->(
-	rule: (facts: Facts & { readonly user: UserOf<Register> }) => R,
-): (facts: Facts) => R | false {
-	return (facts) =>
-		facts.caller.kind === 'user'
-			? rule({ ...facts, user: facts.caller.user })
-			: false
+const listOf = (kinds: Kinds<string>): readonly string[] =>
+	typeof kinds === 'string' ? [kinds] : kinds
+
+/** The caller's user when it is of a kind `kinds` lists. */
+function userIn(caller: Caller, kinds: readonly string[]): object | undefined {
+	return 'user' in caller && kinds.includes(caller.kind)
+		? caller.user
+		: undefined
 }
 
 /**
- * A function's `run` for signed-in callers only, which receives `user`
- * (D-181); anyone else, Master too, is refused with `UNAUTHENTICATED`. The
- * access rule refuses them first: this is the fallback for a function opened
- * wider.
+ * The rule "the caller is signed in as one of `kinds`" (D-10, D-411):
+ * `isAuthenticated('user')`, `isAuthenticated(['user', 'staff'])`.
  */
-export function signedInRun<Facts extends { readonly caller: Caller }, R>(
-	run: (facts: Facts & { readonly user: UserOf<Register> }) => R,
-): (facts: Facts) => R {
+export function isAuthenticated<const K extends Kind>(
+	kinds: Kinds<K>,
+): CallerRule {
+	const listed = listOf(kinds)
+	return ({ caller }) => userIn(caller, listed) !== undefined
+}
+
+/**
+ * A rule for callers of `kinds` only, which receives `user`, that kind's
+ * row (D-79, D-411); it is `false` for anyone else. Its facts come from
+ * where it is used, as `anyOf`'s do; a read rule may still return a filter.
+ */
+export function signedIn<
+	const K extends Kind,
+	Facts extends { readonly caller: Caller },
+	R extends boolean | object,
+>(
+	kinds: Kinds<K>,
+	rule: (facts: Facts & { readonly user: UserOfKind<K> }) => R,
+): (facts: Facts) => R | false {
+	const listed = listOf(kinds)
 	return (facts) => {
-		if (facts.caller.kind !== 'user') {
+		const user = userIn(facts.caller, listed)
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the row of a caller whose kind `kinds` lists.
+		return user === undefined
+			? false
+			: rule({ ...facts, user: user as UserOfKind<K> })
+	}
+}
+
+/**
+ * A function's `run` for callers of `kinds` only, which receives `user`
+ * (D-181, D-411); anyone else, Master too, is refused with
+ * `UNAUTHENTICATED`. The access rule refuses them first: this is the
+ * fallback for a function opened wider.
+ */
+export function signedInRun<
+	const K extends Kind,
+	Facts extends { readonly caller: Caller },
+	R,
+>(
+	kinds: Kinds<K>,
+	run: (facts: Facts & { readonly user: UserOfKind<K> }) => R,
+): (facts: Facts) => R {
+	const listed = listOf(kinds)
+	return (facts) => {
+		const user = userIn(facts.caller, listed)
+		if (user === undefined) {
 			throw new PublicError(
 				'UNAUTHENTICATED',
-				'This function needs a signed-in user.',
+				`This function needs a signed-in ${listed.join(' or ')}.`,
 			)
 		}
-		return run({ ...facts, user: facts.caller.user })
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the row of a caller whose kind `kinds` lists.
+		return run({ ...facts, user: user as UserOfKind<K> })
 	}
 }
 
@@ -164,20 +208,23 @@ export function currentUser(facts: {
 }
 
 /**
- * Refuses a command on the user `id` unless `caller` is Master or that user:
- * the check of the user commands auth and its sign-in methods add, which
- * these reach as `AuthApi.selfOrMaster` (D-346).
+ * Refuses a command on the user `id` of `model` unless `caller` is Master or
+ * that user, a caller of that model (D-411): the check of the user commands
+ * auth and its sign-in methods add, which these reach as
+ * `AuthApi.selfOrMaster` (D-346).
  */
 export function selfOrMaster(
 	caller: Identity | undefined,
+	model: string,
 	id: string,
 	command: string,
 ): void {
-	const self = caller?.kind === 'user' && caller.user.id === id
+	const user = caller === undefined ? undefined : userOf(caller)
+	const self = user?.model === model && user.id === id
 	if (!self && (caller === undefined || !isMaster(caller))) {
 		throw new PublicError(
 			'ACCESS_DENIED',
-			`User.${command} runs as Master or as the user.`,
+			`${model}.${command} runs as Master or as the user.`,
 		)
 	}
 }

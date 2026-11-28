@@ -1,7 +1,7 @@
 // A relation's target, and `AppUser` (D-110, D-333): a plugin's own model
-// relates to models of the same plugin, and to the application's user model,
+// relates to models of the same plugin, and to the application's user models,
 // which it names `AppUser` before `defineUser` exists. Startup resolves
-// `AppUser` to the model a `userModel` plugin is used by.
+// `AppUser` in each copy of the model to the user model it serves (D-411).
 import { defineModel } from './define-model.ts'
 import type { ModelDefinition } from './definition.ts'
 import type { ModelOf } from './define-model.ts'
@@ -23,13 +23,13 @@ export function targetsOf(
 	definitions: ReadonlyMap<string, ModelDefinition>,
 	names: ReadonlyMap<object, string>,
 	owners: ReadonlyMap<string, string | undefined>,
+	served: ReadonlyMap<string, string>,
 ): TargetOf {
 	if (names.has(AppUser)) {
 		throw new Refused(
 			'models lists AppUser, which stands for the user model; list the user model instead.',
 		)
 	}
-	// Two user models stop startup further on (D-189).
 	const [user] = [...definitions]
 		.filter(([, definition]) =>
 			definition.uses.some((use) => use.code.userModel),
@@ -38,18 +38,14 @@ export function targetsOf(
 	return (model, name, value) => {
 		const at = `${model}.${name}`
 		if (value === AppUser) {
-			const owner = owners.get(model)
-			if (owner === undefined) {
+			// Only a plugin's copies, which serve a user model, relate to it.
+			const serves = served.get(model)
+			if (serves === undefined) {
 				throw new Refused(
 					`${at}: relate to ${user ?? 'the user model'} itself, not to AppUser.`,
 				)
 			}
-			if (user === undefined) {
-				throw new Refused(
-					`${at}: the ${owner} plugin needs the application's user model, and none is declared.`,
-				)
-			}
-			return user
+			return serves
 		}
 		const target =
 			typeof value === 'object' && value !== null ? names.get(value) : undefined

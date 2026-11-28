@@ -11,9 +11,18 @@ import type {
 	Logger,
 	PluginTypes,
 } from 'ultimabase'
-import { allow, defineApp, definePlugin, master, memory } from 'ultimabase'
+import {
+	allow,
+	copyOf,
+	defineApp,
+	definePlugin,
+	master,
+	memory,
+} from 'ultimabase'
+import { AuthAccount } from '../accounts.ts'
 import type { Auth, AuthApi, AuthOptions } from '../index.ts'
 import { authPlugin, defineUser, signedIn } from '../index.ts'
+import { AuthSession } from '../sessions.ts'
 
 export const M = { as: master }
 export const day = 24 * 60 * 60 * 1000
@@ -29,8 +38,24 @@ export const User = defineUser({
 		}),
 	}),
 }).with({
-	access: { read: signedIn(({ user, where }) => where({ id: user.id })) },
+	access: {
+		read: signedIn('user', ({ user, where }) => where({ id: user.id })),
+	},
 })
+// A second user model, of its own kind (D-411).
+export const StaffMember = defineUser({
+	name: 'StaffMember',
+	kind: 'staff',
+	use: [graphql()],
+	fields: (f) => ({ email: f.string({ unique: true }) }),
+}).with({
+	access: {
+		read: signedIn('staff', ({ user, where }) => where({ id: user.id })),
+	},
+})
+/** auth's sessions and accounts of `User`: its models' copies (D-411). */
+export const UserAuthSession = copyOf(AuthSession, 'User')
+export const UserAuthAccount = copyOf(AuthAccount, 'User')
 
 const manifest = {
 	name: 'signing',
@@ -62,14 +87,17 @@ const signing = definePlugin<Signing>({
 			routes()
 				.get('/caller', (c) => c.json(c.var.caller))
 				.post('/sign-in', async (c) => {
-					const { id } = await c.req.json<{ id: string }>()
+					const { id, model = 'User' } = await c.req.json<{
+						id: string
+						model?: string
+					}>()
 					const { client, sent } = clientOf(c)
-					const opened = await plugins.auth.signIn(id, client)
+					const opened = await plugins.auth.signIn(model, id, client)
 					return sent(c.json({ token: opened.token }))
 				})
 				.post('/revoke', async (c) => {
 					const { id } = await c.req.json<{ id: string }>()
-					await plugins.auth.revokeSessions(id)
+					await plugins.auth.revokeSessions('User', id)
 					return c.body(null, 204)
 				}),
 		)
@@ -95,6 +123,7 @@ export async function started(
 	database: Adapter = memory(),
 	plugins: Parameters<typeof defineApp>[0]['plugins'] = [],
 	options: AuthOptions = {},
+	models: Parameters<typeof defineApp>[0]['models'] = [User],
 ) {
 	const lines: string[] = []
 	const warnings: string[] = []
@@ -107,7 +136,7 @@ export async function started(
 			signing.plugin(),
 			...(plugins ?? []),
 		],
-		models: [User],
+		models,
 		logger: listening(lines, warnings),
 	})
 	await app.start()
@@ -117,16 +146,17 @@ export async function started(
 	return { app, url, ada, warnings }
 }
 
-/** Signs `id` in: its token, and the cookie the response sets. */
+/** Signs `id` of `model` in: its token, and the cookie the response sets. */
 export async function signIn(
 	url: string,
 	id: string,
 	headers: Record<string, string> = {},
+	model = 'User',
 ) {
 	const response = await fetch(`${url}/sign-in`, {
 		method: 'POST',
 		headers: { 'content-type': 'application/json', ...headers },
-		body: JSON.stringify({ id }),
+		body: JSON.stringify({ id, model }),
 	})
 	const body: unknown = await response.json()
 	const token = String(Reflect.get(Object(body), 'token'))

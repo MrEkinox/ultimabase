@@ -6,7 +6,6 @@ import type { Adapter, Changed, Feed } from 'ultimabase'
 import { memory } from 'ultimabase'
 import { recording } from 'ultimabase/internal'
 import { kept } from './cache.ts'
-import { AuthSession } from './sessions.ts'
 import {
 	bearer,
 	callerOf,
@@ -18,6 +17,7 @@ import {
 	signIn,
 	started,
 	User,
+	UserAuthSession,
 } from './test/app.ts'
 
 /** Lets held reads go, so a failed test still stops its server. */
@@ -35,7 +35,7 @@ function watched() {
 		run: (read: R) => Promise<T>,
 	): Promise<T> => {
 		reads.set(read.model, (reads.get(read.model) ?? 0) + 1)
-		if (read.model === 'AuthSession' && held !== undefined) await held
+		if (read.model === 'UserAuthSession' && held !== undefined) await held
 		return run(read)
 	}
 	const adapter: Adapter = {
@@ -97,13 +97,13 @@ describe('a kept caller', () => {
 	it('reads neither the session nor the user again', async () => {
 		const { url, token, read } = await server()
 		const first = await callerOf(url, bearer(token))
-		const [sessions, users] = [read('AuthSession'), read('User')]
+		const [sessions, users] = [read('UserAuthSession'), read('User')]
 		const second = await callerOf(url, bearer(token))
 		expect(second).toStrictEqual(first)
-		expect([read('AuthSession'), read('User')]).toEqual([sessions, users])
+		expect([read('UserAuthSession'), read('User')]).toEqual([sessions, users])
 		// A cookie's token is kept as a Bearer's is.
 		expect((await callerOf(url, cookie(token))).body).toStrictEqual(first.body)
-		expect(read('AuthSession')).toBe(sessions)
+		expect(read('UserAuthSession')).toBe(sessions)
 	})
 
 	it('is given up when its sessions are revoked', async () => {
@@ -156,7 +156,7 @@ describe('a kept caller', () => {
 		await callerOf(url, bearer(token))
 		const users = read('User')
 		await User.create({ data: { email: 'grace@example.com' } }, M)
-		await AuthSession.create(
+		await UserAuthSession.create(
 			{
 				data: {
 					tokenHash: 'h',
@@ -176,7 +176,7 @@ describe('a kept caller', () => {
 		const { token, read, feed, status } = await server()
 		await status()
 		const whole: readonly Changed[][] = [
-			[{ kind: 'update', model: 'AuthSession' }],
+			[{ kind: 'update', model: 'UserAuthSession' }],
 			[{ kind: 'delete', model: 'User' }],
 		]
 		for (const changes of whole) {
@@ -188,8 +188,8 @@ describe('a kept caller', () => {
 		// A change of another model, or of an unknown session, keeps it.
 		const users = read('User')
 		feed().changed([
-			{ kind: 'update', model: 'AuthAccount' },
-			{ kind: 'update', model: 'AuthSession', ids: ['unknown'] },
+			{ kind: 'update', model: 'UserAuthAccount' },
+			{ kind: 'update', model: 'UserAuthSession', ids: ['unknown'] },
 			{ kind: 'delete', model: 'User', ids: ['unknown'] },
 		])
 		await status()
@@ -199,15 +199,15 @@ describe('a kept caller', () => {
 	it('is read again when its renewal is due, and renewed', async () => {
 		const { token, read, status } = await server()
 		await status()
-		const [opened] = await AuthSession.findMany({}, M)
+		const [opened] = await UserAuthSession.findMany({}, M)
 		const now = Date.now()
 		vi.spyOn(Date, 'now').mockReturnValue(now + 10 * day)
-		const sessions = read('AuthSession')
+		const sessions = read('UserAuthSession')
 		expect(await status(bearer(token))).toBe(200)
-		expect(read('AuthSession')).toBe(sessions)
+		expect(read('UserAuthSession')).toBe(sessions)
 		vi.spyOn(Date, 'now').mockReturnValue(now + 20 * day)
 		expect(await status(bearer(token))).toBe(200)
-		const [renewed] = await AuthSession.findMany({}, M)
+		const [renewed] = await UserAuthSession.findMany({}, M)
 		expect(renewed?.expiresAt.getTime()).toBeGreaterThan(
 			opened?.expiresAt.getTime() ?? Infinity,
 		)
@@ -247,9 +247,9 @@ describe('a read during a change', () => {
 	it('keeps nothing', async () => {
 		const { url, token, read, feed, hold } = await server()
 		const resolve = hold()
-		const before = read('AuthSession')
+		const before = read('UserAuthSession')
 		const reading = callerOf(url, bearer(token))
-		await vi.waitFor(() => expect(read('AuthSession')).toBe(before + 1))
+		await vi.waitFor(() => expect(read('UserAuthSession')).toBe(before + 1))
 		feed().changed([{ kind: 'update', model: 'User', ids: ['other'] }])
 		resolve()
 		expect((await reading).status).toBe(200)
@@ -263,19 +263,19 @@ describe('requests with one token at once', () => {
 	it('share one read of the session and the user', async () => {
 		const { url, token, read, hold } = await server()
 		const resolve = hold()
-		const [sessions, users] = [read('AuthSession'), read('User')]
+		const [sessions, users] = [read('UserAuthSession'), read('User')]
 		const asked = Array.from({ length: 5 }, async () =>
 			callerOf(url, bearer(token)),
 		)
 		await vi.waitFor(() =>
-			expect(read('AuthSession')).toBeGreaterThan(sessions),
+			expect(read('UserAuthSession')).toBeGreaterThan(sessions),
 		)
 		resolve()
 		const answers = await Promise.all(asked)
 		expect(answers.map(({ status }) => status)).toEqual([
 			200, 200, 200, 200, 200,
 		])
-		expect([read('AuthSession'), read('User')]).toEqual([
+		expect([read('UserAuthSession'), read('User')]).toEqual([
 			sessions + 1,
 			users + 1,
 		])
@@ -284,21 +284,21 @@ describe('requests with one token at once', () => {
 	it('read again once a change came after the read began, or to record', async () => {
 		const { url, token, read, feed, hold } = await server()
 		const resolve = hold()
-		const before = read('AuthSession')
+		const before = read('UserAuthSession')
 		const first = callerOf(url, bearer(token))
-		await vi.waitFor(() => expect(read('AuthSession')).toBe(before + 1))
+		await vi.waitFor(() => expect(read('UserAuthSession')).toBe(before + 1))
 		feed().changed([{ kind: 'update', model: 'User', ids: ['other'] }])
 		const after = callerOf(url, bearer(token))
-		await vi.waitFor(() => expect(read('AuthSession')).toBe(before + 2))
+		await vi.waitFor(() => expect(read('UserAuthSession')).toBe(before + 2))
 		const recorded = recording(async () =>
 			given.identify?.(new Request(url, { headers: bearer(token) })),
 		)
-		await vi.waitFor(() => expect(read('AuthSession')).toBe(before + 3))
+		await vi.waitFor(() => expect(read('UserAuthSession')).toBe(before + 3))
 		resolve()
 		expect([(await first).status, (await after).status]).toEqual([200, 200])
 		const { reads } = await recorded
 		expect(reads.map(({ model }) => model)).toEqual(
-			expect.arrayContaining(['AuthSession', 'User']),
+			expect.arrayContaining(['UserAuthSession', 'User']),
 		)
 	})
 })
