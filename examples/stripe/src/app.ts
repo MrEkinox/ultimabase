@@ -1,6 +1,7 @@
 // The application: an HTTP API on the in-memory database. It sells what
 // `src/catalog.ts` declares; Stripe's events reach it on its webhook, and
 // its jobs write them to the billing models.
+import { authPlugin } from '@ultimabase/auth'
 import { httpPlugin } from '@ultimabase/http'
 import { jobsPlugin } from '@ultimabase/jobs'
 import { stripePlugin } from '@ultimabase/stripe'
@@ -46,7 +47,7 @@ export const app = defineApp({
 	database: memory(),
 	// Listens on PORT, or 3000; runs each Stripe event's job, and the hourly
 	// reconciliation, which catches the events the webhook missed.
-	plugins: [httpPlugin(), jobsPlugin({ jobs: [] }), stripe],
+	plugins: [httpPlugin(), authPlugin(), jobsPlugin({ jobs: [] }), stripe],
 	models: [User, Subscription, Purchase, Balance, CreditHistory],
 })
 //#endregion

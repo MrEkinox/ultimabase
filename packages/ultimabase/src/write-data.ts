@@ -19,6 +19,7 @@ import { manyWrite, oneOfWrite, oneWrite } from './relation-write.ts'
 import type { OneOfInfo } from './one-of-schema.ts'
 import { concealed } from './one-sided.ts'
 import { refuseSet } from './relations.ts'
+import { ruledBy } from './user-kinds.ts'
 
 /** The data a `before*` hook changes in place (D-71). */
 export type Draft = { [field: string]: unknown }
@@ -203,7 +204,9 @@ function defaults(model: ModelInfo, draft: Draft, caller: Caller): void {
 		const fallback = field.options['default']
 		const value: unknown =
 			typeof fallback === 'function'
-				? Reflect.apply(fallback, undefined, [{ caller }])
+				? Reflect.apply(fallback, undefined, [
+						{ caller, ...ruledBy(model, field.name) },
+					])
 				: fallback
 		if (value === undefined) continue
 		draft[field.name] =

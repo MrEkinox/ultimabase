@@ -1,6 +1,6 @@
 // The users, and what they pay: the plugin writes the four billing models
 // from Stripe's events; the application reads them, each user its own.
-import { isOwner } from '@ultimabase/auth'
+import { defineUser, isOwner } from '@ultimabase/auth'
 import {
 	defineBalance,
 	defineCreditHistory,
@@ -8,11 +8,12 @@ import {
 	defineSubscription,
 	stripePayer,
 } from '@ultimabase/stripe'
-import { defineEnum, defineModel, master } from 'ultimabase'
+import { defineEnum, master } from 'ultimabase'
 
 //#region payer
-// The payer: Stripe gets its profile again when `customer`'s result changes.
-export const User = defineModel({
+// The payer, a user who signs in: Stripe gets its profile again when
+// `customer`'s result changes.
+export const User = defineUser({
 	name: 'User',
 	use: [stripePayer()],
 	fields: (f) => ({

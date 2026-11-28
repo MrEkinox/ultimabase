@@ -20,6 +20,7 @@ import type { Models, Verb } from './query-where.ts'
 import { entries, isObject, modelOf, normalizeWhere } from './query-where.ts'
 import type { RowRule } from './write-filter.ts'
 import { rowRules } from './write-filter.ts'
+import { ruledBy } from './user-kinds.ts'
 
 type Operation = 'read' | 'create' | 'update' | 'delete'
 type Values = { readonly [field: string]: unknown }
@@ -194,6 +195,7 @@ export class Access {
 			caller: this.caller,
 			operation: 'read',
 			where: readFilter,
+			...ruledBy(model),
 		})
 		if (result === true) return undefined
 		if (result === false) return closed
@@ -233,11 +235,12 @@ export class Access {
 	): ReadonlySet<string> {
 		const hidden = new Set<string>()
 		let record: Values | undefined
+		const at = ruledBy(model)
 		for (const field of fields) {
 			const rule = fieldRule(model, field, 'read')
 			if (rule === undefined) continue
 			record ??= recordOf(model, row)
-			const facts = { caller: this.caller, operation: 'read', record }
+			const facts = { caller: this.caller, operation: 'read', record, ...at }
 			if (!decide(rule, facts)) hidden.add(field)
 		}
 		return hidden
@@ -291,6 +294,7 @@ export class Access {
 			operation,
 			...(record === undefined ? {} : { record }),
 			...(value === undefined ? {} : { value }),
+			...ruledBy(model),
 		}
 		const refusal = {
 			model: model.name,
@@ -360,6 +364,7 @@ export class Access {
 			operation,
 			...(record === undefined ? {} : { record: recordOf(model, record) }),
 			value,
+			...ruledBy(model),
 		}
 		if (decide(rule, facts)) return
 		const refusal = { model: model.name, operation, field, via }

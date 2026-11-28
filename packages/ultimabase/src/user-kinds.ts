@@ -78,3 +78,56 @@ export function subjectOf(caller: Identity): string | undefined {
 	const user = userOf(caller)
 	return user && `${user.model}:${user.id}`
 }
+
+/** What a rule's facts point at: the model it rules, and a default's field. */
+class Ruling {
+	readonly model: ModelInfo
+	readonly field: string | undefined
+	constructor(model: ModelInfo, field?: string) {
+		this.model = model
+		this.field = field
+	}
+}
+
+/** The key of a rule's facts that holds its `Ruling` (D-411). */
+const ruling: unique symbol = Symbol('ruling')
+type Ruled = { readonly [ruling]: Ruling }
+const ruled = new WeakMap<ModelInfo, Map<string | undefined, Ruled>>()
+
+/** The key a rule's facts spread, made once per model and field. */
+export function ruledBy(model: ModelInfo, field?: string): Ruled {
+	let fields = ruled.get(model)
+	if (fields === undefined)
+		ruled.set(model, (fields = new Map<string | undefined, Ruled>()))
+	let given = fields.get(field)
+	if (given === undefined) {
+		given = { [ruling]: new Ruling(model, field) }
+		fields.set(field, given)
+	}
+	return given
+}
+
+/**
+ * The caller's user id when it is a user of the model a rule's facts point
+ * at: the model the rule rules, or the target of its `one` relation `field`,
+ * a default's own field when none is given (D-411). `undefined` for any other
+ * caller, a user of another model with an equal id too, and for facts the
+ * kernel did not give.
+ */
+export function viewerOf(
+	facts: { readonly caller: Identity },
+	field?: string,
+): string | undefined {
+	const at: unknown = Reflect.get(facts, ruling)
+	if (!(at instanceof Ruling)) return undefined
+	const name = field ?? at.field
+	const relation = name === undefined ? undefined : at.model.fields.get(name)
+	const target =
+		name === undefined
+			? at.model.name
+			: relation?.kind === 'one'
+				? relation.target
+				: undefined
+	const user = userOf(facts.caller)
+	return user !== undefined && user.model === target ? user.id : undefined
+}

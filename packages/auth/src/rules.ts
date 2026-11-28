@@ -2,7 +2,7 @@
 // function counterpart (D-181): each reads the caller, the record's stored
 // keys (D-77) and the value written.
 import type { Caller, CallerRule, Identity, Register, UserOf } from 'ultimabase'
-import { isMaster, PublicError } from 'ultimabase'
+import { isMaster, PublicError, viewerOf } from 'ultimabase'
 
 /** The rule "the caller is signed in" (D-10). */
 export const isAuthenticated: CallerRule = ({ caller }) =>
@@ -119,8 +119,9 @@ export function isOwner(
 	field: string,
 ): (facts: { readonly caller: Caller }) => unknown {
 	return (facts) => {
-		const { caller } = facts
-		if (caller.kind !== 'user') return false
+		// The caller as a user of the relation's target only (D-411).
+		const id = viewerOf(facts, field)
+		if (id === undefined) return false
 		const record = get(facts, 'record')
 		const value = get(facts, 'value')
 		if (record === undefined && value === undefined) {
@@ -129,42 +130,37 @@ export function isOwner(
 			if (get(facts, 'operation') !== 'read' || typeof where !== 'function')
 				return false
 			const filter: unknown = Reflect.apply(where, undefined, [
-				{ [field]: { is: { id: caller.user.id } } },
+				{ [field]: { is: { id } } },
 			])
 			return filter
 		}
-		if (
-			record !== undefined &&
-			get(get(record, field), 'id') !== caller.user.id
-		)
+		if (record !== undefined && get(get(record, field), 'id') !== id)
 			return false
 		const written = get(value, field)
-		return (
-			written === undefined ||
-			get(get(written, 'connect'), 'id') === caller.user.id
-		)
+		return written === undefined || get(get(written, 'connect'), 'id') === id
 	}
 }
 
-/** The rule "the caller is this record" (D-62). */
+/** The rule "the caller is this record", a user of its model (D-62, D-411). */
 export function isSelf(facts: {
 	readonly caller: Caller
 	readonly record: { readonly id: string }
 }): boolean {
-	return (
-		facts.caller.kind === 'user' && facts.caller.user.id === facts.record.id
-	)
+	const id = viewerOf(facts)
+	return id !== undefined && id === facts.record.id
 }
 
 /**
- * The default "whoever creates the record" (D-53, D-62): the signed-in
- * caller's `{ id }`, no value otherwise. Its declared return type spares the
- * user model's own defaults the annotation.
+ * The default "whoever creates the record" (D-53, D-62): the caller's
+ * `{ id }` when it is a user of the relation's target (D-411), no value
+ * otherwise. Its declared return type spares the user model's own defaults
+ * the annotation.
  */
 export function currentUser(facts: {
 	readonly caller: Caller
 }): { readonly id: string } | undefined {
-	return facts.caller.kind === 'user' ? { id: facts.caller.user.id } : undefined
+	const id = viewerOf(facts)
+	return id === undefined ? undefined : { id }
 }
 
 /**
