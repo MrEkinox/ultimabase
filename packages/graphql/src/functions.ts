@@ -32,6 +32,7 @@ import { followed } from './subscriptions.ts'
 import type { Args, Context, Registry } from './registry.ts'
 import { as } from './registry.ts'
 import { reread } from './reread.ts'
+import { withoutNulls } from './nulls.ts'
 import { plain } from './scalars.ts'
 import type { Read } from './rows.ts'
 
@@ -234,13 +235,15 @@ class Builder {
 		const take = this.#take
 		const paged = output?.kind === 'page'
 		const inputs = paged ? inputOf(registry, owner, given?.args ?? {}) : null
+		const fieldArgs = { ...given?.args, ...(paged ? pageArgsOf(registry) : {}) }
 		const value = async (
 			args: Args,
 			context: Context,
 			info: GraphQLResolveInfo,
 		): Promise<unknown> => {
+			const kept = withoutNulls(args, fieldArgs)
 			const sent =
-				given?.flat === true ? (inputs?.(args) ?? args) : args['input']
+				given?.flat === true ? (inputs?.(kept) ?? kept) : kept['input']
 			const result = await fn.run(plain(sent), as(context), context.client)
 			if (output === undefined) return true
 			if (output.kind === 'page') {
@@ -259,7 +262,7 @@ class Builder {
 			type,
 			description: fn.description,
 			deprecationReason: fn.deprecated,
-			args: { ...given?.args, ...(paged ? pageArgsOf(registry) : {}) },
+			args: fieldArgs,
 		}
 		const field: Field = {
 			...config,

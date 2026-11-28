@@ -62,6 +62,27 @@ const stats = defineFunction({
 	}),
 }).with({ access: allow.public })
 
+// Every optional input refuses null; GraphQL still lets a client send it.
+const mark = defineFunction({
+	name: 'mark',
+	input: z.object({
+		at: z.iso.datetime().optional(),
+		times: z.int().default(1),
+		note: z.string().nullish(),
+		to: Address.optional(),
+		items: z.array(z.object({ sku: z.string().optional() })).optional(),
+	}),
+	output: z.object({ seen: z.unknown() }),
+	run: ({ input }) => ({ seen: input }),
+}).with({ access: allow.public })
+// The same, in an input that is no object, so one argument.
+const tags = defineFunction({
+	name: 'tags',
+	input: z.array(z.object({ sku: z.string().optional() })),
+	output: z.object({ seen: z.unknown() }),
+	run: ({ input }) => ({ seen: input }),
+}).with({ access: allow.public })
+
 const double = defineFunction({
 	name: 'double',
 	query: true,
@@ -397,6 +418,22 @@ describe('calls', () => {
 		expect(at(offset, 'errors', 0, 'extensions', 'code')).toBe(
 			'VALIDATION_FAILED',
 		)
+	})
+
+	it('reads a null as left out where the input refuses null (#375)', async () => {
+		const { send } = await serving({}, [mark, tags])
+		const sent = await send(
+			'mutation($to: AddressInput) { mark(at: null, times: null, note: null, to: $to, items: [{ sku: null }]) { seen } tags(input: [{ sku: null }]) { seen } }',
+			{ to: { city: 'Paris', zip: null } },
+		)
+		expect(sent).toEqual({
+			data: {
+				mark: {
+					seen: { times: 1, note: null, to: { city: 'Paris' }, items: [{}] },
+				},
+				tags: { seen: [{}] },
+			},
+		})
 	})
 
 	it('takes any other input as one argument, and returns true without an output', async () => {
