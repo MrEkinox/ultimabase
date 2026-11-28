@@ -24432,6 +24432,8 @@ const response = await fetch(`${url}/api/posts`)
 
 ## D-397: 1.0.0, the first version for production
 
+Amended by D-414.
+
 Choice: amends D-60 and D-158 point 1, and applies D-345 point 3; every
 package moves to 1.0.0.
 
@@ -25463,4 +25465,36 @@ read: signedIn(({ caller, where }) => {
 	const team = caller.user.team
 	return where({ ...(team === undefined ? {} : { team: { id: team } }) })
 }),
+```
+
+## D-414: A type that misdescribes a value is a bug, fixed in a minor
+
+Choice: amends D-397 point 2. A type that describes a value the code never
+receives at run time is a bug. Its fix ships in a minor version, even when
+code that compiled must then change, such as a narrowing where the type
+grows to `unknown`. Its changeset says what may no longer compile and what
+to write instead. A change of what the code receives at run time stays
+breaking.
+
+Why: code written against such a type compiled, but read a value that was
+not there; keeping the wrong type until a major version would keep every
+new application writing that code. D-412 is the first: a hook's `data`
+read what the caller sent, while it held what validation gave.
+
+Rejected: holding D-412 for 2.0, reverted from `main` meanwhile; the
+applications would keep casting in their hooks until then.
+
+Example:
+
+```ts
+// Before 1.1: compiled
+beforeCreate: ({ data }) => {
+	const label: JsonValue | undefined = data.meta
+}
+
+// From 1.1: a json field without a schema reads unknown, as its record
+// does; the hook narrows it, or the field gets a schema
+beforeCreate: ({ data }) => {
+	const label = typeof data.meta === 'string' ? data.meta : undefined
+}
 ```
