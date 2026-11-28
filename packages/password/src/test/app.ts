@@ -1,5 +1,6 @@
 // password's application for tests (D-113): a user model that signs up with
 // a name, a birth date, tags and typed preferences, and the GraphQL requests a client sends.
+import type { AuthOptions } from '@ultimabase/auth'
 import { authPlugin, defineUser, signedIn } from '@ultimabase/auth'
 import { graphql, graphqlPlugin } from '@ultimabase/graphql'
 import { httpPlugin } from '@ultimabase/http'
@@ -80,6 +81,7 @@ export async function started(
 	options: PasswordOptions = { signUp: ['name', 'born', 'tags'] },
 	database: Adapter = memory(),
 	sockets = false,
+	auth: AuthOptions = {},
 ) {
 	const lines: string[] = []
 	const errors: string[] = []
@@ -91,7 +93,7 @@ export async function started(
 			httpPlugin({ port: 0 }),
 			...(sockets ? [realtimePlugin()] : []),
 			graphqlPlugin(),
-			authPlugin(),
+			authPlugin(auth),
 			passwordPlugin(options),
 		],
 		models: [User],

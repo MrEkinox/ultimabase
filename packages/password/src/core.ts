@@ -249,7 +249,7 @@ export async function signedIn(
 	{ userId, stamp }: Verified,
 	client: Client | undefined,
 ): Promise<SignedIn> {
-	const { token, expiresAt } = await state.auth.signIn(userId, client)
+	const { token, expiresAt } = await state.auth.signIn(userId, client, method)
 	const stored = await PasswordHash.findUnique({ where: { user: userId } }, M)
 	if (stored?.stamp !== stamp) {
 		await state.auth.revokeSessions(userId)
