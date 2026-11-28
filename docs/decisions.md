@@ -25426,6 +25426,7 @@ receives throws a `TypeError` when its filter holds a key set to
 `A rule's where holds undefined at team.is. Leave a condition out rather
 than set it to undefined.` The check runs when the rule builds its filter,
 on each call; the client receives `INTERNAL`, and the message is logged.
+A security fix, it ships in a patch version, as D-397 allows.
 
 1. A query's own `where` keeps D-84: `undefined` there is no condition.
 2. Plain objects and arrays are walked; any other value (a `Date`, a
