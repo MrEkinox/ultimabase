@@ -36,11 +36,15 @@ describe('cancelAndRefund', () => {
 					return { id: 'x' }
 			}
 		})
-		await gateway.cancelAndRefund('sub_2')
+		expect(await gateway.cancelAndRefund('sub_2')).toStrictEqual({
+			canceled: true,
+			refunded: ['pi_2'],
+		})
 		expect(sent(requests)).toStrictEqual([
 			'GET /v1/subscriptions/sub_2',
 			'DELETE /v1/subscriptions/sub_2',
 			'GET /v1/invoice_payments',
+			'GET /v1/payment_intents/pi_2',
 			'POST /v1/refunds',
 		])
 		expect(requests[1]?.params).toStrictEqual({ prorate: 'false' })
@@ -48,7 +52,8 @@ describe('cancelAndRefund', () => {
 			invoice: 'in_2',
 			status: 'paid',
 		})
-		expect(requests[3]).toMatchObject({
+		expect(requests[3]?.params).toStrictEqual({ 'expand[0]': 'latest_charge' })
+		expect(requests[4]).toMatchObject({
 			params: { payment_intent: 'pi_2' },
 			idempotencyKey: 'refund-pi_2',
 		})
@@ -78,22 +83,50 @@ describe('cancelAndRefund', () => {
 						: { id: 're_2' }
 			}
 		})
-		await gateway.cancelAndRefund('sub_2')
+		expect(await gateway.cancelAndRefund('sub_2')).toStrictEqual({
+			canceled: false,
+			refunded: ['ch_2'],
+		})
 		expect(sent(requests)).toStrictEqual([
 			'GET /v1/subscriptions/sub_2',
 			'GET /v1/invoice_payments',
+			'GET /v1/charges/ch_1',
 			'POST /v1/refunds',
+			'GET /v1/charges/ch_2',
 			'POST /v1/refunds',
 		])
 		expect(
-			requests.slice(2).map(({ params, idempotencyKey }) => ({
-				params,
-				idempotencyKey,
-			})),
+			requests
+				.filter(({ method }) => method === 'POST')
+				.map(({ params, idempotencyKey }) => ({
+					params,
+					idempotencyKey,
+				})),
 		).toStrictEqual([
 			{ params: { charge: 'ch_1' }, idempotencyKey: 'refund-ch_1' },
 			{ params: { charge: 'ch_2' }, idempotencyKey: 'refund-ch_2' },
 		])
+	})
+
+	it('says it did nothing when a run before it ended and refunded it (#386)', async () => {
+		const { gateway, requests } = gatewayOn(({ path }) => {
+			switch (path) {
+				case '/v1/subscriptions/sub_2':
+					return { id: 'sub_2', status: 'canceled', latest_invoice: 'in_2' }
+				case '/v1/invoice_payments':
+					return stripeList([invoicePayment({ payment_intent: 'pi_2' })])
+				default:
+					return {
+						id: 'pi_2',
+						latest_charge: { id: 'ch_2', object: 'charge', refunded: true },
+					}
+			}
+		})
+		expect(await gateway.cancelAndRefund('sub_2')).toStrictEqual({
+			canceled: false,
+			refunded: [],
+		})
+		expect(sent(requests)).not.toContain('POST /v1/refunds')
 	})
 
 	it('stops at a subscription with no invoice', async () => {
@@ -102,7 +135,10 @@ describe('cancelAndRefund', () => {
 			status: 'incomplete_expired',
 			latest_invoice: null,
 		}))
-		await gateway.cancelAndRefund('sub_2')
+		expect(await gateway.cancelAndRefund('sub_2')).toStrictEqual({
+			canceled: false,
+			refunded: [],
+		})
 		expect(sent(requests)).toStrictEqual(['GET /v1/subscriptions/sub_2'])
 	})
 

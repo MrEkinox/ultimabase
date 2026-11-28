@@ -30,6 +30,7 @@ import {
 	User,
 } from './test/billing-app.ts'
 import { addFake, gatewayOf } from './accounts.ts'
+import { duplicateJob } from './duplicates.ts'
 import { fakeStripe, postEvent, thinEvent } from './testing.ts'
 
 afterEach(() => {
@@ -398,8 +399,9 @@ describe('one subscription per payer', () => {
 		// A second one, made at Stripe outside the plugin.
 		const held = fake.subscriptions.get(first)
 		if (held === undefined) throw new Error('No subscription.')
-		// Begun the same second: the id decides which one stays.
-		const second = 'sub_second'
+		// Begun the same second, with an id that sorts first: the order
+		// Stripe lists them in decides which one stays (#385).
+		const second = 'sub_0'
 		fake.subscriptions.set(second, { ...held, id: second })
 		fake.update(second, {})
 		await fake.deliver(test.url, '/stripe/events')
@@ -420,5 +422,22 @@ describe('one subscription per payer', () => {
 			'active',
 			'canceled',
 		])
+		// A sync that read it live before its cancellation landed: the run
+		// finds nothing left to do, and reports no second refund (#386).
+		await duplicateJob.enqueue({ subscription: second })
+		await runJobs()
+		const errors = () =>
+			lines
+				.filter(({ level }) => level === 'error')
+				.map(({ message }) => message)
+		const reported = 'A payer’s second subscription was canceled and refunded.'
+		expect(errors()).toStrictEqual([reported])
+		// A run that canceled one and stopped before its refund: the next
+		// refunds it, and reports it.
+		const third = 'sub_1'
+		fake.subscriptions.set(third, { ...held, id: third, status: 'canceled' })
+		await duplicateJob.enqueue({ subscription: third })
+		await runJobs()
+		expect(errors()).toStrictEqual([reported, reported])
 	})
 })
