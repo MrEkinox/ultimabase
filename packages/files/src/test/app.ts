@@ -134,6 +134,23 @@ export const Avatar = defineModel({
 	}),
 })
 
+// Read by its author only, its note by Master only: `files.copy` reads a
+// source by these rules (D-416).
+export const Report = defineModel({
+	name: 'Report',
+	fields: (f) => ({
+		author: f.string(),
+		picture: file({ optional: true }),
+		note: file({ optional: true }).with({ access: { read: allow.private } }),
+	}),
+}).with({
+	access: {
+		read: ({ caller, where }) =>
+			where({ author: caller.kind === 'user' ? caller.user.id : '' }),
+		create: allow.public,
+	},
+})
+
 /** Records the warnings, and the URL the HTTP plugin listens on. */
 export function logging(warnings: unknown[], urls: string[] = []): Logger {
 	const logger: Logger = {
@@ -162,7 +179,7 @@ export async function started(
 	const app = defineApp({
 		database,
 		plugins: [httpPlugin({ port: 0 }), filesPlugin({ storage, ...options })],
-		models: [Post, Failing, Page, Avatar],
+		models: [Post, Failing, Page, Avatar, Report],
 		masterKey,
 		logger: logging(warnings, urls),
 	})

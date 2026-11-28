@@ -131,3 +131,40 @@ it('streams a large body, and deletes the file a write replaced', async () => {
 	await Post.delete({ where: { id: post.id } }, M)
 	expect(await files.check()).toStrictEqual({ objects: [], rows: [] })
 })
+
+it('copies a file within the bucket, or through the server to a field that reads it (D-416)', async () => {
+	await start()
+	const blob = new Blob([text], { type: 'text/csv' })
+	const { id } = await files.upload(blob, {
+		for: 'Post.doc',
+		name: 'a.csv',
+		as: alice,
+	})
+	const listed = await files.upload(png, {
+		for: 'Post.attachments',
+		name: 'a.png',
+		as: alice,
+	})
+	const native = await files.copy(id, { for: 'Post.attachments', as: alice })
+	const byServer = await files.copy(listed.id, { for: 'Post.cover', as: alice })
+	const data = {
+		title: 'a',
+		doc: id,
+		cover: byServer.id,
+		attachments: [native.id, listed.id],
+	}
+	const post = await Post.create({ data }, { as: alice })
+	expect(await read(post.attachments[0]?.url ?? '')).toStrictEqual({
+		status: 200,
+		type: 'text/csv',
+		disposition: 'attachment',
+		body: text,
+	})
+	expect(await read(post.cover?.url ?? '')).toMatchObject({
+		status: 200,
+		type: 'image/png',
+		body: png,
+	})
+	await Post.delete({ where: { id: post.id } }, M)
+	expect(await files.check()).toStrictEqual({ objects: [], rows: [] })
+})

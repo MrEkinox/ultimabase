@@ -10,6 +10,7 @@ import {
 	statSync,
 } from 'node:fs'
 import {
+	copyFile,
 	readdir,
 	readFile,
 	rename,
@@ -47,6 +48,9 @@ const isMeta = (
 	value !== null &&
 	typeof Reflect.get(value, 'type') === 'string' &&
 	typeof Reflect.get(value, 'attachment') === 'boolean'
+
+const missing = (error: unknown): boolean =>
+	error instanceof Error && Reflect.get(error, 'code') === 'ENOENT'
 
 /** How old a temporary file is when no put writes it any more: an upload's life. */
 const leftoverAge = 60 * 60 * 1000
@@ -121,6 +125,32 @@ export function diskFiles(options: DiskOptions): FileStorage {
 				await rm(`${temporary}.json`, { force: true })
 			}
 		},
+		// Streamed, so a sample of its first bytes reads no more.
+		get: async (key) => {
+			const path = pathOf(key)
+			try {
+				await stat(path)
+			} catch (error) {
+				if (missing(error)) return undefined
+				throw error
+			}
+			return Readable.toWeb(createReadStream(path))
+		},
+		// Through a temporary file, as a put: a crash leaves no half copy.
+		copy: async (from, to) => {
+			const source = pathOf(from)
+			const path = pathOf(to)
+			const temporary = `${path}.${randomUUID()}.tmp`
+			try {
+				await copyFile(source, temporary)
+				await copyFile(`${source}.json`, `${temporary}.json`)
+				await rename(`${temporary}.json`, `${path}.json`)
+				await rename(temporary, path)
+			} finally {
+				await rm(temporary, { force: true })
+				await rm(`${temporary}.json`, { force: true })
+			}
+		},
 		delete: async (key) => {
 			const path = pathOf(key)
 			await rm(path, { force: true })
@@ -150,8 +180,7 @@ export function diskFiles(options: DiskOptions): FileStorage {
 					const body = Readable.toWeb(createReadStream(path))
 					return { ...parsed, size, body }
 				} catch (error) {
-					if (error instanceof Error && Reflect.get(error, 'code') === 'ENOENT')
-						return undefined
+					if (missing(error)) return undefined
 					throw error
 				}
 			}),
