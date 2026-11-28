@@ -18,6 +18,9 @@ const size = { type: 'integer', minimum: 0 }
 const nullable = (node: Node): Node =>
 	Object.keys(node).length === 0 ? node : { anyOf: [node, { type: 'null' }] }
 
+/** A field's node, with the `$defs` its inline schemas name. */
+type Rooted = { readonly node: Node; readonly defs: Map<string, unknown> }
+
 const closed = (properties: { readonly [key: string]: Node }): Node => ({
 	type: 'object',
 	properties,
@@ -40,15 +43,35 @@ function inlineOf(inline: unknown): Node {
 	return rest
 }
 
-function fileNode(options: FileOptions): Node {
+/**
+ * Moves an inline schema's `$defs` into the field's: a `$ref` resolves at
+ * the root of the schema it sits in (#378).
+ */
+function hoisted(key: string, node: Node, defs: Map<string, unknown>): Node {
+	const { $defs: own, ...rest } = node
+	for (const [id, def] of Object.entries(isRecord(own) ? own : {})) {
+		const known = defs.get(id)
+		if (known !== undefined && JSON.stringify(known) !== JSON.stringify(def)) {
+			throw new Error(
+				`inline ${key} names a schema ${id} that another inline value names with another shape; give each its own id.`,
+			)
+		}
+		defs.set(id, def)
+	}
+	return rest
+}
+
+function fileNode(options: FileOptions): Rooted {
+	const defs = new Map<string, unknown>()
 	const inline = Object.entries(options.inline ?? {}).map(
-		([key, given]) => [key, nullable(inlineOf(given))] as const,
+		([key, given]) =>
+			[key, nullable(hoisted(key, inlineOf(given), defs))] as const,
 	)
 	const variant = closed({ type: string, size, url: string })
 	const variants = Object.keys(options.variants ?? {}).map(
 		(key) => [key, nullable(variant)] as const,
 	)
-	return closed({
+	const node = closed({
 		id: { type: 'string', format: 'uuid' },
 		name: string,
 		type: string,
@@ -57,12 +80,18 @@ function fileNode(options: FileOptions): Node {
 		inline: closed(Object.fromEntries(inline)),
 		variants: closed(Object.fromEntries(variants)),
 	})
+	return { node, defs }
 }
 
 function nodeOf(options: FileOptions): Node {
-	const node = fileNode(options)
-	if (options.list === true) return { type: 'array', items: node }
-	return options.optional === true ? nullable(node) : node
+	const { node, defs } = fileNode(options)
+	const root =
+		options.list === true
+			? { type: 'array', items: node }
+			: options.optional === true
+				? nullable(node)
+				: node
+	return defs.size === 0 ? root : { ...root, $defs: Object.fromEntries(defs) }
 }
 
 /** What a field with `options` gives clients, as a Standard Schema. */

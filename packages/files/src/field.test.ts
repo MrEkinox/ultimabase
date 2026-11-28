@@ -2,8 +2,9 @@
 // and the shape REST and GraphQL type it with.
 import type { ExposedModel, PluginTypes } from 'ultimabase'
 import { httpPlugin } from '@ultimabase/http'
-import { defineApp, definePlugin, memory } from 'ultimabase'
+import { allow, defineApp, defineModel, definePlugin, memory } from 'ultimabase'
 import { afterEach, describe, expect, it } from 'vitest'
+import { z } from 'zod'
 import { file, files, filesPlugin, memoryFiles } from './index.ts'
 import { alice, logging, M, png, Post } from './test/app.ts'
 import { fileJson, fileValue, Pending, storedFile } from './values.ts'
@@ -31,6 +32,25 @@ afterEach(async () => {
 	stop = undefined
 })
 
+// Two inline values naming one schema, for its `$defs` (#378).
+const ImageSize = z
+	.object({ width: z.int().positive() })
+	.nullable()
+	.meta({ id: 'ImageSize' })
+const sizeOf = { run: () => ({ width: 1 }), schema: ImageSize }
+const Picture = defineModel({
+	name: 'Picture',
+	fields: () => ({
+		image: file({ inline: { size: sizeOf, again: sizeOf } }),
+		clash: file({
+			inline: {
+				size: sizeOf,
+				other: { run: () => 1, schema: z.int().meta({ id: 'ImageSize' }) },
+			},
+		}),
+	}),
+}).with({ access: { read: allow.public } })
+
 async function start(): Promise<void> {
 	const app = defineApp({
 		database: memory(),
@@ -39,23 +59,23 @@ async function start(): Promise<void> {
 			filesPlugin({ storage: memoryFiles() }),
 			probe.plugin(),
 		],
-		models: [Post],
+		models: [Post, Picture],
 		logger: logging([]),
 	})
 	await app.start()
 	stop = async () => app.stop()
 }
 
-const typeOf = (field: string) => {
-	const type = models.find(({ schema }) => schema.name === 'Post')?.fieldTypes[
+const typeOf = (field: string, model = 'Post') => {
+	const type = models.find(({ schema }) => schema.name === model)?.fieldTypes[
 		field
 	]
-	if (type === undefined) throw new Error(`No Post.${field}.`)
+	if (type === undefined) throw new Error(`No ${model}.${field}.`)
 	return type
 }
 
-const output = (field: string): unknown => {
-	const { shape } = typeOf(field)
+const output = (field: string, model = 'Post'): unknown => {
+	const { shape } = typeOf(field, model)
 	const standard: unknown = shape?.['~standard']
 	if (typeof standard !== 'object' || standard === null) return undefined
 	const exporter: unknown = Reflect.get(standard, 'jsonSchema')
@@ -137,6 +157,36 @@ describe('a file field', () => {
 		})
 		const checked = await typeOf('cover').shape?.['~standard'].validate(1)
 		expect(checked).toStrictEqual({ value: 1 })
+	})
+
+	it('gives the $defs of its inline schemas at its root (#378)', async () => {
+		await start()
+		const ref = { $ref: '#/$defs/ImageSize' }
+		expect(output('image', 'Picture')).toStrictEqual({
+			...fileNode({ size: nullable(ref), again: nullable(ref) }, {}),
+			$defs: {
+				ImageSize: {
+					anyOf: [
+						{
+							type: 'object',
+							properties: {
+								width: {
+									type: 'integer',
+									exclusiveMinimum: 0,
+									maximum: Number.MAX_SAFE_INTEGER,
+								},
+							},
+							required: ['width'],
+							additionalProperties: false,
+						},
+						{ type: 'null' },
+					],
+				},
+			},
+		})
+		expect(() => output('clash', 'Picture')).toThrow(
+			'inline other names a schema ImageSize that another inline value names with another shape; give each its own id.',
+		)
 	})
 
 	it('gives clients its files, with their URLs', async () => {
