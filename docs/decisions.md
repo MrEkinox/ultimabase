@@ -1623,6 +1623,8 @@ newcomer cannot guess.
 
 ## D-62: One user model, declared with `defineUser`
 
+Amended by D-411.
+
 Choice: the `auth` plugin exports `defineUser({ name, use, fields })` (D-13),
 which adds the developer's fields to the user model it owns; `name` is
 required, as for every declaration (D-35). `defineUser` takes everything
@@ -12618,6 +12620,8 @@ test.beforeEach(async () => {
 ```
 
 ## D-189: `viewer` filters a relation to the signed-in user
+
+Amended by D-411.
 
 Choice: completes D-20, D-62 and D-86.
 
@@ -25197,6 +25201,8 @@ const { gone } = await push.send([recipient.id], {
 
 ## D-410: auth's `onSignIn`, run before a session opens
 
+Amended by D-411.
+
 Choice: `authPlugin({ onSignIn })` runs the application's function each time
 a session is about to open, by any sign-in method. A throw refuses the
 sign-in; otherwise the function can record it.
@@ -25314,4 +25320,202 @@ await transaction(async () => {
 // { "errors": [{ "message": "This account is suspended.",
 //   "extensions": { "code": "ACCOUNT_SUSPENDED",
 //     "details": { "until": "2026-12-01T00:00:00.000Z" } } }] }
+```
+
+## D-411: Several user models, each its own kind of caller
+
+Choice: amends D-62, D-189 and D-410. An application may declare more than
+one user model: its users, and other people such as its staff, each model
+with its own fields, sign-in, sessions and tables (2026-11-28).
+
+1. `defineUser` takes `kind`, a word in lower camel case: `kind: 'staff'`.
+   One user model has no `kind`, as every user model today; each other one
+   has its own. Startup stops on two models without a `kind`, on a kind
+   given twice, on models that all have one, and on the kinds `user`,
+   `anonymous` and `master`.
+2. A caller of a model with a kind has that kind, `{ kind: 'staff', user }`,
+   where `user` is its row as D-62 gives it. The model without a kind keeps
+   `{ kind: 'user', user }`. `as` takes the same shapes, and the keys
+   plugins add to a user caller (D-121) are on every kind.
+3. Types: `Register.user` takes the union of the user models,
+   `user: typeof User | typeof StaffMember`. `defineUser` keeps its `kind`
+   in its type, so the caller is a union TypeScript narrows on `kind`:
+   `caller.kind === 'staff' && caller.user.role === 'admin'`.
+   `UserOf<Register>` is the row of the model without a kind. One program
+   still holds one declaration (D-62).
+4. auth's ready-made rules keep their meaning, the model without a kind:
+   `isAuthenticated`, `signedIn`, `signedInRun`, `isOwner`, `isSelf` and
+   `currentUser` match a `{ kind: 'user' }` caller only, as a rule written
+   `caller.kind === 'user'` does. A staff caller passes only the rules that
+   name its kind; an ownership check on a staff relation is written with
+   it.
+5. A model with a kind gets its own functions, its kind in front of each
+   name its `use` adds: `staffSignIn`, `staffSignOut`, `staffViewer`,
+   `staffChangePassword`, `staffRequestPasswordReset`, and so on, and their
+   types: `StaffSignInInput`, `StaffSignedIn`. REST and GraphQL use these
+   names (D-129). Commands stay on the model, `StaffMember.signIn` and
+   `StaffMember.revokeSessions`, and run as Master or as that model's own
+   caller.
+6. A plugin model relating to `AppUser` (D-333) exists once for each user
+   model whose `use` lists its plugin. The one for the model without a kind
+   is today's model, in today's tables (`auth_session`, `password_hash`).
+   One for a kind carries it in its name: `StaffAuthSession`, stored as
+   `staff_auth_session`. A staff member's sessions, accounts, hashes and
+   tokens are rows of their own tables, deleted with that staff member.
+   Adding a model with a kind adds tables and changes none: its migration
+   creates tables only.
+7. A session token of a kind starts with that kind and a dot,
+   `staff.<random>`; the model without a kind's tokens have no dot, as
+   today's, since base64url has none. auth reads the kind, then the
+   session in that kind's table: one read, as today. A token of a kind the
+   application does not declare is an unknown token. One cookie name
+   serves every kind: a back office on its own origin has its own cookie,
+   and on a shared origin a sign-in replaces the other kind's cookie.
+8. password's limits (D-114) count each kind apart: a staff attempt's
+   subject is `staff:<email>`, and the ceiling per address counts every
+   kind. One email may be both a user and a staff member: two accounts,
+   two passwords.
+9. `viewer` (D-189) works on a relation to any user model. It holds when
+   the caller has the kind of the relation's target and the related row is
+   its own; any other caller is no viewer there. The types and GraphQL add
+   it to the filters of relations to each user model.
+10. `onSignIn` (D-410) receives the kind: `SignIn` is a union narrowed on
+    `kind`, as the caller is.
+11. An application with one user model changes in nothing: names, tables,
+    columns, types, tokens and behavior stay as they are. The whole current
+    suite runs unchanged.
+12. `password()`'s `signUp` fields are typed against the model without a
+    kind; for a model with a kind, startup checks the names. Typing them per
+    model waits for a need.
+
+Tests, written with the code, each crossing two kinds:
+
+- a staff token on a member model, field and function guarded by each
+  ready-made rule of point 4: refused, or no value for `currentUser`; a
+  member token on a rule naming `staff`: refused;
+- `viewer: true` on a relation to `User` with a staff caller, and on a
+  relation to `StaffMember` with a member caller: no row;
+- `staffSignIn` with a member's email and password: `INVALID_CREDENTIALS`;
+  one email in both kinds: each password opens its own kind's session;
+- a staff reset or verification token refused by the member functions, and
+  the reverse;
+- `StaffMember.revokeSessions` ends the staff member's sessions and live
+  queries and no member's; the caller cache (D-332) never answers one
+  kind's token with the other kind's caller;
+- a live query of each kind reads its own caller again (D-178);
+- deleting a staff member deletes its rows in the staff tables only;
+- a token naming an undeclared kind, and a member's token given a staff
+  prefix: unauthenticated;
+- password's limits count one email's attempts apart in each kind;
+- `onSignIn` receives each kind;
+- each startup refusal of point 1;
+- PostgreSQL: adding `StaffMember` to a database of the one-model
+  application plans `CREATE TABLE`s only, and the one-model application
+  plans nothing.
+
+Why:
+
+- Staff were rows of the user model. A field every member must fill in, a
+  biography, became optional for them, and every member rule had to keep
+  staff out by a type field: one forgotten check let a staff account act
+  as a member, and the reverse.
+- A kind of its own keeps every rule written today closed to staff,
+  without reading it. With staff as `kind: 'user'`, an application with about
+  130 rules that check only that someone is signed in would have to review
+  each one, and a rule it missed would let staff in.
+- Separate tables need no migration: today's rows stay where they are, a
+  member's query never reaches a staff session, and deleting a staff
+  member reaches only theirs.
+- D-62's « a union nobody can use » no longer holds: the kind narrows it.
+
+Cost: auth and password pick the copy of their models for the caller's
+kind in each query, and the kernel creates the copies at startup. The
+framework's checks of `kind === 'user'`, in about thirty files, are read
+once. A rate limit, a span or a log that counts users counts every kind.
+A check that forgets a kind treats its caller as anonymous, which refuses
+rather than grants: `roles` and `acl` give a staff caller nothing. The
+union may cost type instantiations; D-62's 200-model bench measures it
+before the merge.
+
+Rejected:
+
+- `{ kind: 'user', model: 'StaffMember' }` with an `isCaller` helper, the first
+  proposal: every `isAuthenticated`, `signedIn` and `kind === 'user'` would
+  let staff in.
+- A `prefix` option on `password()`: auth's own functions (`signOut`,
+  `viewer`) and its tables would still clash.
+- `AppUser` as a `oneOf` of the user models: D-247 names the keys
+  `<field>_<kind>_id`, which renames the `user_id` of today's tables, and
+  refuses `unique`, which one hash per user needs.
+- Copies named after every model (`UserAuthSession`): they rename today's
+  tables.
+- A cookie per kind: two cookies on one origin, and the question of which
+  one a request means; a back office's own origin already separates them.
+- A kind argument for the ready-made rules (`signedIn('staff', ...)`): no
+  need yet, `caller.kind === 'staff'` narrows.
+
+Example, before:
+
+```ts
+// One user model: staff are users with a type
+export const User = defineUser({
+	name: 'User',
+	use: [password({ signUp: ['name', 'biography'] })],
+	fields: (f) => ({
+		name: f.string(),
+		// Required for members; staff have none.
+		biography: f.string({ optional: true }),
+		type: f.enumOf(['member', 'admin', 'moderator']),
+	}),
+})
+
+// Every member rule keeps staff out, and a staff rule checks the type
+read: ({ caller }) => caller.kind === 'user' && caller.user.type === 'admin',
+```
+
+After:
+
+```ts
+export const User = defineUser({
+	name: 'User',
+	use: [password({ signUp: ['name', 'biography'] })],
+	fields: (f) => ({ name: f.string(), biography: f.string() }),
+})
+
+export const StaffMember = defineUser({
+	name: 'StaffMember',
+	kind: 'staff',
+	use: [password({ signUp: false })],
+	fields: (f) => ({
+		name: f.string(),
+		role: f.enumOf(['admin', 'moderator']),
+	}),
+})
+
+declare module 'ultimabase' {
+	interface Register {
+		user: typeof User | typeof StaffMember
+	}
+}
+
+// A staff rule names its kind; member rules stay as they are
+read: ({ caller }) => caller.kind === 'staff' && caller.user.role === 'admin',
+read: isAuthenticated, // a staff token is refused
+
+// A relation to a staff member, filtered by its caller
+const Report = defineModel({
+	name: 'Report',
+	fields: (f) => ({
+		handledBy: f.one(() => StaffMember, { optional: true }),
+	}),
+}).with({ access: { read: ({ where }) => where({ handledBy: { viewer: true } }) } })
+```
+
+```graphql
+# The back office signs in its staff
+mutation {
+	staffSignIn(input: { email: "ada@example.com", password: "..." }) {
+		token
+	}
+}
 ```
