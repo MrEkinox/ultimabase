@@ -20,7 +20,9 @@ const users = definePlugin({ name: 'users', userModel: true })
 
 // Variables, so no excess property check: without `Register`, no filter
 // takes `viewer` (D-189 point 5).
-const me = { viewer: true, isNot: undefined }
+const me: { readonly viewer: true; readonly isNot?: undefined } = {
+	viewer: true,
+}
 const mine = { fromUser: me }
 
 const Account = defineModel({

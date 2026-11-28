@@ -128,8 +128,29 @@ function token(parts: readonly FilterPart[]): object {
 	return made
 }
 
+/**
+ * Throws on a key set to `undefined`: in a rule it is mostly a value not
+ * loaded yet, and it would match every row (D-413).
+ */
+function refuseUndefined(value: unknown, path: readonly string[]): void {
+	if (typeof value !== 'object' || value === null) return
+	const proto: unknown = Object.getPrototypeOf(value)
+	if (!Array.isArray(value) && proto !== Object.prototype && proto !== null)
+		return
+	for (const [key, item] of Object.entries(value)) {
+		const at = [...path, key]
+		if (item === undefined) {
+			throw new TypeError(
+				`A rule's where holds undefined at ${at.join('.')}. Leave a condition out rather than set it to undefined.`,
+			)
+		}
+		refuseUndefined(item, at)
+	}
+}
+
 /** The read filter a read rule's `where` returns (D-10). */
 export function readFilter(where: unknown): object {
+	refuseUndefined(where, [])
 	return token([{ where }])
 }
 
@@ -139,6 +160,7 @@ export function writeFilter(where: unknown, error?: unknown): object {
 	if (!(error instanceof PublicError)) {
 		throw new TypeError("A write rule's where takes a PublicError.")
 	}
+	refuseUndefined(where, [])
 	return token([{ where, error }])
 }
 

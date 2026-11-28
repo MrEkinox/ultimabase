@@ -44,7 +44,9 @@ const Tag = defineModel({
 
 // A variable, so no excess property check: without `Register`, no filter
 // has `viewer` in TypeScript (D-189 point 5).
-const joined = { viewer: true, none: undefined }
+const joined: { readonly viewer: true; readonly none?: undefined } = {
+	viewer: true,
+}
 
 // The rule's own filter reads `viewer` with the caller too.
 const Report = defineModel({
