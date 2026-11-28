@@ -25315,3 +25315,54 @@ await transaction(async () => {
 //   "extensions": { "code": "ACCOUNT_SUSPENDED",
 //     "details": { "until": "2026-12-01T00:00:00.000Z" } } }] }
 ```
+
+## D-412: A `before*` hook reads each value as validation gave it
+
+Choice: the `data` of a model's `beforeCreate` and `beforeUpdate` hooks types
+each scalar field with its value, as a record reads it (`StoredValue`), not
+with what the caller sends.
+
+1. Validation runs before the hooks and replaces each value with its schema's
+   output (D-23, D-67), and the plugins' hooks run before the model's: files
+   turns each id into its file there (D-152). The hooks already read these
+   values; only their type said otherwise.
+2. A field whose value is its input reads the same as before. The ones that
+   change: a file reads `FileOf<O>`, an ACL an `ACL`, a `json` field with a
+   transforming schema its output, a plugin field type its value (D-122), a
+   `json` field without a schema `unknown`, as its record does.
+3. In an update, a field left out reads `undefined`; a cleared optional
+   field `null`. A number or list update reads its result, as before (D-132,
+   D-149). Relations keep their written shape, resolved (D-138).
+4. Access rules keep judging what the caller sent (D-44): their `value` is
+   unchanged.
+
+Why: a hook that derives a field from a file's inline value (its size, its
+dimensions) could not read it without a cast, and set it in `afterCreate`
+with a second update of the row. Typing the hooks with the value the kernel
+already gives them fixes it for every field type at once, with no new
+option.
+
+Rejected:
+
+- Exporting `isFile` from `@ultimabase/files`: a guard for a value whose
+  type is already known, which every hook would repeat.
+- A type a field type declares for the hooks, beside its value: the value
+  validation gives is that type, for every field the kernel and its plugins
+  define.
+
+Before:
+
+```ts
+beforeCreate: async ({ data }) => {
+	// TS2339: Property 'inline' does not exist on type 'string'.
+	data.width = data.file.inline.size?.width
+},
+```
+
+After:
+
+```ts
+beforeCreate: async ({ data }) => {
+	data.width = data.file.inline.size?.width
+},
+```

@@ -9,7 +9,9 @@ import type { ReadRecord } from './read-row.ts'
 import type {
 	CreateData,
 	RecordOf,
+	ScalarKeys,
 	StoredRecord,
+	StoredValue,
 	TargetFields,
 	UpdateData,
 } from './record.ts'
@@ -100,12 +102,19 @@ type SetByDefault<X> = X extends {
 			: true
 		: true
 	: false
+/** A `before*` hook reads each scalar as validation gave it (D-67, D-412). */
+type Valid<F, K, X> =
+	K extends ScalarKeys<F> ? StoredValue<F[K]> | Extract<X, undefined> : X
+// Mapped in place, so an error names the fields, not these types.
+type UpdateDraft<F, N, D = UpdateData<F, N, false>> = Draft<{
+	readonly [K in keyof D]: Valid<F, K, D[K]>
+}>
 /** `beforeCreate` runs after the defaults, so their fields are set (D-67, D-279). */
 type CreateDraft<F, N, D = CreateData<F, N>> = Draft<
-	D & {
+	{ readonly [K in keyof D]: Valid<F, K, D[K]> } & {
 		readonly [
 			K in keyof D & keyof F as SetByDefault<F[K]> extends true ? K : never
-		]: Exclude<D[K], undefined>
+		]: Exclude<Valid<F, K, D[K]>, undefined>
 	}
 >
 
@@ -130,7 +139,7 @@ export type ModelHooks<F, N extends string = string> = {
 	readonly beforeCreate?: Hook<{ readonly data: CreateDraft<F, N> }>
 	readonly beforeUpdate?: Hook<{
 		readonly record: StoredRecord<F>
-		readonly data: Draft<UpdateData<F, N, false>>
+		readonly data: UpdateDraft<F, N>
 	}>
 	readonly beforeDelete?: RecordHook<F>
 	readonly afterCreate?: RecordHook<F>

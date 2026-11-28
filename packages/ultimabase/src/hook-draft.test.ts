@@ -1,5 +1,6 @@
 // What a `beforeCreate` hook finds in its draft (D-67, D-279): the fields a
-// default has set are typed as set, and they are set on every path.
+// default has set are typed as set, and they are set on every path. A
+// `before*` hook reads each value as validation gave it (D-412).
 import {
 	afterEach,
 	beforeEach,
@@ -8,6 +9,7 @@ import {
 	expectTypeOf,
 	it,
 } from 'vitest'
+import { z } from 'zod'
 import { defineApp, defineModel, master, memory } from './index.ts'
 
 const M = { as: master }
@@ -39,6 +41,26 @@ const Account = defineModel({
 			>()
 			seen.push({ ...data })
 			if (data.languages === undefined) data.languages = [data.locale]
+		},
+	},
+})
+
+// A schema that transforms: the caller sends a word, the hooks read its
+// length, as the record will.
+const Word = defineModel({
+	name: 'Word',
+	fields: (f) => ({
+		size: f.json({ validate: z.string().transform((word) => word.length) }),
+	}),
+}).with({
+	hooks: {
+		beforeCreate: ({ data }) => {
+			expectTypeOf(data.size).toEqualTypeOf<number>()
+			seen.push(data.size)
+		},
+		beforeUpdate: ({ data }) => {
+			expectTypeOf(data.size).toEqualTypeOf<number | undefined>()
+			seen.push(data.size)
 		},
 	},
 })
@@ -78,5 +100,21 @@ describe('a beforeCreate draft', () => {
 			M,
 		)
 		expect(seen[1]).toMatchObject({ locale: 'fr' })
+	})
+})
+
+describe('a before* draft', () => {
+	let app: ReturnType<typeof defineApp>
+	beforeEach(async () => {
+		seen.length = 0
+		app = defineApp({ database: memory(), models: [Word] })
+		await app.start()
+	})
+	afterEach(() => app.stop())
+
+	it('holds the values validation gave, not the ones sent', async () => {
+		const { id } = await Word.create({ data: { size: 'abc' } }, M)
+		await Word.update({ where: { id }, data: { size: 'hello' } }, M)
+		expect(seen).toStrictEqual([3, 5])
 	})
 })

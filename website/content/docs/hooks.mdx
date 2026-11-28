@@ -50,6 +50,9 @@ Its tests write `as` for `{ as: master }`.
 - They run after the access rules, and before the write.
 - `beforeCreate` runs after the defaults: a field with a default is already
   set, in its value and in its type.
+- They run after validation: each value is the one validation gave, in its
+  type too. A file field holds its file, inline values included, and a field
+  whose schema transforms holds the schema's output.
 - A field a hook writes skips its field access rules: here `closedAt`, which
   no client writes.
 - The data is checked again after the hooks: a required field left empty fails
