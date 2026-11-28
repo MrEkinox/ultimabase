@@ -325,6 +325,17 @@ describe('an error', () => {
 			'This operation conflicted with another; try it again.',
 		)
 	})
+	// A route that reads its own body refuses as the files plugin does (#360).
+	const bodies = [
+		'LENGTH_REQUIRED',
+		'PAYLOAD_TOO_LARGE',
+		'UNSUPPORTED_MEDIA_TYPE',
+	] as const
+	for (const code of bodies) {
+		failing.get(`/body/${code}`, () => {
+			throw new PublicError(code, 'This body is refused.')
+		})
+	}
 	failing.get('/crash', () => {
 		throw new Error('Connection refused.')
 	})
@@ -392,6 +403,10 @@ describe('an error', () => {
 		expect(conflict.status).toBe(409)
 		const full = await fetch(`${url}/full`)
 		expect(full.status).toBe(409)
+		const answered = await Promise.all(
+			bodies.map(async (code) => (await fetch(`${url}/body/${code}`)).status),
+		)
+		expect(answered).toStrictEqual([411, 413, 415])
 	})
 
 	it('masks any other error, and logs it with its correlation id', async () => {

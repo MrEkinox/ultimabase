@@ -52,6 +52,9 @@ const notCodes = new Set([
 const unsent = new Set(['INVALID_QUERY'])
 
 const literal = /'(?<code>[A-Z][A-Z0-9_]{3,})'/gu
+// An entry of a status table, `['LENGTH_REQUIRED', 411]`, answers a code
+// another package may send; it sends none (D-409).
+const statusEntry = /\['[A-Z][A-Z0-9_]{3,}', \d{3}\]/gu
 const declaration =
 	/readonly (?:errors|issues):(?<union>(?:\s*\|?\s*'[A-Z0-9_]+')+)/gu
 const kernelUnion =
@@ -90,6 +93,7 @@ function codesOf(sources: readonly string[]) {
 			for (const code of codesIn(found.groups?.['union'])) declared.add(code)
 			rest = rest.replace(found[0], '')
 		}
+		rest = rest.replaceAll(statusEntry, '')
 		for (const { groups } of rest.matchAll(literal)) {
 			const code = groups?.['code'] ?? ''
 			if (!notCodes.has(code)) sent.add(code)

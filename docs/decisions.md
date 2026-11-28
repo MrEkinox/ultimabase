@@ -1946,7 +1946,7 @@ beforeFind: ({ where, command }) =>
 
 ## D-72: `PublicError` and the kernel's codes
 
-Amended by D-179 and D-206.
+Amended by D-179, D-206 and D-409.
 
 Choice: `new PublicError(code, message, { details?, cause? })` is the one
 error a client sees, Parse's `Parse.Error` with a named code. The code is a
@@ -25198,3 +25198,43 @@ const { gone } = await push.send([recipient.id], {
 	tag: `chat-${chat.id}`,
 })
 ```
+
+## D-409: The body codes have their status wherever they are thrown
+
+Choice: amends D-72. The HTTP plugin answers a `PublicError` whose code is
+one of the files plugin's body codes with that code's status, whichever route
+or helper throws it:
+
+| Code                     | HTTP |
+| ------------------------ | ---- |
+| `LENGTH_REQUIRED`        | 411  |
+| `PAYLOAD_TOO_LARGE`      | 413  |
+| `UNSUPPORTED_MEDIA_TYPE` | 415  |
+
+Any other code an application or a plugin names still answers 400. The files
+plugin drops its own map and throws these codes like any `PublicError`. Each
+plugin still declares the codes it sends (D-206): http does not send
+`LENGTH_REQUIRED`, files does. `scripts/codes.test.ts` reads an entry of a
+status table, `['LENGTH_REQUIRED', 411]`, as no send.
+
+Before, a route that reads its own body maps the codes by hand:
+
+```ts
+try {
+	return c.body(await crop(body), 200, { 'content-type': type })
+} catch (error) {
+	if (error instanceof PublicError && error.code === 'PAYLOAD_TOO_LARGE') {
+		return c.json({ code: error.code, message: error.message }, 413)
+	}
+	throw error
+}
+```
+
+After, it throws, and the client receives 413:
+
+```ts
+return c.body(await crop(body), 200, { 'content-type': type })
+```
+
+Rejected: a `status` option on `PublicError`, refused by D-72; a body limit
+per mounted route, parked until a second route needs it (#360).
