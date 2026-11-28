@@ -1,5 +1,5 @@
-mutation ($input: SignUpInput!) {
-	signUp(input: $input) {
+mutation ($input: UserSignUpInput!) {
+	userSignUp(input: $input) {
 		token
 		expiresAt
 		user {

@@ -14,7 +14,7 @@ const signIn = async (): Promise<unknown> => {
 		method: 'POST',
 		headers: { 'content-type': 'application/json' },
 		body: JSON.stringify({
-			query: `mutation ($input: SignInInput!) { signIn(input: $input) { token } }`,
+			query: `mutation ($input: UserSignInInput!) { userSignIn(input: $input) { token } }`,
 			variables: {
 				input: { email: 'ban@example.com', password: 'correct horse' },
 			},

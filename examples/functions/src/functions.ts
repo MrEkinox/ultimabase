@@ -27,7 +27,7 @@ export const borrowBook = defineFunction({
 	output: Loan,
 	// `user` is the signed-in caller's record; the access rule lets in no one
 	// else.
-	run: signedInRun(async ({ input, caller, user }) => {
+	run: signedInRun('user', async ({ input, caller, user }) => {
 		const book = await Book.findUniqueOrThrow(
 			{ where: { id: input.book } },
 			{ as: caller },
@@ -43,7 +43,7 @@ export const borrowBook = defineFunction({
 		const due = new Date(Date.now() + input.days * 86_400_000)
 		return { book: lent, dueOn: due.toISOString().slice(0, 10) }
 	}),
-}).with({ access: isAuthenticated })
+}).with({ access: isAuthenticated('user') })
 //#endregion
 
 //#region return
@@ -52,14 +52,14 @@ export const returnBooks = defineFunction({
 	name: 'returnBooks',
 	// The transports whose key `.with` sets.
 	use: [graphql()],
-	run: signedInRun(async ({ user }) => {
+	run: signedInRun('user', async ({ user }) => {
 		await Book.updateMany(
 			{ where: { borrowedBy: user.id }, data: { borrowedBy: null } },
 			{ as: master },
 		)
 	}),
 }).with({
-	access: isAuthenticated,
+	access: isAuthenticated('user'),
 	// Named `giveBack` in GraphQL; REST keeps `returnBooks`.
 	graphql: { name: 'giveBack' },
 })

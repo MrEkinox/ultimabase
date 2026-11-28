@@ -4,19 +4,8 @@ import type { Adapter } from 'ultimabase'
 import { memory } from 'ultimabase'
 import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vitest'
 import type { Email, PasswordOptions } from './index.ts'
-import {
-	bearer,
-	graphqlOf,
-	M,
-	signInQuery,
-	signUpQuery,
-	started,
-	tokenOf,
-	User,
-	tokenIn,
-	rowOf,
-} from './test/app.ts'
-import { issueToken, PasswordToken } from './tokens.ts'
+import { bearer, graphqlOf, M, rowOf, signInQuery, signUpQuery, started, tokenIn, tokenOf, User, UserPasswordToken } from './test/app.ts'
+import { issueToken } from './tokens.ts'
 
 const outbox: Email[] = []
 const sendEmail = async (email: Email) => {
@@ -41,8 +30,8 @@ async function server(
 }
 
 const ada = { email: 'ada@example.com', password: 'correct horse' }
-const verifyQuery = `mutation ($input: VerifyEmailInput!) { verifyEmail(input: $input) }`
-const sendQuery = 'mutation { sendVerificationEmail }'
+const verifyQuery = `mutation ($input: UserVerifyEmailInput!) { userVerifyEmail(input: $input) }`
+const sendQuery = 'mutation { userSendVerificationEmail }'
 
 const signUp = async (url: string, email = ada.email) =>
 	graphqlOf(url, signUpQuery, { input: { ...ada, email, name: 'Ada' } })
@@ -72,7 +61,7 @@ async function signedInAda(url: string) {
 	const user = await User.signUp({ ...ada, data: { name: 'Ada' } })
 	const session = tokenOf(
 		(await graphqlOf(url, signInQuery, { input: ada })).body,
-		'signIn',
+		'userSignIn',
 	)
 	return { user, session }
 }
@@ -122,7 +111,7 @@ describe('signing up', () => {
 				user: rowOf(user?.id),
 			},
 		])
-		expect(tokenOf(body, 'signUp')).not.toBe('undefined')
+		expect(tokenOf(body, 'userSignUp')).not.toBe('undefined')
 		expect(await verified()).toBe(false)
 	})
 
@@ -155,7 +144,7 @@ describe('verifying an email', () => {
 		await signUp(url)
 		await sent(1)
 		expect((await verify(url, tokenAt(0))).body).toEqual({
-			data: { verifyEmail: true },
+			data: { userVerifyEmail: true },
 		})
 		expect(await verified()).toBe(true)
 		expect((await verify(url, tokenAt(0))).body).toMatchObject(invalidLink)
@@ -164,18 +153,18 @@ describe('verifying an email', () => {
 	it('refuses a reset token and an expired one', async () => {
 		const { url } = await server()
 		const { user } = await signedInAda(url)
-		const reset = await issueToken(user.id, 'reset', 'ada@example.com')
+		const reset = await issueToken(UserPasswordToken, user.id, 'reset', 'ada@example.com')
 		expect((await verify(url, reset)).body).toMatchObject(invalidLink)
 		const now = Date.now()
 		vi.spyOn(Date, 'now').mockReturnValue(now)
-		const late = await issueToken(user.id, 'verify', 'ada@example.com')
+		const late = await issueToken(UserPasswordToken, user.id, 'verify', 'ada@example.com')
 		vi.spyOn(Date, 'now').mockReturnValue(now + 24 * 60 * 60 * 1000)
 		expect((await verify(url, late)).body).toMatchObject(invalidLink)
 		vi.spyOn(Date, 'now').mockReturnValue(now)
-		const inTime = await issueToken(user.id, 'verify', 'ada@example.com')
+		const inTime = await issueToken(UserPasswordToken, user.id, 'verify', 'ada@example.com')
 		vi.spyOn(Date, 'now').mockReturnValue(now + 24 * 60 * 60 * 1000 - 1)
 		expect((await verify(url, inTime)).body).toEqual({
-			data: { verifyEmail: true },
+			data: { userVerifyEmail: true },
 		})
 		expect(await verified()).toBe(true)
 	})
@@ -188,7 +177,7 @@ describe('verifying an email', () => {
 			M,
 		)
 		// Issued for the old email as the change committed.
-		const stale = await issueToken(user.id, 'verify', ada.email)
+		const stale = await issueToken(UserPasswordToken, user.id, 'verify', ada.email)
 		expect((await verify(url, stale)).body).toMatchObject(invalidLink)
 		expect(await verified()).toBe(false)
 	})
@@ -204,10 +193,10 @@ describe('verifying an email', () => {
 	it('is what a reset does too', async () => {
 		const { url } = await server()
 		const { user } = await signedInAda(url)
-		const token = await issueToken(user.id, 'reset', 'ada@example.com')
+		const token = await issueToken(UserPasswordToken, user.id, 'reset', 'ada@example.com')
 		await graphqlOf(
 			url,
-			'mutation ($input: ResetPasswordInput!) { resetPassword(input: $input) }',
+			'mutation ($input: UserResetPasswordInput!) { userResetPassword(input: $input) }',
 			{ input: { token, password: 'new secret!' } },
 		)
 		expect(await verified()).toBe(true)
@@ -230,9 +219,9 @@ describe('sending the verification email again', () => {
 	it('sends a new link, which replaces the older one', async () => {
 		const { url } = await server()
 		const { user, session } = await signedInAda(url)
-		const older = await issueToken(user.id, 'verify', 'ada@example.com')
+		const older = await issueToken(UserPasswordToken, user.id, 'verify', 'ada@example.com')
 		expect((await send(url, session)).body).toEqual({
-			data: { sendVerificationEmail: true },
+			data: { userSendVerificationEmail: true },
 		})
 		expect(outbox).toEqual([
 			{
@@ -242,10 +231,10 @@ describe('sending the verification email again', () => {
 				user: rowOf(user.id),
 			},
 		])
-		expect(await PasswordToken.count({}, M)).toBe(1)
+		expect(await UserPasswordToken.count({}, M)).toBe(1)
 		expect((await verify(url, older)).body).toMatchObject(invalidLink)
 		expect((await verify(url, tokenAt(0))).body).toEqual({
-			data: { verifyEmail: true },
+			data: { userVerifyEmail: true },
 		})
 	})
 
@@ -258,7 +247,7 @@ describe('sending the verification email again', () => {
 			M,
 		)
 		expect((await send(url, session)).body).toEqual({
-			data: { sendVerificationEmail: true },
+			data: { userSendVerificationEmail: true },
 		})
 		await User.update(
 			{ where: { id: user.id }, data: { emailVerified: false } },
@@ -267,10 +256,10 @@ describe('sending the verification email again', () => {
 		// As a user who signed in another way: no password account.
 		const read = database.find.bind(database)
 		vi.spyOn(database, 'find').mockImplementation(async (query) =>
-			query.model === 'AuthAccount' ? [] : read(query),
+			query.model === 'UserAuthAccount' ? [] : read(query),
 		)
 		expect((await send(url, session)).body).toEqual({
-			data: { sendVerificationEmail: true },
+			data: { userSendVerificationEmail: true },
 		})
 		expect(outbox).toEqual([])
 	})
@@ -309,9 +298,9 @@ describe('sending the verification email again', () => {
 		// Resets are counted apart.
 		const { body } = await graphqlOf(
 			url,
-			'mutation ($input: RequestPasswordResetInput!) { requestPasswordReset(input: $input) }',
+			'mutation ($input: UserRequestPasswordResetInput!) { userRequestPasswordReset(input: $input) }',
 			{ input: { email: ada.email } },
 		)
-		expect(body).toEqual({ data: { requestPasswordReset: true } })
+		expect(body).toEqual({ data: { userRequestPasswordReset: true } })
 	})
 })

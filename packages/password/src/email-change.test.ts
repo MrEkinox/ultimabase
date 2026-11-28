@@ -8,19 +8,8 @@ import { allow, defineApp, memory } from 'ultimabase'
 import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vitest'
 import type { Email, PasswordOptions } from './index.ts'
 import { password, passwordPlugin } from './index.ts'
-import {
-	bearer,
-	graphqlOf,
-	M,
-	signInQuery,
-	signUpQuery,
-	started,
-	tokenIn,
-	tokenOf,
-	User,
-	rowOf,
-} from './test/app.ts'
-import { issueToken, PasswordToken } from './tokens.ts'
+import { bearer, graphqlOf, M, rowOf, signInQuery, signUpQuery, started, tokenIn, tokenOf, User, UserPasswordToken } from './test/app.ts'
+import { issueToken } from './tokens.ts'
 
 const outbox: Email[] = []
 const sendEmail = async (email: Email) => {
@@ -50,7 +39,7 @@ async function server(
 
 const signIn = async (url: string, email: string) =>
 	graphqlOf(url, signInQuery, { input: { ...ada, email } })
-const signedIn = (body: unknown) => tokenOf(body, 'signIn') !== 'undefined'
+const signedIn = (body: unknown) => tokenOf(body, 'userSignIn') !== 'undefined'
 const emailOf = async (id: string) =>
 	(await User.findUnique({ where: { id } }, M))?.email
 const sent = async (count: number) =>
@@ -58,8 +47,8 @@ const sent = async (count: number) =>
 		expect(outbox).toHaveLength(count)
 	})
 
-const requestQuery = `mutation ($input: RequestEmailChangeInput!) { requestEmailChange(input: $input) }`
-const confirmQuery = `mutation ($input: ConfirmEmailChangeInput!) { confirmEmailChange(input: $input) }`
+const requestQuery = `mutation ($input: UserRequestEmailChangeInput!) { userRequestEmailChange(input: $input) }`
+const confirmQuery = `mutation ($input: UserConfirmEmailChangeInput!) { userConfirmEmailChange(input: $input) }`
 const meQuery = 'query ($id: ID!) { user(where: { id: $id }) { id } }'
 
 const request = async (
@@ -101,7 +90,7 @@ describe('User.email', () => {
 	it('is left out for any other caller', async () => {
 		const Member = defineUser({
 			name: 'Member',
-			use: [password()],
+			use: [password({ signUp: ['name'] })],
 			fields: (f) => ({ name: f.string() }),
 		}).with({ access: { read: allow.public } })
 		const app = defineApp({
@@ -109,7 +98,7 @@ describe('User.email', () => {
 			plugins: [
 				httpPlugin({ port: 0 }),
 				authPlugin(),
-				passwordPlugin({ signUp: ['name'] }),
+				passwordPlugin(),
 			],
 			models: [Member],
 		})
@@ -121,7 +110,7 @@ describe('User.email', () => {
 			email: 'grace@example.com',
 			data: { name: 'Grace' },
 		})
-		const asGrace: Caller = { kind: 'user', user: grace }
+		const asGrace: Caller = { kind: 'member', user: grace }
 		const rows = await Member.findMany(
 			{ orderBy: { name: 'asc' } },
 			{
@@ -149,7 +138,7 @@ describe('User.email', () => {
 			{ where: { id: user.id }, data: { emailVerified: true } },
 			M,
 		)
-		const reset = await issueToken(user.id, 'reset', ada.email)
+		const reset = await issueToken(UserPasswordToken, user.id, 'reset', ada.email)
 		const updated = await User.update(
 			{ where: { id: user.id }, data: { email: ' Ada@New.Example ' } },
 			M,
@@ -162,7 +151,7 @@ describe('User.email', () => {
 		expect(signedIn((await signIn(url, ada.email)).body)).toBe(false)
 		expect(reset).not.toBe('')
 		await expect(
-			PasswordToken.count({ where: { user: { is: { id: user.id } } } }, M),
+			UserPasswordToken.count({ where: { user: { is: { id: user.id } } } }, M),
 		).resolves.toBe(0)
 		// The old email is free again.
 		await User.signUp({ ...ada, data: { name: 'Ada again' } })
@@ -239,8 +228,8 @@ describe('User.email', () => {
 			M,
 		)
 		expect(signedIn((await signIn(url, 'bare@example.com')).body)).toBe(false)
-		const token = await issueToken(bare.id, 'reset', 'bare@example.com')
-		const resetQuery = `mutation ($input: ResetPasswordInput!) { resetPassword(input: $input) }`
+		const token = await issueToken(UserPasswordToken, bare.id, 'reset', 'bare@example.com')
+		const resetQuery = `mutation ($input: UserResetPasswordInput!) { userResetPassword(input: $input) }`
 		await graphqlOf(url, resetQuery, {
 			input: { token, password: ada.password },
 		})
@@ -284,7 +273,7 @@ describe('User.email', () => {
 
 async function signedInAda() {
 	const running = await server()
-	const session = tokenOf((await signIn(running.url, ada.email)).body, 'signIn')
+	const session = tokenOf((await signIn(running.url, ada.email)).body, 'userSignIn')
 	return { ...running, session }
 }
 
@@ -292,13 +281,13 @@ describe('requestEmailChange and confirmEmailChange', () => {
 	it('change the email once the new address confirms', async () => {
 		const { url, user, session } = await signedInAda()
 		const asked = await request(url, session, 'Ada@New.Example')
-		expect(asked.body).toStrictEqual({ data: { requestEmailChange: true } })
+		expect(asked.body).toStrictEqual({ data: { userRequestEmailChange: true } })
 		expect(outbox).toMatchObject([
 			{ kind: 'emailChange', to: 'ada@new.example', user: { id: user.id } },
 		])
 		await expect(emailOf(user.id)).resolves.toBe(ada.email)
 		const confirmed = await confirm(url, tokenIn(outbox[0]))
-		expect(confirmed.body).toStrictEqual({ data: { confirmEmailChange: true } })
+		expect(confirmed.body).toStrictEqual({ data: { userConfirmEmailChange: true } })
 		const changed = await User.findUnique({ where: { id: user.id } }, M)
 		expect(changed).toMatchObject({
 			email: 'ada@new.example',
@@ -370,7 +359,7 @@ describe('requestEmailChange and confirmEmailChange', () => {
 			M,
 		)
 		expect((await confirm(url, token)).body).toStrictEqual({
-			data: { confirmEmailChange: true },
+			data: { userConfirmEmailChange: true },
 		})
 		await expect(emailOf(user.id)).resolves.toBe('ada@new.example')
 	})
@@ -420,9 +409,9 @@ describe('requestEmailChange and confirmEmailChange', () => {
 		const input = { ...ada, email: 'alan@example.com', name: 'Alan' }
 		const signUp = await graphqlOf(url, signUpQuery, { input })
 		expect(signUp.body).not.toHaveProperty('errors')
-		const verify = 'mutation { sendVerificationEmail }'
+		const verify = 'mutation { userSendVerificationEmail }'
 		expect((await graphqlOf(url, verify, {}, bearer(session))).body).toEqual({
-			data: { sendVerificationEmail: true },
+			data: { userSendVerificationEmail: true },
 		})
 	})
 })

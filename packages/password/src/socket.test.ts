@@ -41,7 +41,7 @@ describe('over a WebSocket', () => {
 		const url = await server()
 		expect(await socketOf(url, signUpQuery, signUp)).toStrictEqual(refused)
 		const created = await graphqlOf(url, signUpQuery, signUp)
-		expect(tokenOf(created.body, 'signUp')).not.toBe('undefined')
+		expect(tokenOf(created.body, 'userSignUp')).not.toBe('undefined')
 	})
 
 	it('signIn is refused before the password is checked', async () => {
@@ -54,13 +54,13 @@ describe('over a WebSocket', () => {
 	it('changePassword keeps the password and its session', async () => {
 		const url = await server()
 		const created = await graphqlOf(url, signUpQuery, signUp)
-		const token = tokenOf(created.body, 'signUp')
+		const token = tokenOf(created.body, 'userSignUp')
 		const input = { currentPassword: ada.password, newPassword: 'new horse!' }
 		const changing = socketOf(url, changeQuery, { input }, `Bearer ${token}`)
 		expect(await changing).toStrictEqual(refused)
 		const signedIn = await graphqlOf(url, signInQuery, { input: ada })
-		expect(tokenOf(signedIn.body, 'signIn')).not.toBe('undefined')
-		const viewer = await graphqlOf(url, '{ viewer { id } }', {}, bearer(token))
-		expect(viewer.body).toHaveProperty(['data', 'viewer', 'id'])
+		expect(tokenOf(signedIn.body, 'userSignIn')).not.toBe('undefined')
+		const viewer = await graphqlOf(url, '{ userViewer { id } }', {}, bearer(token))
+		expect(viewer.body).toHaveProperty(['data', 'userViewer', 'id'])
 	})
 })

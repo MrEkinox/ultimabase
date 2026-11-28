@@ -24,7 +24,7 @@ const refused = (code: string) => ({ errors: [{ extensions: { code } }] })
 /** A user signed up, with the headers of their session. */
 async function signUp(name: string) {
 	const body = await send(
-		`mutation ($input: SignUpInput!) { signUp(input: $input) { token user { id } } }`,
+		`mutation ($input: UserSignUpInput!) { userSignUp(input: $input) { token user { id } } }`,
 		{
 			input: {
 				email: `${name.toLowerCase()}@example.com`,
@@ -33,8 +33,8 @@ async function signUp(name: string) {
 			},
 		},
 	)
-	const id = String(at(body, 'data', 'signUp', 'user', 'id'))
-	const token = String(at(body, 'data', 'signUp', 'token'))
+	const id = String(at(body, 'data', 'userSignUp', 'user', 'id'))
+	const token = String(at(body, 'data', 'userSignUp', 'token'))
 	return {
 		id,
 		token,
@@ -52,7 +52,7 @@ async function written() {
 
 const signIn = (password: string) =>
 	send(
-		`mutation ($input: SignInInput!) { signIn(input: $input) { user { id name editor } } }`,
+		`mutation ($input: UserSignInInput!) { userSignIn(input: $input) { user { id name editor } } }`,
 		{ input: { email: 'ada@example.com', password } },
 	)
 
@@ -60,10 +60,10 @@ describe('signing up and in', () => {
 	it('signs up, then signs in with the same password', async () => {
 		const ada = await signUp('Ada')
 		expect(await signIn('correct horse')).toEqual({
-			data: { signIn: { user: { id: ada.id, name: 'Ada', editor: false } } },
+			data: { userSignIn: { user: { id: ada.id, name: 'Ada', editor: false } } },
 		})
-		const viewer = await send('{ viewer { name } }', {}, ada.bearer)
-		expect(viewer).toEqual({ data: { viewer: { name: 'Ada' } } })
+		const viewer = await send('{ userViewer { name } }', {}, ada.bearer)
+		expect(viewer).toEqual({ data: { userViewer: { name: 'Ada' } } })
 	})
 
 	it('refuses a wrong password', async () => {

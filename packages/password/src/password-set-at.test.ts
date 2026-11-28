@@ -10,14 +10,16 @@ import type { Email, PasswordOptions } from './index.ts'
 import { password, passwordPlugin } from './index.ts'
 import {
 	bearer,
-	changeQuery,
 	graphqlOf,
 	M,
-	signInQuery,
 	tokenIn,
 	tokenOf,
 	rowOf,
 } from './test/app.ts'
+
+// A member's functions are named after its kind (D-411).
+const signInQuery = `mutation ($input: MemberSignInInput!) { memberSignIn(input: $input) { token } }`
+const changeQuery = `mutation ($input: MemberChangePasswordInput!) { memberChangePassword(input: $input) { token } }`
 
 const outbox: Email[] = []
 /** The `passwordSetAt` each committed update of a member changed. */
@@ -26,7 +28,7 @@ const changes: (Date | null)[] = []
 // Anyone reads the members, so the field's own rule shows.
 const Member = defineUser({
 	name: 'Member',
-	use: [graphql(), password()],
+	use: [graphql(), password({ signUp: ['name'] })],
 	fields: (f) => ({ name: f.string() }),
 }).with({
 	access: { read: allow.public },
@@ -62,10 +64,7 @@ async function server(
 			httpPlugin({ port: 0 }),
 			graphqlPlugin(),
 			authPlugin(),
-			passwordPlugin({
-				signUp: ['name'],
-				...options,
-			}),
+			passwordPlugin(options),
 		],
 		models: [Member],
 		logger: {
@@ -113,7 +112,7 @@ describe('User.passwordSetAt', () => {
 			email: 'grace@example.com',
 			data: { name: 'Grace' },
 		})
-		const asGrace: Caller = { kind: 'user', user: grace }
+		const asGrace: Caller = { kind: 'member', user: grace }
 		const rows = await Member.findMany(
 			{ orderBy: { name: 'asc' } },
 			{ as: asGrace },
@@ -133,7 +132,7 @@ describe('User.passwordSetAt', () => {
 	it('changes with the password, as the application’s hook sees', async () => {
 		const { url, user } = await server()
 		const signedIn = await graphqlOf(url, signInQuery, { input: ada })
-		const session = tokenOf(signedIn.body, 'signIn')
+		const session = tokenOf(signedIn.body, 'memberSignIn')
 		const input = {
 			currentPassword: ada.password,
 			newPassword: 'battery staple',
@@ -145,12 +144,12 @@ describe('User.passwordSetAt', () => {
 		)
 		await told(1)
 
-		const requestQuery = `mutation ($input: RequestPasswordResetInput!) { requestPasswordReset(input: $input) }`
+		const requestQuery = `mutation ($input: MemberRequestPasswordResetInput!) { memberRequestPasswordReset(input: $input) }`
 		await graphqlOf(url, requestQuery, { input: { email: ada.email } })
 		await vi.waitFor(() => {
 			expect(outbox).toHaveLength(2)
 		})
-		const resetQuery = `mutation ($input: ResetPasswordInput!) { resetPassword(input: $input) }`
+		const resetQuery = `mutation ($input: MemberResetPasswordInput!) { memberResetPassword(input: $input) }`
 		const reset = { token: tokenIn(outbox[1]), password: 'staple!!' }
 		await graphqlOf(url, resetQuery, { input: reset })
 		const wasReset = await setAtOf(user.id)

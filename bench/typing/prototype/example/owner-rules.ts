@@ -16,7 +16,7 @@ export const Draft = defineModel({
 		// The value written may connect the caller only (D-79).
 		create: allOf(
 			isOwner('owner'),
-			signedIn(({ user }) => user.role !== 'reader'),
+			signedIn('user', ({ user }) => user.role !== 'reader'),
 		),
 		// Everyone reads published drafts; a user also reads their own (D-81,
 		// D-241).
@@ -26,7 +26,7 @@ export const Draft = defineModel({
 		),
 		update: anyOf(
 			isOwner('editor'),
-			signedIn(({ user }) => user.role === 'editor'),
+			signedIn('user', ({ user }) => user.role === 'editor'),
 			// The owner, while the draft is unpublished (D-81).
 			allOf(isOwner('owner'), ({ record }) => record.status === 'draft'),
 		),
@@ -46,7 +46,7 @@ export const Mistakes = defineModel({
 		// @ts-expect-error: `text` is not a relation, in a read.
 		read: isOwner('text'),
 		// @ts-expect-error: `titel` is not a field of the record.
-		create: signedIn(({ value }) => value.titel === ''),
+		create: signedIn('user', ({ value }) => value.titel === ''),
 	},
 })
 
@@ -74,14 +74,14 @@ export const MoreMistakes = defineModel({
 }).with({
 	access: {
 		read: allOf(
-			signedIn(() => true),
+			signedIn('user', () => true),
 			// @ts-expect-error: `txt` is not a field of the model.
 			({ where }) => where({ txt: 'a' }),
 		),
 		// @ts-expect-error: a write rule's `where` takes the model's fields.
 		update: anyOf(isOwner('owner'), ({ where }) => where({ txt: 'a' })),
 		delete: anyOf(
-			signedIn(() => false),
+			signedIn('user', () => false),
 			// @ts-expect-error: `ownr` is not a `one` relation, inside `anyOf`.
 			isOwner('ownr'),
 		),

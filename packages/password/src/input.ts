@@ -37,7 +37,7 @@ export interface Property {
 const isObject = (value: unknown): value is Node =>
 	typeof value === 'object' && value !== null && !Array.isArray(value)
 
-const text = (value: unknown): Read =>
+export const text = (value: unknown): Read =>
 	typeof value === 'string' ? { value } : { message: 'Expected a string.' }
 
 /** A character that shows nothing or turns the text: a look-alike address. */
@@ -257,7 +257,7 @@ function objectJson(properties: ReadonlyMap<string, Property>): Node {
 export type Named<O> = { readonly input: O }
 
 /** The schema of an input `namedInput` makes. */
-type Input<T> = StandardSchema<Named<T>, Named<T>>
+export type Input<T> = StandardSchema<Named<T>, Named<T>>
 
 /**
  * One `input` argument of the object `id`, typed `SignUpInput` over GraphQL
@@ -297,88 +297,6 @@ export function namedInput<O extends object>(
 		}),
 	}
 }
-
-const string = { type: 'string' }
-const email = property(emailOf, { type: 'string', format: 'email' })
-
-/** What `signIn` and `User.signIn` take. */
-export type Credentials = { readonly email: string; readonly password: string }
-
-type ChangePassword = {
-	readonly currentPassword: string
-	readonly newPassword: string
-}
-type SignUp = Credentials & { readonly [field: string]: unknown }
-
-export const signInInput: Input<Credentials> = namedInput(
-	'SignIn',
-	new Map([
-		['email', email],
-		['password', property(text, string)],
-	]),
-)
-
-export const changePasswordInput: Input<ChangePassword> = namedInput(
-	'ChangePassword',
-	new Map([
-		['currentPassword', property(text, string)],
-		['newPassword', property(passwordOf, string)],
-	]),
-)
-
-type ResetPassword = { readonly token: string; readonly password: string }
-
-/** What `requestPasswordReset` takes (D-117). */
-export const requestResetInput: Input<{ readonly email: string }> = namedInput(
-	'RequestPasswordReset',
-	new Map([['email', email]]),
-)
-
-/** What `resetPassword` takes: the email's token and the new password (D-117). */
-export const resetPasswordInput: Input<ResetPassword> = namedInput(
-	'ResetPassword',
-	new Map([
-		['token', property(text, string)],
-		['password', property(passwordOf, string)],
-	]),
-)
-
-/** What `verifyEmail` takes: the email's token (D-117). */
-export const verifyEmailInput: Input<{ readonly token: string }> = namedInput(
-	'VerifyEmail',
-	new Map([['token', property(text, string)]]),
-)
-
-type RequestEmailChange = {
-	readonly newEmail: string
-	readonly currentPassword: string
-}
-
-/** What `requestEmailChange` takes: the new email and the password (D-162). */
-export const requestEmailChangeInput: Input<RequestEmailChange> = namedInput(
-	'RequestEmailChange',
-	new Map([
-		['newEmail', email],
-		['currentPassword', property(text, string)],
-	]),
-)
-
-/** What `confirmEmailChange` takes: the email's token (D-162). */
-export const confirmEmailChangeInput: Input<{ readonly token: string }> =
-	namedInput('ConfirmEmailChange', new Map([['token', property(text, string)]]))
-
-/** The email, the password and the listed user fields, by their names. */
-export const signUpInput = (
-	fields: ReadonlyMap<string, Property>,
-): Input<SignUp> =>
-	namedInput(
-		'SignUp',
-		new Map([
-			['email', email],
-			['password', property(passwordOf, string)],
-			...fields,
-		]),
-	)
 
 /** An output's schema: typed and exported, never validated (D-45). */
 export function outputSchema<T>(node: Node): StandardSchema<T, T> {

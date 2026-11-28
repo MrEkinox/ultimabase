@@ -7,12 +7,12 @@ import { defineApp, memory } from 'ultimabase'
 
 export const User = defineUser({
 	name: 'User',
-	use: [password()],
+	use: [password({ signUp: ['name'] })],
 	fields: (f) => ({ name: f.string() }),
 })
 
 export const app = defineApp({
 	database: memory(),
-	plugins: [httpPlugin(), authPlugin(), passwordPlugin({ signUp: ['name'] })],
+	plugins: [httpPlugin(), authPlugin(), passwordPlugin()],
 	models: [User],
 })

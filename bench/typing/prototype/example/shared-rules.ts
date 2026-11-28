@@ -3,7 +3,7 @@
 import { allOf, anyOf, defineModel, isOwner, signedIn } from '../index.ts'
 import { User } from './user.ts'
 
-export const isEditor = signedIn(({ user }) => user.role === 'editor')
+export const isEditor = signedIn('user', ({ user }) => user.role === 'editor')
 export const editorOrAuthor = anyOf(isEditor, isOwner('author'))
 export const authorEditor = allOf(isEditor, isOwner('author'))
 

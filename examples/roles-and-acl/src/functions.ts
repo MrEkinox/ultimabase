@@ -32,7 +32,7 @@ export const shareNote = defineFunction({
 		const data = { acl: note.acl.allowRole(role, 'read') }
 		return Note.update({ where: { id: note.id }, data }, { as: master })
 	},
-}).with({ access: isAuthenticated })
+}).with({ access: isAuthenticated('user') })
 //#endregion
 
 //#region my-roles
@@ -41,5 +41,5 @@ export const myRoles = defineFunction({
 	name: 'myRoles',
 	output: z.array(z.string()),
 	run: ({ caller }) => rolesOf(caller).map(({ name }) => name),
-}).with({ access: isAuthenticated })
+}).with({ access: isAuthenticated('user') })
 //#endregion

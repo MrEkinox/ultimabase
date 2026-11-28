@@ -1,4 +1,4 @@
-// The sign-up's fields (D-113): those `passwordPlugin({ signUp })` lists,
+// The sign-up's fields (D-113): those a model's `password({ signUp })` lists,
 // checked at start, and a sign-up's data checked against them.
 import type { ExposedModel, Identity } from 'ultimabase'
 import { isMaster, PublicError, Refused } from 'ultimabase'
@@ -22,7 +22,7 @@ export function signUpFields(
 	listed: readonly string[],
 ): ReadonlyMap<string, Property> {
 	const { name, fields } = users.schema
-	const where = `passwordPlugin({ signUp })`
+	const where = `password({ signUp })`
 	const properties = new Map<string, Property>()
 	for (const field of listed) {
 		const found = fields.find((each) => each.name === field)

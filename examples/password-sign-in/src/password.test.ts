@@ -27,9 +27,9 @@ const registerAda = () =>
 async function session() {
 	const input = { ...credentials, name: 'Ada' }
 	const body = z
-		.object({ data: z.object({ signUp: z.object({ token: z.string() }) }) })
+		.object({ data: z.object({ userSignUp: z.object({ token: z.string() }) }) })
 		.parse(await file('sign-up', { input }))
-	return { headers: { authorization: `Bearer ${body.data.signUp.token}` } }
+	return { headers: { authorization: `Bearer ${body.data.userSignUp.token}` } }
 }
 
 it('refuses a new password that is the email', async () => {
@@ -70,7 +70,7 @@ it('verifies the email from the link sign-up sends', async () => {
 	const bearer = await session()
 	// The signUp function sent the verification email.
 	const before = await file('verified', {}, bearer)
-	expect(before).toEqual({ data: { viewer: { emailVerified: false } } })
+	expect(before).toEqual({ data: { userViewer: { emailVerified: false } } })
 	const token = await emailed('verify')
 	await check('verify-email', { input: { token } })
 	await check('verified', {}, bearer)
@@ -87,7 +87,7 @@ it('changes the password of the signed-in user', async () => {
 	// passwordSetAt, which the user alone reads, is now.
 	expect(changed).toMatchObject({
 		data: {
-			changePassword: { token: aString, user: { passwordSetAt: aString } },
+			userChangePassword: { token: aString, user: { passwordSetAt: aString } },
 		},
 	})
 	// The old password stops working.

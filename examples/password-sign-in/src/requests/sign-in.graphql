@@ -1,5 +1,5 @@
-mutation ($input: SignInInput!) {
-	signIn(input: $input) {
+mutation ($input: UserSignInInput!) {
+	userSignIn(input: $input) {
 		user {
 			name
 		}

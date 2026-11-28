@@ -7,18 +7,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { hashPassword, lanes, waiting } from './hash.ts'
 import type { Email, PasswordOptions } from './index.ts'
 import { PasswordRequest } from './models.ts'
-import {
-	bearer,
-	graphqlOf,
-	M,
-	signInQuery,
-	started,
-	tokenOf,
-	User,
-	tokenIn,
-	rowOf,
-} from './test/app.ts'
-import { issueToken, PasswordToken } from './tokens.ts'
+import { bearer, graphqlOf, M, rowOf, signInQuery, started, tokenIn, tokenOf, User, UserPasswordToken } from './test/app.ts'
+import { issueToken } from './tokens.ts'
 
 const outbox: Email[] = []
 const sendEmail = async (email: Email) => {
@@ -44,8 +34,8 @@ async function server(
 }
 
 const ada = { email: 'ada@example.com', password: 'correct horse' }
-const requestQuery = `mutation ($input: RequestPasswordResetInput!) { requestPasswordReset(input: $input) }`
-const resetQuery = `mutation ($input: ResetPasswordInput!) { resetPassword(input: $input) }`
+const requestQuery = `mutation ($input: UserRequestPasswordResetInput!) { userRequestPasswordReset(input: $input) }`
+const resetQuery = `mutation ($input: UserResetPasswordInput!) { userResetPassword(input: $input) }`
 
 const request = async (url: string, email = ada.email) =>
 	graphqlOf(url, requestQuery, { input: { email } })
@@ -77,7 +67,7 @@ describe('requesting a reset', () => {
 	it('sends the account a link with a token whose hash alone is stored', async () => {
 		const { url, user } = await server()
 		const { body } = await request(url, ' ADA@example.com ')
-		expect(body).toEqual({ data: { requestPasswordReset: true } })
+		expect(body).toEqual({ data: { userRequestPasswordReset: true } })
 		await sent(1)
 		const [email] = outbox
 		expect(email).toEqual({
@@ -87,7 +77,7 @@ describe('requesting a reset', () => {
 			user: rowOf(user.id),
 		})
 		expect(tokenAt(0)).toMatch(/^[\w-]{43}$/)
-		const [stored] = await PasswordToken.findMany(
+		const [stored] = await UserPasswordToken.findMany(
 			{ include: { user: { select: { id: true } } } },
 			M,
 		)
@@ -98,7 +88,7 @@ describe('requesting a reset', () => {
 	it('answers an unknown email alike, and sends it nothing', async () => {
 		const { url, app, errors } = await server()
 		const { body } = await request(url, 'grace@example.com')
-		expect(body).toEqual({ data: { requestPasswordReset: true } })
+		expect(body).toEqual({ data: { userRequestPasswordReset: true } })
 		await app.stop()
 		expect(outbox).toEqual([])
 		expect(errors).toEqual([])
@@ -113,7 +103,7 @@ describe('requesting a reset', () => {
 			},
 		})
 		expect((await request(url)).body).toEqual({
-			data: { requestPasswordReset: true },
+			data: { userRequestPasswordReset: true },
 		})
 		let stopped = false
 		const stopping = (async () => {
@@ -155,7 +145,7 @@ describe('requesting a reset', () => {
 			},
 		})
 		expect((await request(url)).body).toEqual({
-			data: { requestPasswordReset: true },
+			data: { userRequestPasswordReset: true },
 		})
 		await app.stop()
 		expect(errors).toEqual(['An email failed to send.'])
@@ -165,10 +155,10 @@ describe('requesting a reset', () => {
 		const { url } = await server({})
 		const { body } = await request(url)
 		expect(JSON.stringify(body)).toContain(
-			'Cannot query field \\"requestPasswordReset\\"',
+			'Cannot query field \\"userRequestPasswordReset\\"',
 		)
 		expect(JSON.stringify((await reset(url, 'token')).body)).toContain(
-			'Cannot query field \\"resetPassword\\"',
+			'Cannot query field \\"userResetPassword\\"',
 		)
 	})
 })
@@ -176,15 +166,15 @@ describe('requesting a reset', () => {
 describe('resetting a password', () => {
 	it('sets the password, ends every session and opens none', async () => {
 		const { url } = await server()
-		const session = tokenOf((await signIn(url, ada.password)).body, 'signIn')
+		const session = tokenOf((await signIn(url, ada.password)).body, 'userSignIn')
 		await request(url)
 		await sent(1)
 		const { body, setCookie } = await reset(url, tokenAt(0))
-		expect(body).toEqual({ data: { resetPassword: true } })
+		expect(body).toEqual({ data: { userResetPassword: true } })
 		expect(setCookie).toEqual([])
 		const viewer = await graphqlOf(
 			url,
-			'{ viewer { id } }',
+			'{ userViewer { id } }',
 			{},
 			bearer(session),
 		)
@@ -202,10 +192,10 @@ describe('resetting a password', () => {
 		await request(url)
 		await sent(1)
 		expect((await reset(url, tokenAt(0))).body).toEqual({
-			data: { resetPassword: true },
+			data: { userResetPassword: true },
 		})
 		expect((await reset(url, tokenAt(0))).body).toMatchObject(invalidLink)
-		expect(await PasswordToken.count({}, M)).toBe(0)
+		expect(await UserPasswordToken.count({}, M)).toBe(0)
 	})
 
 	it('takes a token used twice at once once', async () => {
@@ -219,7 +209,7 @@ describe('resetting a password', () => {
 		let reads = 0
 		vi.spyOn(database, 'find').mockImplementation(async (query) => {
 			const rows = await read(query)
-			if (query.model !== 'PasswordToken') return rows
+			if (query.model !== 'UserPasswordToken') return rows
 			reads += 1
 			if (reads === 2) resolve()
 			await bothRead
@@ -230,7 +220,7 @@ describe('resetting a password', () => {
 			reset(url, tokenAt(0), 'other secret'),
 		])
 		const passed = both.filter(({ body }) =>
-			JSON.stringify(body).includes('"resetPassword":true'),
+			JSON.stringify(body).includes('"userResetPassword":true'),
 		)
 		expect(passed).toHaveLength(1)
 		expect(reads).toBe(2)
@@ -239,7 +229,7 @@ describe('resetting a password', () => {
 	it('refuses a wrong token, a verification token and an expired one', async () => {
 		const { url, user } = await server()
 		expect((await reset(url, 'wrong')).body).toMatchObject(invalidLink)
-		const verify = await issueToken(user.id, 'verify', 'ada@example.com')
+		const verify = await issueToken(UserPasswordToken, user.id, 'verify', 'ada@example.com')
 		expect((await reset(url, verify)).body).toMatchObject(invalidLink)
 
 		const now = Date.now()
@@ -253,7 +243,7 @@ describe('resetting a password', () => {
 		await sent(2)
 		vi.spyOn(Date, 'now').mockReturnValue(now + 60 * 60 * 1000 - 1)
 		expect((await reset(url, tokenAt(1))).body).toEqual({
-			data: { resetPassword: true },
+			data: { userResetPassword: true },
 		})
 	})
 
@@ -264,7 +254,7 @@ describe('resetting a password', () => {
 		const short = await reset(url, tokenAt(0), 'short')
 		expect(JSON.stringify(short.body)).toContain('VALIDATION_FAILED')
 		expect((await reset(url, tokenAt(0))).body).toEqual({
-			data: { resetPassword: true },
+			data: { userResetPassword: true },
 		})
 	})
 
@@ -289,7 +279,7 @@ describe('resetting a password', () => {
 		await request(url)
 		await request(url)
 		await sent(2)
-		expect(await PasswordToken.count({}, M)).toBe(1)
+		expect(await UserPasswordToken.count({}, M)).toBe(1)
 		expect((await reset(url, tokenAt(0))).body).toMatchObject(invalidLink)
 		await request(url)
 		await sent(3)
@@ -300,10 +290,10 @@ describe('resetting a password', () => {
 	it('keeps one token of those issued at once', async () => {
 		const { user } = await server()
 		const issued = await Promise.all(
-			[1, 2, 3].map(async () => issueToken(user.id, 'reset', ada.email)),
+			[1, 2, 3].map(async () => issueToken(UserPasswordToken, user.id, 'reset', ada.email)),
 		)
-		const [kept] = await PasswordToken.findMany({}, M)
-		expect(await PasswordToken.count({}, M)).toBe(1)
+		const [kept] = await UserPasswordToken.findMany({}, M)
+		expect(await UserPasswordToken.count({}, M)).toBe(1)
 		const hashes = issued.map((token) =>
 			createHash('sha256').update(token).digest('base64url'),
 		)
@@ -312,9 +302,9 @@ describe('resetting a password', () => {
 
 	it('keeps a verification token when a password is set', async () => {
 		const { user } = await server()
-		await issueToken(user.id, 'verify', 'ada@example.com')
+		await issueToken(UserPasswordToken, user.id, 'verify', 'ada@example.com')
 		await User.setPassword({ id: user.id, password: 'set by Master' }, M)
-		expect(await PasswordToken.findMany({}, M)).toMatchObject([
+		expect(await UserPasswordToken.findMany({}, M)).toMatchObject([
 			{ kind: 'verify' },
 		])
 	})
@@ -322,7 +312,7 @@ describe('resetting a password', () => {
 	it('deletes an email-change link when a password is set', async () => {
 		const { user } = await server()
 		// Asked for with the old password, which a reset then replaces.
-		const moving = await issueToken(user.id, 'emailChange', 'eve@example.com')
+		const moving = await issueToken(UserPasswordToken, user.id, 'emailChange', 'eve@example.com')
 		await User.setPassword({ id: user.id, password: 'set by Master' }, M)
 		await expect(User.confirmEmailChange({ token: moving })).rejects.toThrow(
 			'This link is invalid or has expired.',
@@ -338,7 +328,7 @@ describe('resetting a password', () => {
 			M,
 		)
 		// Issued for the old email as the change committed.
-		const stale = await issueToken(user.id, 'reset', ada.email)
+		const stale = await issueToken(UserPasswordToken, user.id, 'reset', ada.email)
 		expect((await reset(url, stale)).body).toMatchObject(invalidLink)
 		expect(JSON.stringify((await signIn(url, 'new secret!')).body)).toContain(
 			'INVALID_CREDENTIALS',
@@ -349,10 +339,10 @@ describe('resetting a password', () => {
 		const { user } = await server()
 		const now = Date.now()
 		vi.spyOn(Date, 'now').mockReturnValue(now)
-		await issueToken(user.id, 'verify', 'ada@example.com')
+		await issueToken(UserPasswordToken, user.id, 'verify', 'ada@example.com')
 		vi.spyOn(Date, 'now').mockReturnValue(now + 24 * 60 * 60 * 1000)
-		await issueToken(user.id, 'reset', 'ada@example.com')
-		expect(await PasswordToken.findMany({}, M)).toMatchObject([
+		await issueToken(UserPasswordToken, user.id, 'reset', 'ada@example.com')
+		expect(await UserPasswordToken.findMany({}, M)).toMatchObject([
 			{ kind: 'reset' },
 		])
 	})
@@ -371,7 +361,7 @@ describe('the reset limits', () => {
 		// Sign-ups are counted apart.
 		const signUp = await graphqlOf(
 			url,
-			'mutation ($input: SignUpInput!) { signUp(input: $input) { token } }',
+			'mutation ($input: UserSignUpInput!) { userSignUp(input: $input) { token } }',
 			{
 				input: {
 					email: 'grace@example.com',
@@ -383,7 +373,7 @@ describe('the reset limits', () => {
 		expect(signUp.body).not.toHaveProperty('errors')
 		vi.spyOn(Date, 'now').mockReturnValue(now + 60 * 60 * 1000)
 		expect((await request(url)).body).toEqual({
-			data: { requestPasswordReset: true },
+			data: { userRequestPasswordReset: true },
 		})
 		expect(await PasswordRequest.count({ where: { kind: 'reset' } }, M)).toBe(1)
 	})
@@ -394,7 +384,7 @@ describe('the reset limits', () => {
 		vi.spyOn(Date, 'now').mockReturnValue(now)
 		for (let index = 0; index < 4; index += 1) {
 			expect((await request(url)).body).toEqual({
-				data: { requestPasswordReset: true },
+				data: { userRequestPasswordReset: true },
 			})
 		}
 		await sent(3)
@@ -412,7 +402,7 @@ describe('a deleted user', () => {
 		await request(url)
 		await sent(1)
 		await User.delete({ where: { id: user.id } }, M)
-		expect(await PasswordToken.count({}, M)).toBe(0)
+		expect(await UserPasswordToken.count({}, M)).toBe(0)
 		expect(await PasswordRequest.count({ where: { kind: 'email' } }, M)).toBe(0)
 	})
 })

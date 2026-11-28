@@ -19,7 +19,7 @@ export const app = defineApp({
 		httpPlugin(),
 		graphqlPlugin(),
 		authPlugin(),
-		passwordPlugin({ signUp: ['name'] }),
+		passwordPlugin(),
 		// Reads each signed-in user's roles once per request.
 		rolesPlugin(),
 		aclPlugin(),

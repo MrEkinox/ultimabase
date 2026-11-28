@@ -40,7 +40,7 @@ export const User = defineUser({
 		update: ({ caller, record }) =>
 			caller.kind === 'user' && caller.user.id === record.id,
 		// The model's own rules use `signedIn`; its field rules cannot (D-79).
-		delete: signedIn(({ user }) => user.role === 'editor'),
+		delete: signedIn('user', ({ user }) => user.role === 'editor'),
 	},
 })
 

@@ -30,13 +30,13 @@ const refused = (code: string) => ({ errors: [{ extensions: { code } }] })
 
 async function signUp(name: string) {
 	const body = await send(
-		`mutation ($input: SignUpInput!) { signUp(input: $input) { token user { id } } }`,
+		`mutation ($input: UserSignUpInput!) { userSignUp(input: $input) { token user { id } } }`,
 		{
 			input: { email: `${name}@example.com`, password: 'correct horse', name },
 		},
 	)
-	const id = String(at(body, 'data', 'signUp', 'user', 'id'))
-	return { id, token: String(at(body, 'data', 'signUp', 'token')) }
+	const id = String(at(body, 'data', 'userSignUp', 'user', 'id'))
+	return { id, token: String(at(body, 'data', 'userSignUp', 'token')) }
 }
 
 /** Ada writes, Grace is in the team, Bob is neither; roles given as Master. */

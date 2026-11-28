@@ -84,10 +84,11 @@ export type Mailer = (
 export const mailerOf =
 	(stateOf: () => State, sendEmail: SendEmail): Mailer =>
 	async (kind, userId, to) => {
-		const refused = await emailLimited(userId)
+		const state = stateOf()
+		const refused = await emailLimited(`${state.name}:${userId}`)
 		if (refused !== undefined) return refused
-		const token = await issueToken(userId, kind, to)
-		await deliver(stateOf(), sendEmail, userId, { kind, to, token })
+		const token = await issueToken(state.tokens, userId, kind, to)
+		await deliver(state, sendEmail, userId, { kind, to, token })
 		return undefined
 	}
 
@@ -104,8 +105,8 @@ async function redeemCurrent(
 	kind: 'reset' | 'verify',
 	accept?: (userId: string) => Promise<void>,
 ): Promise<string> {
-	const { userId, email } = await redeemToken(token, kind, accept)
-	const current = await state.auth.subjectOf(userId, method)
+	const { userId, email } = await redeemToken(state.tokens, token, kind, accept)
+	const current = await state.auth.subjectOf(state.name, userId, method)
 	if (email !== current) throw invalidLink()
 	return userId
 }
@@ -116,7 +117,7 @@ export async function requestReset(
 	mail: Mailer,
 	email: string,
 ): Promise<PublicError | undefined> {
-	const account = await state.auth.accountOf(method, email)
+	const account = await state.auth.accountOf(state.name, method, email)
 	if (account === undefined) return undefined
 	return mail('reset', account.userId, email)
 }
@@ -155,7 +156,7 @@ export async function sendVerification(
 	emailVerified: boolean,
 ): Promise<void> {
 	if (emailVerified) return
-	const to = await state.auth.subjectOf(userId, method)
+	const to = await state.auth.subjectOf(state.name, userId, method)
 	if (to === undefined) return
 	const refused = await mail('verify', userId, to)
 	if (refused !== undefined) throw refused
@@ -168,10 +169,10 @@ export async function requestChange(
 	userId: string,
 	newEmail: string,
 ): Promise<void> {
-	const { auth, users } = state
-	if ((await auth.accountOf(method, newEmail)) !== undefined) {
+	const { auth, name } = state
+	if ((await auth.accountOf(name, method, newEmail)) !== undefined) {
 		// The details of a taken email at sign-up, the user's `email`.
-		const details = { model: users.schema.name, fields: ['email'] }
+		const details = { model: name, fields: ['email'] }
 		throw new PublicError('UNIQUE_VIOLATION', 'This email has an account.', {
 			details,
 		})
@@ -187,7 +188,11 @@ export async function confirmChange(
 ): Promise<void> {
 	// A taken email undoes the redeem too: the link works until it expires.
 	await transaction(async () => {
-		const { userId, email } = await redeemToken(token, 'emailChange')
+		const { userId, email } = await redeemToken(
+			state.tokens,
+			token,
+			'emailChange',
+		)
 		const data = { email, emailVerified: true }
 		await state.users.queries.update({ where: { id: userId }, data }, M)
 	})

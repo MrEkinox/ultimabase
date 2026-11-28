@@ -9,18 +9,8 @@ import type { Adapter, Caller, Client } from 'ultimabase'
 import { defineApp, defineModel, memory } from 'ultimabase'
 import { password, passwordPlugin } from './index.ts'
 import { hashPassword } from './hash.ts'
-import { PasswordAttempt, PasswordHash } from './models.ts'
-import {
-	bearer,
-	changeQuery,
-	graphqlOf,
-	M,
-	signInQuery,
-	signUpQuery,
-	started,
-	tokenOf,
-	User,
-} from './test/app.ts'
+import { PasswordAttempt } from './models.ts'
+import { bearer, changeQuery, graphqlOf, M, signInQuery, signUpQuery, started, tokenOf, User, UserPasswordHash } from './test/app.ts'
 
 let stop: (() => Promise<void>) | undefined
 afterEach(async () => {
@@ -72,12 +62,12 @@ function settingOnRead(): Adapter & {
 		begin: async () => database.begin(),
 		find: async (read) => {
 			const rows = await database.find(read)
-			if (read.model === 'PasswordHash') reads += 1
-			if (read.model === 'PasswordHash' && pending !== undefined) {
+			if (read.model === 'UserPasswordHash') reads += 1
+			if (read.model === 'UserPasswordHash' && pending !== undefined) {
 				const set = pending
 				pending = undefined
 				await database.write({
-					changes: [{ kind: 'update', model: 'PasswordHash', where: {}, set }],
+					changes: [{ kind: 'update', model: 'UserPasswordHash', where: {}, set }],
 				})
 			}
 			return rows
@@ -102,7 +92,7 @@ async function signIn(url: string, input: Record<string, unknown> = {}) {
 }
 
 const viewerOf = async (url: string, token: string) =>
-	graphqlOf(url, '{ viewer { id } }', {}, bearer(token))
+	graphqlOf(url, '{ userViewer { id } }', {}, bearer(token))
 
 /** The first error's extensions. */
 function errorOf(body: unknown): unknown {
@@ -119,7 +109,7 @@ describe('signing up', () => {
 		const { url } = await server({ signUp: ['name', 'prefs'] })
 		const typed = await graphqlOf(
 			url,
-			'{ __type(name: "SignUpPrefsInput") { inputFields { name type { name kind } } } }',
+			'{ __type(name: "UserSignUpPrefsInput") { inputFields { name type { name kind } } } }',
 		)
 		expect(typed.body).toStrictEqual({
 			data: {
@@ -156,16 +146,16 @@ describe('signing up', () => {
 			tags: ['math'],
 		})
 		expect(signed.body).toMatchObject({
-			data: { signUp: { user: { id: user?.id, name: 'Ada' } } },
+			data: { userSignUp: { user: { id: user?.id, name: 'Ada' } } },
 		})
 		expect(JSON.stringify(signed.body)).toMatch(
 			/"token":"[\w-]{43}","expiresAt":"\d{4}-\d\d-\d\dT[\d:.]+Z"/,
 		)
 		expect(signed.setCookie[0]).toMatch(/^ultimabase_session=.+; HttpOnly/)
-		const token = tokenOf(signed.body, 'signUp')
+		const token = tokenOf(signed.body, 'userSignUp')
 		const viewer = await viewerOf(url, token)
-		expect(viewer.body).toStrictEqual({ data: { viewer: { id: user?.id } } })
-		const [stored] = await PasswordHash.findMany({}, M)
+		expect(viewer.body).toStrictEqual({ data: { userViewer: { id: user?.id } } })
+		const [stored] = await UserPasswordHash.findMany({}, M)
 		expect(stored?.hash).toMatch(/^\$argon2id\$v=19\$m=19456,t=2,p=1\$/)
 		expect(stored?.hash).not.toContain(ada.password)
 	})
@@ -205,7 +195,7 @@ describe('signing up', () => {
 			details: { model: 'User', fields: ['email'] },
 		})
 		expect(await User.count({}, M)).toBe(1)
-		expect(await PasswordHash.count({}, M)).toBe(1)
+		expect(await UserPasswordHash.count({}, M)).toBe(1)
 	})
 
 	it('checks the email, the password and the fields', async () => {
@@ -258,7 +248,7 @@ describe('signing up', () => {
 		const { url } = await server({ signUp: false })
 		const closed = await signUp(url)
 		expect(JSON.stringify(closed.body)).toContain(
-			'Unknown type \\"SignUpInput\\"',
+			'Unknown type \\"UserSignUpInput\\"',
 		)
 		await expect(
 			User.signUp({ ...ada, data: { name: 'Ada' } }),
@@ -277,10 +267,10 @@ describe('signing in', () => {
 		await signUp(url)
 		const signed = await signIn(url, { email: 'ADA@example.com' })
 		expect(signed.body).toMatchObject({
-			data: { signIn: { user: { name: 'Ada' } } },
+			data: { userSignIn: { user: { name: 'Ada' } } },
 		})
 		expect(signed.setCookie).toHaveLength(1)
-		const viewer = await viewerOf(url, tokenOf(signed.body, 'signIn'))
+		const viewer = await viewerOf(url, tokenOf(signed.body, 'userSignIn'))
 		expect(viewer.status).toBe(200)
 	})
 
@@ -351,14 +341,14 @@ describe('signing in', () => {
 		const { url } = await server()
 		await signUp(url)
 		const [user] = await User.findMany({}, M)
-		const [stored] = await PasswordHash.findMany({}, M)
+		const [stored] = await UserPasswordHash.findMany({}, M)
 		const hash = staleHash()
-		await PasswordHash.update(
+		await UserPasswordHash.update(
 			{ where: { stamp: stored?.stamp ?? '' }, data: { hash } },
 			M,
 		)
 		expect((await signIn(url)).status).toBe(200)
-		const [rehashed] = await PasswordHash.findMany({}, M)
+		const [rehashed] = await UserPasswordHash.findMany({}, M)
 		expect(rehashed?.hash).toMatch(/^\$argon2id\$v=19\$m=19456,t=2,p=1\$/)
 		expect((await signIn(url)).status).toBe(200)
 		const [after] = await User.findMany({}, M)
@@ -368,7 +358,7 @@ describe('signing in', () => {
 	it('stops on a hash that is not Argon2id', async () => {
 		const { url } = await server()
 		await signUp(url)
-		await PasswordHash.update(
+		await UserPasswordHash.update(
 			{
 				where: { user: (await User.findMany({}, M))[0]?.id ?? '' },
 				data: { hash: 'plain' },
@@ -382,7 +372,7 @@ describe('signing in', () => {
 	it('fails and ends the sessions when the password is set during a sign-in', async () => {
 		const database = settingOnRead()
 		const { url } = await server(undefined, database)
-		const earlier = tokenOf((await signUp(url)).body, 'signUp')
+		const earlier = tokenOf((await signUp(url)).body, 'userSignUp')
 		database.set({ stamp: 'set since' })
 		expect(errorOf((await signIn(url)).body)).toStrictEqual(wrong)
 		expect((await viewerOf(url, earlier)).status).toBe(401)
@@ -392,13 +382,13 @@ describe('signing in', () => {
 		const database = settingOnRead()
 		const { url } = await server(undefined, database)
 		await signUp(url)
-		const [stored] = await PasswordHash.findMany({}, M)
+		const [stored] = await UserPasswordHash.findMany({}, M)
 		const where = { stamp: stored?.stamp ?? '' }
-		await PasswordHash.update({ where, data: { hash: staleHash() } }, M)
+		await UserPasswordHash.update({ where, data: { hash: staleHash() } }, M)
 		const newer = await hashPassword('battery staple')
 		database.set({ hash: newer, stamp: 'set since' })
 		expect(errorOf((await signIn(url)).body)).toStrictEqual(wrong)
-		const [kept] = await PasswordHash.findMany({}, M)
+		const [kept] = await UserPasswordHash.findMany({}, M)
 		expect(kept).toMatchObject({ hash: newer, stamp: 'set since' })
 	})
 
@@ -423,7 +413,7 @@ describe('signing in', () => {
 	it('stops on a stored hash with out-of-bounds parameters', async () => {
 		const { url } = await server()
 		await signUp(url)
-		const [stored] = await PasswordHash.findMany({}, M)
+		const [stored] = await UserPasswordHash.findMany({}, M)
 		const where = { stamp: stored?.stamp ?? '' }
 		const valid = stored?.hash ?? ''
 		const tampered = [
@@ -437,7 +427,7 @@ describe('signing in', () => {
 			valid.replace(/\$[^$]+$/, `$${'A'.repeat(88)}`),
 		]
 		for (const hash of tampered) {
-			await PasswordHash.update({ where, data: { hash } }, M)
+			await UserPasswordHash.update({ where, data: { hash } }, M)
 			const refused = await signIn(url)
 			expect(errorOf(refused.body)).toMatchObject({ code: 'INTERNAL' })
 		}
@@ -488,7 +478,7 @@ describe('signing in', () => {
 async function signedUp() {
 	const running = await server()
 	const signed = await signUp(running.url)
-	return { ...running, token: tokenOf(signed.body, 'signUp') }
+	return { ...running, token: tokenOf(signed.body, 'userSignUp') }
 }
 const change = (url: string, token: string, input: Record<string, unknown>) =>
 	graphqlOf(url, changeQuery, { input }, bearer(token))
@@ -496,13 +486,13 @@ const change = (url: string, token: string, input: Record<string, unknown>) =>
 describe('changing a password', () => {
 	it('checks the current one, ends every session and opens a new one', async () => {
 		const { url, token } = await signedUp()
-		const other = tokenOf((await signIn(url)).body, 'signIn')
+		const other = tokenOf((await signIn(url)).body, 'userSignIn')
 		const changed = await change(url, token, {
 			currentPassword: ada.password,
 			newPassword: 'battery staple',
 		})
 		expect(changed.setCookie).toHaveLength(1)
-		const next = tokenOf(changed.body, 'changePassword')
+		const next = tokenOf(changed.body, 'userChangePassword')
 		expect((await viewerOf(url, token)).status).toBe(401)
 		expect((await viewerOf(url, other)).status).toBe(401)
 		expect((await viewerOf(url, next)).status).toBe(200)
@@ -605,22 +595,19 @@ describe('the commands', () => {
 		await server()
 		const user = await User.signUp({ ...ada, data: { name: 'Ada' } })
 		await User.delete({ where: { id: user.id } }, M)
-		expect(await PasswordHash.count({}, M)).toBe(0)
+		expect(await UserPasswordHash.count({}, M)).toBe(0)
 		await expect(User.signIn(ada)).rejects.toMatchObject(wrong)
 	})
 })
 
-const start = async (
-	models: Parameters<typeof defineApp>[0]['models'],
-	listed?: readonly string[] | false,
-) => {
+const start = async (models: Parameters<typeof defineApp>[0]['models']) => {
 	const app = defineApp({
 		database: memory(),
 		plugins: [
 			httpPlugin({ port: 0 }),
 			graphqlPlugin(),
 			authPlugin(),
-			passwordPlugin(listed === undefined ? {} : { signUp: listed }),
+			passwordPlugin(),
 		],
 		models,
 	})
@@ -631,55 +618,89 @@ const start = async (
 	}
 }
 
+/** A user model whose sign-up lists `signUp`, names its types refuse too. */
+const listing = (signUp: readonly string[] | false | undefined) =>
+	defineUser({
+		name: 'User',
+		// @ts-expect-error -- any name, to show startup refuses what the types do.
+		use: [password(signUp === undefined ? {} : { signUp })],
+		fields: (f) => ({ name: f.string() }),
+	})
+
 describe('starting', () => {
-	it('needs the user model to use password()', async () => {
+	it('needs a user model to use password(), each declared with defineUser', async () => {
 		const Plain = defineUser({
 			name: 'User',
 			fields: (f) => ({ name: f.string() }),
 		})
-		await expect(start([Plain], ['name'])).rejects.toThrow(
-			'passwordPlugin() needs the user model to list it: add `use: [password()]` to defineUser.',
+		await expect(start([Plain])).rejects.toThrow(
+			'PasswordHash: the password plugin needs a user model whose use lists it, and none does.',
 		)
 		const Other = defineModel({
 			name: 'Other',
 			use: [password()],
 			fields: (f) => ({ name: f.string() }),
 		})
-		await expect(start([User, Other], ['name'])).rejects.toThrow(
-			'User and Other both use password(): only the user model does.',
+		await expect(start([listing(['name']), Other])).rejects.toThrow(
+			'Other uses password(): declare it with defineUser.',
 		)
 	})
 
 	it('refuses an unknown, a reserved, a relation or a missing field', async () => {
-		await expect(start([User], ['nope'])).rejects.toThrow(
-			'passwordPlugin({ signUp }): User.nope is not a field sign-up may take.',
+		await expect(start([listing(['nope'])])).rejects.toThrow(
+			'password({ signUp }): User.nope is not a field sign-up may take.',
 		)
-		await expect(start([User], ['id'])).rejects.toThrow(
+		await expect(start([listing(['id'])])).rejects.toThrow(
 			'User.id is not a field',
 		)
-		await expect(start([User], ['name', 'emailVerified'])).rejects.toThrow(
+		await expect(start([listing(['name', 'emailVerified'])])).rejects.toThrow(
 			'User.emailVerified is not a field',
 		)
-		await expect(start([User], ['name', 'passwordSetAt'])).rejects.toThrow(
+		await expect(start([listing(['name', 'passwordSetAt'])])).rejects.toThrow(
 			'User.passwordSetAt is not a field',
 		)
-		await expect(start([User], [])).rejects.toThrow(
-			'passwordPlugin({ signUp }): User needs name to be created; list them.',
+		await expect(start([listing([])])).rejects.toThrow(
+			'password({ signUp }): User needs name to be created; list them.',
 		)
-		await expect(start([User])).rejects.toThrow('User needs name')
+		await expect(start([listing(undefined)])).rejects.toThrow(
+			'User needs name',
+		)
 		const Team = defineModel({
 			name: 'Team',
 			fields: (f) => ({ members: f.many(() => Member, { inverse: 'team' }) }),
 		})
 		const Member = defineUser({
 			name: 'User',
-			use: [password()],
+			use: [password({ signUp: ['team'] })],
 			fields: (f) => ({ team: f.one(() => Team) }),
 		})
-		await expect(start([Member, Team], ['team'])).rejects.toThrow(
-			'passwordPlugin({ signUp }): team is a relation, which sign-up does not take.',
+		await expect(start([Member, Team])).rejects.toThrow(
+			'password({ signUp }): team is a relation, which sign-up does not take.',
 		)
-		await expect(start([User], false)).resolves.toBeUndefined()
+		await expect(start([listing(false)])).resolves.toBeUndefined()
+	})
+
+	it('types each model’s sign-up fields against its own fields', () => {
+		defineUser({
+			name: 'StaffMember',
+			kind: 'staff',
+			use: [password({ signUp: ['name'] })],
+			fields: (f) => ({ name: f.string() }),
+		})
+		defineUser({
+			name: 'StaffMember',
+			kind: 'staff',
+			// @ts-expect-error -- `biography` is not one of the model's fields.
+			use: [password({ signUp: ['biography'] })],
+			fields: (f) => ({ name: f.string() }),
+		})
+		defineUser({
+			name: 'StaffMember',
+			kind: 'staff',
+			// @ts-expect-error -- password writes `email` itself.
+			use: [password({ signUp: ['email'] })],
+			fields: (f) => ({ name: f.string() }),
+		})
 	})
 })
 

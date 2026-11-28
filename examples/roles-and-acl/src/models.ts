@@ -18,7 +18,7 @@ export const Role = defineRole({
 //#region user
 export const User = defineUser({
 	name: 'User',
-	use: [graphql(), password()],
+	use: [graphql(), password({ signUp: ['name'] })],
 	fields: (f) => ({
 		name: f.string(),
 		roles: f.many(() => Role, { inverse: 'members' }),

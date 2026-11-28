@@ -68,7 +68,10 @@ type TokenFields = {
 	readonly email: Field<string | null, { readonly optional: true }>
 }
 
-/** An email's token, which goes with its user (D-333). */
+/**
+ * An email's token, which goes with its user (D-333): a template, copied for
+ * each user model, `StaffMemberPasswordToken` (D-411).
+ */
 export const PasswordToken: ModelOf<'PasswordToken', TokenFields, []> =
 	defineModel({
 		name: 'PasswordToken',
@@ -89,27 +92,31 @@ export const PasswordToken: ModelOf<'PasswordToken', TokenFields, []> =
 const hashOf = (token: string): string =>
 	createHash('sha256').update(token).digest('base64url')
 
+/** The tokens of one user model: its copy of `PasswordToken` (D-411). */
+export type Tokens = typeof PasswordToken
+
 /** A new token of `kind` for `userId`, sent to `email`; it replaces the older one, even one issued at once. */
 export async function issueToken(
+	tokens: Tokens,
 	userId: string,
 	kind: EmailKind,
 	email: string,
 ): Promise<string> {
 	const now = Date.now()
-	await PasswordToken.deleteMany(
+	await tokens.deleteMany(
 		{ where: { expiresAt: { lte: new Date(now) } } },
 		M,
 	)
 	const expiresAt = new Date(now + lifetimes[kind])
 	for (;;) {
-		await PasswordToken.deleteMany(
+		await tokens.deleteMany(
 			{ where: { user: { is: { id: userId } }, kind } },
 			M,
 		)
 		const token = randomBytes(32).toString('base64url')
 		const user = { connect: { id: userId } }
 		try {
-			await PasswordToken.create(
+			await tokens.create(
 				{ data: { user, kind, hash: hashOf(token), expiresAt, email } },
 				M,
 			)
@@ -134,12 +141,13 @@ export const invalidLink = (): PublicError =>
  * it is used, which keeps it.
  */
 export async function redeemToken(
+	tokens: Tokens,
 	token: string,
 	kind: EmailKind,
 	accept?: (userId: string) => Promise<void>,
 ): Promise<{ readonly userId: string; readonly email: string | null }> {
 	const hash = hashOf(token)
-	const stored = await PasswordToken.findUnique(
+	const stored = await tokens.findUnique(
 		{ where: { hash }, include: { user: { select: { id: true } } } },
 		M,
 	)
@@ -148,7 +156,7 @@ export async function redeemToken(
 	const userId = stored.user.id
 	if (stored.expiresAt.getTime() > Date.now()) await accept?.(userId)
 	// One delete wins, so a token used twice at once works once.
-	const { count } = await PasswordToken.deleteMany({ where: { hash } }, M)
+	const { count } = await tokens.deleteMany({ where: { hash } }, M)
 	if (count === 0 || stored.expiresAt.getTime() <= Date.now()) {
 		throw invalidLink()
 	}
@@ -156,9 +164,9 @@ export async function redeemToken(
 }
 
 /**
- * Counts an email to `userId`; past three within one hour, the refusal
- * instead, and the email is not counted.
+ * Counts an email to the user `subject`, `StaffMember:<id>` (D-411); past
+ * three within one hour, the refusal instead, and the email is not counted.
  */
 export const emailLimited = async (
-	userId: string,
-): Promise<PublicError | undefined> => hourly('email', userId, emails)
+	subject: string,
+): Promise<PublicError | undefined> => hourly('email', subject, emails)

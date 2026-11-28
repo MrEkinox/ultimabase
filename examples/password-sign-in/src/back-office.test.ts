@@ -20,7 +20,7 @@ const backOffice = defineApp({
 		httpPlugin(),
 		graphqlPlugin(),
 		authPlugin({ sessions: { lifetime: 8 * hour, longest: 7 * 24 * hour } }),
-		passwordPlugin({ signUp: ['name'] }),
+		passwordPlugin(),
 	],
 	models: [User, Post],
 })
@@ -39,7 +39,7 @@ const post = (query: string, variables: object, headers = {}) =>
 	})
 
 const signedIn = z.object({
-	data: z.object({ signIn: z.object({ token: z.string() }) }),
+	data: z.object({ userSignIn: z.object({ token: z.string() }) }),
 })
 
 it('ends a session 8 hours after its last use', async () => {
@@ -52,14 +52,14 @@ it('ends a session 8 hours after its last use', async () => {
 		{ as: master },
 	)
 	const response = await post(
-		`mutation ($input: SignInInput!) { signIn(input: $input) { token } }`,
+		`mutation ($input: UserSignInInput!) { userSignIn(input: $input) { token } }`,
 		{ input: { email: 'ada@example.com', password: 'correct horse' } },
 	)
 	// The cookie lives as long as the session can: 7 days.
 	expect(response.headers.get('set-cookie')).toContain('; Max-Age=604800;')
-	const { token } = signedIn.parse(await response.json()).data.signIn
+	const { token } = signedIn.parse(await response.json()).data.userSignIn
 	const bearer = { authorization: `Bearer ${token}` }
 	vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 8 * hour + 1)
-	const ended = await post('{ viewer { name } }', {}, bearer)
+	const ended = await post('{ userViewer { name } }', {}, bearer)
 	expect(ended.status).toBe(401)
 })

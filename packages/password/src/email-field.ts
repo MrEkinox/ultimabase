@@ -1,12 +1,11 @@
 // The user's `email` (D-162): the password account's subject, which
 // password's hooks keep in step with the field, whichever path writes it.
 import type { Caller } from 'ultimabase'
-import { isMaster, master, PublicError } from 'ultimabase'
+import { isMaster, master, PublicError, viewerOf } from 'ultimabase'
 import type { State } from './core.ts'
 import { method, passwordSet } from './core.ts'
 import { deliver, later } from './email-flows.ts'
 import { emailOf, valid } from './input.ts'
-import { PasswordToken } from './tokens.ts'
 
 const M = { as: master }
 
@@ -16,16 +15,11 @@ type Draft = {
 	emailVerified?: boolean | undefined
 }
 
-/** Only the user itself and Master read the email. */
+/** Only the user itself, a user of the record's model (D-411), and Master read the email. */
 export const readsEmail = (facts: {
 	readonly caller: Caller
 	readonly record: { readonly id: string }
-}): boolean => {
-	const { caller, record } = facts
-	return (
-		isMaster(caller) || (caller.kind === 'user' && caller.user.id === record.id)
-	)
-}
+}): boolean => isMaster(facts.caller) || viewerOf(facts) === facts.record.id
 
 /** Normalizes a created user's email, as at sign-up. */
 export function creating(data: Draft): void {
@@ -37,7 +31,7 @@ export function creating(data: Draft): void {
 /** Links the created user's email as its password account. */
 export async function created(state: State, record: Emailed): Promise<void> {
 	if (record.email === null) return
-	await state.auth.linkAccount(record.id, method, record.email)
+	await state.auth.linkAccount(state.name, record.id, method, record.email)
 }
 
 /**
@@ -50,7 +44,7 @@ export async function updating(
 	data: Draft,
 ): Promise<void> {
 	if (data.email === undefined) return
-	const subject = await state.auth.subjectOf(record.id, method)
+	const subject = await state.auth.subjectOf(state.name, record.id, method)
 	if (data.email === null) {
 		if (subject === undefined) return
 		const message = 'A password account keeps its email.'
@@ -72,15 +66,15 @@ export async function updated(
 	previous: Emailed,
 ): Promise<void> {
 	if (record.email === null || record.email === previous.email) return
-	const { auth } = state
-	const subject = await auth.subjectOf(record.id, method)
+	const { auth, name } = state
+	const subject = await auth.subjectOf(name, record.id, method)
 	// Filling the field from the account changes nothing else.
 	if (subject === record.email) return
-	if (subject !== undefined) await auth.unlinkAccount(record.id, method)
-	await auth.linkAccount(record.id, method, record.email)
+	if (subject !== undefined) await auth.unlinkAccount(name, record.id, method)
+	await auth.linkAccount(name, record.id, method, record.email)
 	const user = { is: { id: record.id } }
 	const where = { user, kind: { in: ['reset', 'verify'] } }
-	await PasswordToken.deleteMany({ where }, M)
+	await state.tokens.deleteMany({ where }, M)
 }
 
 /**
@@ -93,16 +87,16 @@ export async function committed(
 	record: Emailed & { readonly passwordSetAt: Date | null },
 	previous: Emailed,
 ): Promise<void> {
-	const { sendEmail, auth } = state
+	const { sendEmail, auth, name } = state
 	const { id: userId, passwordSetAt } = record
-	const set = passwordSetAt !== null && passwordSet(userId, passwordSetAt)
+	const set = passwordSetAt !== null && passwordSet(name, userId, passwordSetAt)
 	// Again once the new stamp is visible, in any transaction (see `signedIn`).
-	if (set) await auth.revokeSessions(userId)
+	if (set) await auth.revokeSessions(name, userId)
 	if (sendEmail === undefined) return
 	if (set) {
 		later(state, async () => {
 			// A user stored before D-162 reads no email: its account has it.
-			const to = await auth.subjectOf(userId, method)
+			const to = await auth.subjectOf(name, userId, method)
 			if (to === undefined) return
 			await deliver(state, sendEmail, userId, { kind: 'passwordChanged', to })
 		})

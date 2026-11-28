@@ -8,22 +8,10 @@ import {
 	hourly,
 	limited,
 	PasswordAttempt,
-	PasswordHash,
 	PasswordRequest,
 } from './models.ts'
-import {
-	bearer,
-	graphqlOf,
-	M,
-	signInQuery,
-	signUpQuery,
-	started,
-	User,
-	tokenIn,
-	rowOf,
-} from './test/app.ts'
+import { bearer, graphqlOf, M, rowOf, signInQuery, signUpQuery, started, tokenIn, User, UserPasswordHash, UserPasswordToken } from './test/app.ts'
 import { database, urls } from './test/postgres.ts'
-import { PasswordToken } from './tokens.ts'
 
 const ada = { email: 'ada@example.com', password: 'correct horse' }
 const failed = (body: unknown): unknown =>
@@ -62,7 +50,7 @@ for (const url of urls) {
 			expect(await PasswordAttempt.count({}, M)).toBe(0)
 
 			await User.deleteMany({ where: {} }, M)
-			expect(await PasswordHash.count({}, M)).toBe(0)
+			expect(await UserPasswordHash.count({}, M)).toBe(0)
 		} finally {
 			vi.restoreAllMocks()
 			await running.app.stop()
@@ -86,7 +74,7 @@ for (const url of urls) {
 			const request = async () =>
 				graphqlOf(
 					running.url,
-					'mutation ($input: RequestPasswordResetInput!) { requestPasswordReset(input: $input) }',
+					'mutation ($input: UserRequestPasswordResetInput!) { userRequestPasswordReset(input: $input) }',
 					{ input: { email: ada.email } },
 				)
 			// Each email goes before the next request: requests at once replace
@@ -104,18 +92,18 @@ for (const url of urls) {
 				).toBe(3)
 			})
 			// Sign-up's verification email counts among the three.
-			expect(await PasswordToken.count({}, M)).toBe(2)
+			expect(await UserPasswordToken.count({}, M)).toBe(2)
 			const reset = async (token: string) =>
 				graphqlOf(
 					running.url,
-					'mutation ($input: ResetPasswordInput!) { resetPassword(input: $input) }',
+					'mutation ($input: UserResetPasswordInput!) { userResetPassword(input: $input) }',
 					{ input: { token, password: 'new secret!' } },
 				)
 			// The token's expiry is compared once read.
 			vi.spyOn(Date, 'now').mockReturnValue(now + 60 * 60 * 1000 - 1)
 			const token = tokenIn(outbox.findLast(({ kind }) => kind === 'reset'))
 			expect((await reset(token)).body).toEqual({
-				data: { resetPassword: true },
+				data: { userResetPassword: true },
 			})
 			expect(failed((await reset(token)).body)).toBe(true)
 			const input = { input: { ...ada, password: 'new secret!' } }
@@ -165,7 +153,7 @@ for (const url of urls) {
 			await outer
 			const viewer = await graphqlOf(
 				running.url,
-				'{ viewer { id } }',
+				'{ userViewer { id } }',
 				{},
 				bearer(opened.token),
 			)

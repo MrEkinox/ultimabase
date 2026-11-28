@@ -1,4 +1,4 @@
 {
-	"data": { "viewer": { "emailVerified": false } },
+	"data": { "userViewer": { "emailVerified": false } },
 	"extensions": { "live": { "revision": 1 } }
 }

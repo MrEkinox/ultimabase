@@ -30,7 +30,7 @@ export type RealtimeOptions = {
 	readonly refresh?: number
 	/**
 	 * Plugin functions live as if their `use` listed `realtime()`, by owner
-	 * name, as `auth.viewer` (D-362).
+	 * name, as `auth.userViewer` (D-362, D-411).
 	 */
 	readonly liveFunctions?: readonly string[]
 }

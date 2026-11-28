@@ -3,9 +3,9 @@
 import { randomUUID } from 'node:crypto'
 import { Client } from 'pg'
 import { expect, it } from 'vitest'
-import { M, started, User } from './test/app.ts'
+import { M, started, User, UserPasswordToken } from './test/app.ts'
 import { database, urls } from './test/postgres.ts'
-import { issueToken, PasswordToken, redeemToken } from './tokens.ts'
+import { issueToken, redeemToken } from './tokens.ts'
 
 async function waitingOnLock(watcher: Client): Promise<void> {
 	for (let tries = 0; tries < 300; tries += 1) {
@@ -30,13 +30,13 @@ for (const url of urls) {
 		await watcher.connect()
 		try {
 			const { id: userId } = await User.create({ data: { name: 'Ada' } }, M)
-			const token = await issueToken(userId, 'reset', 'ada@example.com')
+			const token = await issueToken(UserPasswordToken, userId, 'reset', 'ada@example.com')
 			await other.query('begin')
 			await other.query(
 				`delete from "${schema}"."password_token" where "user_id" = $1`,
 				[userId],
 			)
-			const pending = redeemToken(token, 'reset').catch(
+			const pending = redeemToken(UserPasswordToken, token, 'reset').catch(
 				(error: unknown) => error,
 			)
 			await waitingOnLock(watcher)
@@ -58,11 +58,11 @@ for (const url of urls) {
 			const { id: userId } = await User.create({ data: { name: 'Ada' } }, M)
 			await Promise.all(
 				Array.from({ length: 5 }, async () =>
-					issueToken(userId, 'reset', 'ada@example.com'),
+					issueToken(UserPasswordToken, userId, 'reset', 'ada@example.com'),
 				),
 			)
 			expect(
-				await PasswordToken.count(
+				await UserPasswordToken.count(
 					{ where: { user: { is: { id: userId } } } },
 					M,
 				),

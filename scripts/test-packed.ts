@@ -226,8 +226,8 @@ await serving(process.execPath, ['src/server.ts'], app, async (url) => {
 	const data = await graphql(
 		url,
 		`
-			mutation ($input: SignUpInput!) {
-				signUp(input: $input) {
+			mutation ($input: UserSignUpInput!) {
+				userSignUp(input: $input) {
 					token
 				}
 			}

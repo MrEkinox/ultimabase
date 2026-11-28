@@ -35,7 +35,7 @@ export const Post = defineModel({
 		// An author deletes their posts, an editor anyone's.
 		delete: anyOf(
 			isOwner('author'),
-			signedIn(({ user }) => user.editor),
+			signedIn('user', ({ user }) => user.editor),
 		),
 	},
 	//#endregion
@@ -75,6 +75,6 @@ export const Vote = defineModel({
 	// One vote per user and poll: what keeps `myVote` single.
 	indexes: [{ fields: ['poll', 'voter'], unique: true }],
 }).with({
-	access: { read: isAuthenticated, create: isOwner('voter') },
+	access: { read: isAuthenticated('user'), create: isOwner('voter') },
 })
 //#endregion

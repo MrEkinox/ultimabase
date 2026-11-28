@@ -42,7 +42,7 @@ declare module 'ultimabase' {
 
 const User = defineUser({
 	name: 'User',
-	use: [rest(), graphql(), password()],
+	use: [rest(), graphql(), password({ signUp: ['name'] })],
 	fields: (f) => ({
 		name: f.string(),
 		posts: f.many(() => Post, { inverse: 'author' }),
@@ -236,7 +236,7 @@ const app = defineApp({
 		restPlugin(),
 		graphqlPlugin(),
 		authPlugin(),
-		passwordPlugin({ signUp: ['name'], breached: false }),
+		passwordPlugin({ breached: false }),
 	],
 })
 const rows: Row[] = []

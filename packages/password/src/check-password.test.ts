@@ -88,7 +88,7 @@ const reauthenticate = defineFunction({
 	name: 'reauthenticate',
 	input: z.object({ password: z.string() }),
 	output: z.boolean(),
-	run: signedInRun(async ({ input, caller, client, user }) => {
+	run: signedInRun('user', async ({ input, caller, client, user }) => {
 		await User.checkPassword(
 			{ id: user.id, password: input.password },
 			{ as: caller, client },
@@ -99,13 +99,13 @@ const reauthenticate = defineFunction({
 		)
 		return true
 	}),
-}).with({ access: isAuthenticated })
+}).with({ access: isAuthenticated('user') })
 
 describe('User.checkPassword', () => {
 	it('checks the current password and opens no session', async () => {
 		const database = recording()
 		const { user, asAda } = await signedUp(database)
-		expect(database.created).toContain('PasswordHash')
+		expect(database.created).toContain('UserPasswordHash')
 		database.created.length = 0
 		await expect(
 			User.checkPassword(
@@ -113,9 +113,9 @@ describe('User.checkPassword', () => {
 				{ as: asAda },
 			),
 		).resolves.toBeUndefined()
-		expect(database.created).not.toContain('AuthSession')
+		expect(database.created).not.toContain('UserAuthSession')
 		await User.signIn(ada)
-		expect(database.created).toContain('AuthSession')
+		expect(database.created).toContain('UserAuthSession')
 		await expect(
 			User.checkPassword(
 				{ id: user.id, password: 'wrong password' },
@@ -208,7 +208,7 @@ describe('User.checkPassword', () => {
 				httpPlugin({ port: 0 }),
 				graphqlPlugin(),
 				authPlugin(),
-				passwordPlugin({ signUp: false }),
+				passwordPlugin(),
 			],
 			models: [User],
 			functions: [reauthenticate],

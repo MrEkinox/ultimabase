@@ -12,11 +12,10 @@ import type {
 	PluginTypes,
 	Queries,
 	QueryOptions,
-	RecordOf,
-	Register,
 	UseOf,
+	UserFunctions,
 } from 'ultimabase'
-import { definePlugin, master, Refused } from 'ultimabase'
+import { copyOf, definePlugin, master, Refused } from 'ultimabase'
 import manifest from '../package.json' with { type: 'json' }
 import type { SignedIn, State } from './core.ts'
 import {
@@ -43,24 +42,35 @@ import { mailerOf, sentWithin } from './email-flows.ts'
 import { hashPassword } from './hash.ts'
 import { emailFunctions } from './email-functions.ts'
 import { passwordFunctions } from './functions.ts'
-import type { Credentials, Property } from './input.ts'
+import type { Credentials } from './function-inputs.ts'
+import type { Property } from './input.ts'
 import { emailOf, passwordOf, valid } from './input.ts'
 import { PasswordAttempt, PasswordHash, PasswordRequest } from './models.ts'
 import { warnUnchosen } from './new-password.ts'
 import { signUpData, signUpFields } from './sign-up.ts'
 import { PasswordToken } from './tokens.ts'
 
-/** The user fields a sign-up may take; any name before the user is registered. */
-export type UserField = Register extends { readonly user: infer M }
-	? Extract<
-			Exclude<keyof RecordOf<M>, 'id' | 'createdAt' | 'updatedAt'>,
-			string
+/** A field a model's sign-up may take; any name while the fields are unknown. */
+export type SignUpField<F> = unknown extends F
+	? string
+	: Exclude<
+			Extract<keyof F, string>,
+			| 'id'
+			| 'createdAt'
+			| 'updatedAt'
+			| 'email'
+			| 'password'
+			| 'emailVerified'
+			| 'passwordSetAt'
 		>
-	: string
+
+/** A user model's `password()` entry (D-411). */
+export interface PasswordEntry<F = unknown> {
+	/** The fields `signUp` takes besides the email and the password; `false` closes sign-up. */
+	readonly signUp?: readonly SignUpField<F>[] | false
+}
 
 export interface PasswordOptions {
-	/** The user fields `signUp` takes besides the email and the password; `false` closes sign-up. */
-	readonly signUp?: readonly UserField[] | false
 	/**
 	 * Sends an email that carries a token: a reset or a verification link
 	 * the application writes. Without it, no function sends one (D-117).
@@ -120,6 +130,7 @@ export interface Password extends PluginTypes {
 	/** A refused new password's issue (D-224). */
 	readonly issues: 'PASSWORD_LENGTH' | 'PASSWORD_IS_EMAIL' | 'PASSWORD_BREACHED'
 	readonly appOptions: PasswordOptions
+	readonly options: PasswordEntry<this['fields']>
 	readonly addedFields: {
 		readonly emailVerified: Field<boolean, { readonly default: false }>
 		/** The password account's email (D-162). */
@@ -136,46 +147,37 @@ export interface Password extends PluginTypes {
 }
 
 const M = { as: master }
-const states = new WeakMap<AuthApi, State>()
-/** The `create` of each model whose `use` lists `password()`. */
-const using = new WeakSet<object>()
+/** Each user model's state, by auth's API and the model's name (D-411). */
+const states = new WeakMap<AuthApi, ReadonlyMap<string, State>>()
+/** The `password()` entry of each model whose `use` lists it, by its `create`. */
+const entries = new WeakMap<object, PasswordEntry>()
 
-function stateOf(auth: AuthApi): State {
-	const state = states.get(auth)
+function stateOf(auth: AuthApi, name: string): State {
+	const state = states.get(auth)?.get(name)
 	if (state === undefined) throw new Error('password has not started.')
 	return state
 }
 
-/** The one model whose `use` lists `password()`. */
-function usersOf(models: readonly ExposedModel[]): ExposedModel {
-	// oxlint-disable-next-line typescript/unbound-method -- compared by identity, never called.
-	const users = models.filter(({ queries }) => using.has(queries.create))
-	const [first, second] = users
-	if (first === undefined) {
+/** The user models whose `use` lists `password()`, each with its kind. */
+function usersOf(
+	models: readonly ExposedModel[],
+): readonly (readonly [ExposedModel, string])[] {
+	// None listing password stops startup before: its models are copied for
+	// each user model that does (D-411).
+	return models.filter(({ used }) => used).map((users) => {
+		const { schema, kind } = users
+		if (kind !== undefined) return [users, kind] as const
 		throw new Refused(
-			'passwordPlugin() needs the user model to list it: add `use: [password()]` to defineUser.',
+			`${schema.name} uses password(): declare it with defineUser.`,
 		)
-	}
-	if (second !== undefined) {
-		throw new Refused(
-			`${first.schema.name} and ${second.schema.name} both use password(): only the user model does.`,
-		)
-	}
-	return first
+	})
 }
 
-/** The user model and the sign-up fields, `false` when sign-up is closed. */
-function configOf(
-	options: PasswordOptions,
-	models: readonly ExposedModel[],
-): {
-	readonly users: ExposedModel
-	readonly fields: ReadonlyMap<string, Property> | false
-} {
-	const users = usersOf(models)
-	const listed = options.signUp ?? []
-	const fields = listed === false ? false : signUpFields(users, listed)
-	return { users, fields }
+/** A user model's sign-up fields, `false` when its sign-up is closed. */
+function fieldsOf(users: ExposedModel): ReadonlyMap<string, Property> | false {
+	// oxlint-disable-next-line typescript/unbound-method -- a key, never called.
+	const listed = entries.get(users.queries.create)?.signUp ?? []
+	return listed === false ? false : signUpFields(users, listed)
 }
 
 const definition = definePlugin<Password>({
@@ -202,30 +204,32 @@ const definition = definePlugin<Password>({
 		beforeCreate: ({ data }) => {
 			creating(data)
 		},
-		afterCreate: async ({ record, plugins }) => {
-			await created(stateOf(plugins.auth), record)
+		afterCreate: async ({ name, record, plugins }) => {
+			await created(stateOf(plugins.auth, name), record)
 		},
-		beforeUpdate: async ({ record, data, plugins }) => {
-			await updating(stateOf(plugins.auth), record, data)
+		beforeUpdate: async ({ name, record, data, plugins }) => {
+			await updating(stateOf(plugins.auth, name), record, data)
 		},
-		afterUpdate: async ({ record, previous, plugins }) => {
-			await updated(stateOf(plugins.auth), record, previous)
+		afterUpdate: async ({ name, record, previous, plugins }) => {
+			await updated(stateOf(plugins.auth, name), record, previous)
 		},
-		afterUpdateCommit: async ({ record, previous, plugins }) => {
-			await committed(stateOf(plugins.auth), record, previous)
+		afterUpdateCommit: async ({ name, record, previous, plugins }) => {
+			await committed(stateOf(plugins.auth, name), record, previous)
 		},
 		// The user's hash and tokens cascade (D-333); the emails it was
-		// sent are counted by its id (D-117).
-		afterDelete: async ({ record }) => {
-			const where = { kind: 'email', subject: record.id }
+		// sent are counted by its model and id (D-117, D-411).
+		afterDelete: async ({ name, record }) => {
+			const where = { kind: 'email', subject: `${name}:${record.id}` }
 			await PasswordRequest.deleteMany({ where }, M)
 		},
 	},
-	commands: ({ queries, plugins }) => {
-		using.add(queries.create)
+	commands: ({ name, queries, options: entry, plugins }) => {
+		// oxlint-disable-next-line typescript/unbound-method -- a key, never called.
+		entries.set(queries.create, entry)
+		const state = () => stateOf(plugins.auth, name)
 		return {
 			signUp: async ({ email, password, data }, options) => {
-				const state = stateOf(plugins.auth)
+				const state = stateOf(plugins.auth, name)
 				const checked = signUpData(state, data, options?.as)
 				const { user } = await createUser(
 					state,
@@ -237,65 +241,77 @@ const definition = definePlugin<Password>({
 				return user as UserRow<Password['addedFields']>
 			},
 			signIn: async ({ email, password }, options) => {
-				const state = stateOf(plugins.auth)
+				const state = stateOf(plugins.auth, name)
 				const subject = valid(emailOf, email, 'email')
 				const client = options?.client
-				const attempt = attemptOf(subject, client)
+				const attempt = attemptOf(state, subject, client)
 				const checked = await verified(state, subject, password, attempt)
 				const opened = await signedIn(state, checked, client)
 				// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the user model's row, read by its own queries.
 				return opened as SignedIn<UserRow<Password['addedFields']>>
 			},
 			setPassword: async ({ id, password }, options) => {
-				plugins.auth.selfOrMaster(options?.as, id, 'setPassword')
-				const state = stateOf(plugins.auth)
+				plugins.auth.selfOrMaster(options?.as, name, id, 'setPassword')
+				const state = stateOf(plugins.auth, name)
 				const checked = valid(passwordOf, password, 'password')
 				await checkNewFor(state, id, checked)
 				await setPassword(state, id, await hashPassword(checked))
 			},
 			checkPassword: async ({ id, password }, options) => {
-				plugins.auth.selfOrMaster(options?.as, id, 'checkPassword')
+				plugins.auth.selfOrMaster(options?.as, name, id, 'checkPassword')
+				const state = stateOf(plugins.auth, name)
 				const client = options?.client
 				// Counted without a client too: the check guards an action (D-161).
-				await checkCurrent(
-					id,
-					password,
-					attemptOf(id, client) ?? { subject: id },
-				)
+				const attempt = attemptOf(state, id, client) ?? {
+					subject: `${name}:${id}`,
+				}
+				await checkCurrent(state, id, password, attempt)
 			},
-			...emailCommands(() => stateOf(plugins.auth)),
+			...emailCommands(state),
 		}
 	},
 	// The functions are built before the APIs (D-89): they read the state
 	// when they run, and `api` stores it once auth's API exists.
 	api: ({ options, plugins, models, logger }) => {
-		const { users, fields } = configOf(options, models)
-		const signUp = fields === false ? false : new Set(fields.keys())
 		const { auth } = plugins
-		states.set(auth, {
+		const shared = {
 			auth,
-			users,
-			signUp,
 			logger,
-			sending: new Set(),
+			sending: new Set<Promise<void>>(),
 			sendEmail: options.sendEmail,
 			breached: options.breached === true,
-		})
+		}
+		const built = new Map<string, State>()
+		for (const [users, kind] of usersOf(models)) {
+			const { name } = users.schema
+			const fields = fieldsOf(users)
+			built.set(name, {
+				...shared,
+				name,
+				kind,
+				users,
+				hashes: copyOf(PasswordHash, name),
+				tokens: copyOf(PasswordToken, name),
+				signUp: fields === false ? false : new Set(fields.keys()),
+			})
+		}
+		states.set(auth, built)
 		warnUnchosen(options.breached, logger)
 	},
 	// The emails under way still query: they end before the database closes.
 	stop: async ({ plugins }) => {
-		await sentWithin(stateOf(plugins.auth))
+		const [state] = states.get(plugins.auth)?.values() ?? []
+		if (state !== undefined) await sentWithin(state)
 	},
-	functions: ({ options, plugins, models }) => {
-		const { users, fields } = configOf(options, models)
-		const state = () => stateOf(plugins.auth)
+	userFunctions: (user: UserFunctions, { options, plugins }) => {
+		const { name } = user.model.schema
+		const state = () => stateOf(plugins.auth, name)
 		const { sendEmail } = options
 		const mailer =
 			sendEmail === undefined ? undefined : mailerOf(state, sendEmail)
 		return [
-			...passwordFunctions(state, users, fields, mailer),
-			...(mailer === undefined ? [] : emailFunctions(state, mailer)),
+			...passwordFunctions(user, state, fieldsOf(user.model), mailer),
+			...(mailer === undefined ? [] : emailFunctions(user, state, mailer)),
 		]
 	},
 })

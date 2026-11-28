@@ -55,7 +55,9 @@ const M = { as: master }
 /** The mailer of the application's `sendEmail`; without one, its mistake. */
 function mailerIn(state: State, command: string): Mailer {
 	if (state.sendEmail === undefined) {
-		throw new Error(`User.${command} needs passwordPlugin({ sendEmail }).`)
+		throw new Error(
+			`${state.name}.${command} needs passwordPlugin({ sendEmail }).`,
+		)
 	}
 	return mailerOf(() => state, state.sendEmail)
 }
@@ -76,7 +78,7 @@ export const emailCommands = (stateOf: () => State): EmailCommands => ({
 	},
 	sendVerificationEmail: async ({ id }, options) => {
 		const state = stateOf()
-		state.auth.selfOrMaster(options?.as, id, 'sendVerificationEmail')
+		state.auth.selfOrMaster(options?.as, state.name, id, 'sendVerificationEmail')
 		const mail = mailerIn(state, 'sendVerificationEmail')
 		const user = await state.users.queries.findUnique({ where: { id } }, M)
 		const verified = user?.emailVerified === true
@@ -84,7 +86,7 @@ export const emailCommands = (stateOf: () => State): EmailCommands => ({
 	},
 	requestEmailChange: async ({ id, newEmail }, options) => {
 		const state = stateOf()
-		state.auth.selfOrMaster(options?.as, id, 'requestEmailChange')
+		state.auth.selfOrMaster(options?.as, state.name, id, 'requestEmailChange')
 		const mail = mailerIn(state, 'requestEmailChange')
 		const to = valid(emailOf, newEmail, 'newEmail')
 		await requestChange(state, mail, id, to)

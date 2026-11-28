@@ -123,7 +123,7 @@ describe('a password that is the email', () => {
 		const signed = await graphqlOf(url, signInQuery, {
 			input: { email: ada.email, password: 'correct horse' },
 		})
-		const token = tokenOf(signed.body, 'signIn')
+		const token = tokenOf(signed.body, 'userSignIn')
 		const { body } = await graphqlOf(
 			url,
 			changeQuery,
@@ -160,7 +160,7 @@ describe('a password that is the email', () => {
 		const signed = await graphqlOf(url, signInQuery, {
 			input: { email: ada.email, password: 'correct horse' },
 		})
-		const token = bearer(tokenOf(signed.body, 'signIn'))
+		const token = bearer(tokenOf(signed.body, 'userSignIn'))
 		const change = async (newPassword: string) =>
 			graphqlOf(
 				url,
@@ -286,7 +286,7 @@ async function warningsOf(options: PasswordOptions): Promise<string[]> {
 			httpPlugin({ port: 0, drain: 0 }),
 			graphqlPlugin(),
 			authPlugin(),
-			passwordPlugin({ signUp: ['name'], ...options }),
+			passwordPlugin(options),
 		],
 		models: [User],
 		logger,

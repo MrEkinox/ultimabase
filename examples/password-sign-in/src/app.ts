@@ -21,14 +21,13 @@ export const app = defineApp({
 		// Sessions, and the caller of each request; onSignIn refuses a banned
 		// user and records each sign-in.
 		authPlugin({ onSignIn }),
-		// A user signs up with an email, a password and a name, and receives
-		// the reset and verification emails sendEmail sends. A new password
-		// in a known data breach is refused.
-		passwordPlugin({ signUp: ['name'], sendEmail, breached: true }),
+		// Each user receives the reset and verification emails sendEmail
+		// sends. A new password in a known data breach is refused.
+		passwordPlugin({ sendEmail, breached: true }),
 		//#region live-viewer
 		// auth's viewer query is live: a subscription to it sends the user
 		// again when a write changes them, as their email verified.
-		realtimePlugin({ liveFunctions: ['auth.viewer'] }),
+		realtimePlugin({ liveFunctions: ['auth.userViewer'] }),
 		//#endregion
 	],
 	//#endregion

@@ -5,11 +5,13 @@ import type { ExposedModel } from './exposed.ts'
 import { functionDefinitions } from './definition.ts'
 import { Refused } from './errors.ts'
 import { isObject } from './query-where.ts'
+import type { UserIdentity } from './rules.ts'
 
 /** One user model, as a plugin's `userFunctions` names its functions for it. */
 export interface UserFunctions {
 	readonly model: ExposedModel
-	readonly kind: string
+	/** The model's kind, one the application registers (D-411). */
+	readonly kind: UserIdentity['kind']
 	/** A function's name for this model: `signIn` is `staffSignIn`. */
 	readonly name: (base: string) => string
 	/** A type's name for this model: `SignedIn` is `StaffSignedIn`. */
@@ -32,7 +34,8 @@ export function userFunctionsOf(
 		if (kind === undefined || !model.used) continue
 		const user: UserFunctions = Object.freeze({
 			model,
-			kind,
+			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the kind of a user model the application registers (D-411).
+			kind: kind as UserIdentity['kind'],
 			name: (base: string) => `${kind}${capitalized(base)}`,
 			type: (base: string) => `${capitalized(kind)}${base}`,
 		})

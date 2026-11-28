@@ -8,7 +8,8 @@ import { Post } from './models.ts'
 
 export const User = defineUser({
 	name: 'User',
-	use: [graphql(), password()],
+	// A user signs up with an email, a password and a name.
+	use: [graphql(), password({ signUp: ['name'] })],
 	fields: (f) => ({
 		name: f.string(),
 		// Only the server makes an editor: no client writes this field.
@@ -17,7 +18,7 @@ export const User = defineUser({
 	}),
 }).with({
 	// Signed-in users read each other's names; each user changes their own.
-	access: { read: isAuthenticated, update: isSelf },
+	access: { read: isAuthenticated('user'), update: isSelf },
 })
 //#endregion
 

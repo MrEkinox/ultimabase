@@ -39,7 +39,7 @@ describe('onSignIn with password', () => {
 		})
 		const input = { ...ada, name: 'Ada' }
 		const up = await graphqlOf(url, signUpQuery, { input })
-		const token = tokenOf(up.body, 'signUp')
+		const token = tokenOf(up.body, 'userSignUp')
 		await graphqlOf(url, signInQuery, { input: ada })
 		const change = {
 			currentPassword: ada.password,

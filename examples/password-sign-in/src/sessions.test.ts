@@ -28,18 +28,18 @@ const post = (
 	})
 
 const viewer = async (headers: Record<string, string>): Promise<unknown> => {
-	const response = await post('{ viewer { name } }', {}, headers)
+	const response = await post('{ userViewer { name } }', {}, headers)
 	return response.json()
 }
 
 const signedUp = z.object({
-	data: z.object({ signUp: z.object({ token: z.string() }) }),
+	data: z.object({ userSignUp: z.object({ token: z.string() }) }),
 })
 
 it('sends the token as a Bearer header', async () => {
 	const response = await post(
-		`mutation ($input: SignUpInput!) {
-			signUp(input: $input) { token expiresAt user { name } }
+		`mutation ($input: UserSignUpInput!) {
+			userSignUp(input: $input) { token expiresAt user { name } }
 		}`,
 		{
 			input: {
@@ -49,10 +49,10 @@ it('sends the token as a Bearer header', async () => {
 			},
 		},
 	)
-	const { token } = signedUp.parse(await response.json()).data.signUp
+	const { token } = signedUp.parse(await response.json()).data.userSignUp
 	const bearer = { authorization: `Bearer ${token}` }
-	expect(await viewer(bearer)).toEqual({ data: { viewer: { name: 'Ada' } } })
-	expect(await viewer({})).toEqual({ data: { viewer: null } })
+	expect(await viewer(bearer)).toEqual({ data: { userViewer: { name: 'Ada' } } })
+	expect(await viewer({})).toEqual({ data: { userViewer: null } })
 })
 
 it('sets the cookie a browser sends back', async () => {
@@ -65,7 +65,7 @@ it('sets the cookie a browser sends back', async () => {
 		{ as: master },
 	)
 	const response = await post(
-		`mutation ($input: SignInInput!) { signIn(input: $input) { user { name } } }`,
+		`mutation ($input: UserSignInInput!) { userSignIn(input: $input) { user { name } } }`,
 		{ input: { email: 'ada@example.com', password: 'correct horse' } },
 	)
 	const set = response.headers.get('set-cookie') ?? ''
@@ -74,7 +74,7 @@ it('sets the cookie a browser sends back', async () => {
 	)
 	// A browser sends it back by itself.
 	const cookie = { cookie: set.split(';')[0] ?? '' }
-	expect(await viewer(cookie)).toEqual({ data: { viewer: { name: 'Ada' } } })
+	expect(await viewer(cookie)).toEqual({ data: { userViewer: { name: 'Ada' } } })
 
 	// signOut ends the session and clears the cookie.
 	const out = await post('mutation { signOut }', {}, cookie)
@@ -83,7 +83,7 @@ it('sets the cookie a browser sends back', async () => {
 		/^ultimabase_session=; Max-Age=0/,
 	)
 	// A stale cookie is anonymous, so the browser can sign in again.
-	expect(await viewer(cookie)).toEqual({ data: { viewer: null } })
+	expect(await viewer(cookie)).toEqual({ data: { userViewer: null } })
 })
 
 it('sends the token a request file returns', async () => {
@@ -93,11 +93,11 @@ it('sends the token a request file returns', async () => {
 		name: 'Ada',
 	}
 	const body = signedUp.parse(await file('sign-up', { input }))
-	const { token } = body.data.signUp
+	const { token } = body.data.userSignUp
 	const bearer = { headers: { authorization: `Bearer ${token}` } }
 	// With the token the caller is Ada; without it, no one.
 	await check('viewer', {}, bearer)
-	expect(await file('viewer')).toEqual({ data: { viewer: null } })
+	expect(await file('viewer')).toEqual({ data: { userViewer: null } })
 })
 
 it('signs in from a request file, and ends the session of a cookie', async () => {
@@ -111,7 +111,7 @@ it('signs in from a request file, and ends the session of a cookie', async () =>
 	await check('viewer', {}, cookie)
 	await check('sign-out', {}, cookie)
 	// The session has ended, so the cookie is stale: no one.
-	expect(await file('viewer', {}, cookie)).toEqual({ data: { viewer: null } })
+	expect(await file('viewer', {}, cookie)).toEqual({ data: { userViewer: null } })
 })
 
 it('signs up, signs in and ends sessions from server code', async () => {

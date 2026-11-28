@@ -1,1 +1,1 @@
-{ "data": { "signIn": { "user": { "name": "Ada" } } } }
+{ "data": { "userSignIn": { "user": { "name": "Ada" } } } }

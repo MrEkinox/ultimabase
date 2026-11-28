@@ -113,17 +113,20 @@ export type ModelOf<
  * (D-411). TypeScript first checks the call before reading `fields`, while
  * `F` is still any field name: the check waits for the real fields.
  */
-type UseCheck<U, F> = string extends keyof F
+type UseCheck<U extends readonly unknown[], F> = string extends keyof F
 	? unknown
-	: {
-			readonly [I in keyof U]: U[I] extends { readonly options: object }
-				? U[I] extends ModelUse<string, infer T>
-					? ForModel<T, F> extends { readonly options: infer O }
-						? { readonly options: O }
+	: // A shared array is no tuple (D-24): its entries are not checked.
+		number extends U['length']
+		? unknown
+		: {
+				readonly [I in keyof U]: U[I] extends { readonly options: object }
+					? U[I] extends ModelUse<string, infer T>
+						? ForModel<T, F> extends { readonly options: infer O }
+							? { readonly options: O }
+							: unknown
 						: unknown
 					: unknown
-				: unknown
-		}
+			}
 
 /** `use`, whose entries' options are checked against the model's fields (D-411). */
 export type ModelUses<

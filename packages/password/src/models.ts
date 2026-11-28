@@ -18,7 +18,10 @@ type HashFields = {
 	readonly stamp: Field<string, { readonly unique: true }>
 }
 
-/** Each user's one hash, which goes with its user (D-333). */
+/**
+ * Each user's one hash, which goes with its user (D-333): a template, copied
+ * for each user model, `StaffMemberPasswordHash` (D-411).
+ */
 export const PasswordHash: ModelOf<
 	'PasswordHash',
 	HashFields,
@@ -35,6 +38,7 @@ export const PasswordHash: ModelOf<
 })
 
 type AttemptFields = {
+	/** What is tried, with its user model: `StaffMember:<email>`, `User:<id>` (D-411). */
 	readonly subject: Field<string, ScalarOptions<string>>
 	readonly address: Field<string, ScalarOptions<string>>
 	readonly at: Field<Date, ScalarOptions<Date>>
@@ -59,7 +63,7 @@ export const PasswordAttempt: ModelOf<'PasswordAttempt', AttemptFields, []> =
 
 type RequestFields = {
 	readonly kind: Field<string, ScalarOptions<string>>
-	/** An address's network, or a user for the emails it receives. */
+	/** An address's network, or a user, `User:<id>`, for the emails it receives (D-411). */
 	readonly subject: Field<string, ScalarOptions<string>>
 	readonly at: Field<Date, ScalarOptions<Date>>
 }

@@ -33,8 +33,8 @@ TS2339: Property 'user' does not exist on type 'Caller'.
   Property 'user' does not exist on type 'Master'.
 
 prototype/example/caller-checks.ts: a model uses 'auth', which is not in plugins.
-TS2345: Argument of type '{ database: Adapter; plugins: [PluginValue<"graphql", never, never>]; models: [ModelOf<"User", { readonly email: Field<string, { readonly unique: true; }, never, never, string, false, never> & Hidden; ... 4 more ...; readonly invitedBy: One<...>; }, readonly [...], readonly [...]>]; }' is not assignable to parameter of type '{ readonly database: Adapter; readonly plugins?: readonly [PluginValue<"graphql", never, never>]; readonly models: readonly [ModelOf<"User", { readonly email: Field<string, { readonly unique: true; }, ... 4 more ..., never> & Hidden; ... 4 more ...; readonly invitedBy: One<...>; }, readonly [...], readonly [...]>]; ...'.
-  Property 'pluginError' is missing in type '{ database: Adapter; plugins: [PluginValue<"graphql", never, never>]; models: [ModelOf<"User", { readonly email: Field<string, { readonly unique: true; }, never, never, string, false, never> & Hidden; ... 4 more ...; readonly invitedBy: One<...>; }, readonly [...], readonly [...]>]; }' but required in type '{ readonly pluginError: "a model uses 'auth', which is not in plugins"; }'.
+TS2345: Argument of type '{ database: Adapter; plugins: [PluginValue<"graphql", never, never>]; models: [Model<"User", { readonly email: Field<string, { readonly unique: true; }, never, never, string, false, never> & Hidden; ... 4 more ...; readonly invitedBy: One<...>; }, "auth" | "graphql", WithKeys<...>, never> & AuthCommands & UserKind<....' is not assignable to parameter of type '{ readonly database: Adapter; readonly plugins?: readonly [PluginValue<"graphql", never, never>]; readonly models: readonly [Model<"User", { readonly email: Field<string, { readonly unique: true; }, ... 4 more ..., never> & Hidden; ... 4 more ...; readonly invitedBy: One<...>; }, "auth" | "graphql", WithKeys<...>, n...'.
+  Property 'pluginError' is missing in type '{ database: Adapter; plugins: [PluginValue<"graphql", never, never>]; models: [Model<"User", { readonly email: Field<string, { readonly unique: true; }, never, never, string, false, never> & Hidden; ... 4 more ...; readonly invitedBy: One<...>; }, "auth" | "graphql", WithKeys<...>, never> & AuthCommands & UserKind<....' but required in type '{ readonly pluginError: "a model uses 'auth', which is not in plugins"; }'.
 
 prototype/example/caller-checks.ts: the user model does not use graphql.
 TS2353: Object literal may only specify known properties, and 'graphql' does not exist in type 'ModelWith<{ readonly email: Field<string, StringOptions, never, Auth, string, false, never>; }, WithKeys<ModelUse<"auth", Auth>, { readonly email: Field<string, ... 5 more ..., never>; }>, "Account">'.
@@ -165,11 +165,11 @@ TS2322: Type 'Field<string, StringOptions, never, never, string, false, never> &
             Type 'null' is not assignable to type 'string'.
 
 prototype/example/defaults-indexes.ts: a field without a default is needed
-TS2322: Type '{ slug: string; }' is not assignable to type 'CreateData<{ readonly author: One<() => ModelOf<"User", { readonly email: Field<string, { readonly unique: true; }, never, never, string, false, never> & Hidden; readonly role: Field<"editor" | "reader", ... 5 more ..., never>; readonly posts: Many<...>; readonly reviewed: Many<...>; readonly manager: One<...>; read...'.
+TS2322: Type '{ slug: string; }' is not assignable to type 'CreateData<{ readonly author: One<() => Model<"User", { readonly email: Field<string, { readonly unique: true; }, never, never, string, false, never> & Hidden; readonly role: Field<"editor" | "reader", ... 5 more ..., never>; readonly posts: Many<...>; readonly reviewed: Many<...>; readonly manager: One<...>; readon...'.
   Property 'title' is missing in type '{ slug: string; }' but required in type '{ readonly slug: string; readonly title: string; }'.
 
 prototype/example/defaults-indexes.ts: every field of the index is needed
-TS2322: Type '{ author: string; }' is not assignable to type 'UniqueWhere<{ readonly author: One<() => ModelOf<"User", { readonly email: Field<string, { readonly unique: true; }, never, never, string, false, never> & Hidden; readonly role: Field<"editor" | "reader", ... 5 more ..., never>; readonly posts: Many<...>; readonly reviewed: Many<...>; readonly manager: One<...>; rea...'.
+TS2322: Type '{ author: string; }' is not assignable to type 'UniqueWhere<{ readonly author: One<() => Model<"User", { readonly email: Field<string, { readonly unique: true; }, never, never, string, false, never> & Hidden; readonly role: Field<"editor" | "reader", ... 5 more ..., never>; readonly posts: Many<...>; readonly reviewed: Many<...>; readonly manager: One<...>; reado...'.
   Property 'slug' is missing in type '{ author: string; }' but required in type '{ readonly author: string; readonly slug: string; }'.
 
 prototype/example/defaults-indexes.ts: no field beyond the index's
@@ -177,7 +177,7 @@ TS2322: Type '"Hello"' is not assignable to type '"Hello" & { readonly error: "'
   Type 'string' is not assignable to type '{ readonly error: "'title' is not a key here"; }'.
 
 prototype/example/defaults-indexes.ts: a non-unique index is not a target
-TS2353: Object literal may only specify known properties, and 'lang' does not exist in type 'UniqueWhere<{ readonly author: One<() => ModelOf<"User", { readonly email: Field<string, { readonly unique: true; }, never, never, string, false, never> & Hidden; readonly role: Field<"editor" | "reader", ... 5 more ..., never>; readonly posts: Many<...>; readonly reviewed: Many<...>; readonly manager: One<...>; rea...'.
+TS2353: Object literal may only specify known properties, and 'lang' does not exist in type 'UniqueWhere<{ readonly author: One<() => Model<"User", { readonly email: Field<string, { readonly unique: true; }, never, never, string, false, never> & Hidden; readonly role: Field<"editor" | "reader", ... 5 more ..., never>; readonly posts: Many<...>; readonly reviewed: Many<...>; readonly manager: One<...>; reado...'.
 
 prototype/example/defaults-indexes.ts: a relation is targeted by its id
 TS2322: Type '{ id: string; }' is not assignable to type 'string'.
@@ -327,16 +327,16 @@ prototype/example/owner-rules.ts: `text` is not a relation, in a read.
 TS2345: Argument of type '"text"' is not assignable to parameter of type '"owner"'.
 
 prototype/example/owner-rules.ts: `titel` is not a field of the record.
-TS2339: Property 'titel' does not exist on type 'CreateData<{ readonly text: Field<string, StringOptions, never, never, string, false, never>; readonly owner: One<() => ModelOf<"User", { readonly email: Field<string, { readonly unique: true; }, ... 4 more ..., never> & Hidden; ... 4 more ...; readonly invitedBy: One<...>; }, readonly [...], readonly [...]>, OneOpt...'.
+TS2339: Property 'titel' does not exist on type 'CreateData<{ readonly text: Field<string, StringOptions, never, never, string, false, never>; readonly owner: One<() => Model<"User", { readonly email: Field<string, { readonly unique: true; }, ... 4 more ..., never> & Hidden; ... 4 more ...; readonly invitedBy: One<...>; }, "auth" | "graphql", WithKeys<...>, never>...'.
 
 prototype/example/owner-rules.ts: `readers` is a `many` relation, in a create.
 TS2345: Argument of type '"readers"' is not assignable to parameter of type '"owner"'.
 
 prototype/example/owner-rules.ts: `txt` is not a field of the model.
-TS2561: Object literal may only specify known properties, but 'txt' does not exist in type 'Where<{ readonly text: Field<string, StringOptions, never, never, string, false, never>; readonly owner: One<() => ModelOf<"User", { readonly email: Field<string, { readonly unique: true; }, ... 4 more ..., never> & Hidden; ... 4 more ...; readonly invitedBy: One<...>; }, readonly [...], readonly [...]>, OneOptions,...'. Did you mean to write 'text'?
+TS2561: Object literal may only specify known properties, but 'txt' does not exist in type 'Where<{ readonly text: Field<string, StringOptions, never, never, string, false, never>; readonly owner: One<() => Model<"User", { readonly email: Field<string, { readonly unique: true; }, ... 4 more ..., never> & Hidden; ... 4 more ...; readonly invitedBy: One<...>; }, "auth" | "graphql", WithKeys<...>, never> & Au...'. Did you mean to write 'text'?
 
 prototype/example/owner-rules.ts: a write rule's `where` takes the model's fields.
-TS2561: Object literal may only specify known properties, but 'txt' does not exist in type 'Where<{ readonly text: Field<string, StringOptions, never, never, string, false, never>; readonly owner: One<() => ModelOf<"User", { readonly email: Field<string, { readonly unique: true; }, ... 4 more ..., never> & Hidden; ... 4 more ...; readonly invitedBy: One<...>; }, readonly [...], readonly [...]>, OneOptions,...'. Did you mean to write 'text'?
+TS2561: Object literal may only specify known properties, but 'txt' does not exist in type 'Where<{ readonly text: Field<string, StringOptions, never, never, string, false, never>; readonly owner: One<() => Model<"User", { readonly email: Field<string, { readonly unique: true; }, ... 4 more ..., never> & Hidden; ... 4 more ...; readonly invitedBy: One<...>; }, "auth" | "graphql", WithKeys<...>, never> & Au...'. Did you mean to write 'text'?
 
 prototype/example/owner-rules.ts: `ownr` is not a `one` relation, inside `anyOf`.
 TS2345: Argument of type '"ownr"' is not assignable to parameter of type '"owner"'.
@@ -442,16 +442,16 @@ prototype/example/queries.ts: a cursor is a unique target
 TS2353: Object literal may only specify known properties, and 'title' does not exist in type '{ readonly id: string; }'.
 
 prototype/example/queries.ts: a non-unique index is not a cursor
-TS2353: Object literal may only specify known properties, and 'lang' does not exist in type 'UniqueWhere<{ readonly author: One<() => ModelOf<"User", { readonly email: Field<string, { readonly unique: true; }, never, never, string, false, never> & Hidden; readonly role: Field<"editor" | "reader", ... 5 more ..., never>; readonly posts: Many<...>; readonly reviewed: Many<...>; readonly manager: One<...>; rea...'.
+TS2353: Object literal may only specify known properties, and 'lang' does not exist in type 'UniqueWhere<{ readonly author: One<() => Model<"User", { readonly email: Field<string, { readonly unique: true; }, never, never, string, false, never> & Hidden; readonly role: Field<"editor" | "reader", ... 5 more ..., never>; readonly posts: Many<...>; readonly reviewed: Many<...>; readonly manager: One<...>; reado...'.
 
 prototype/example/queries.ts: a required pointer cannot be unset
-TS2353: Object literal may only specify known properties, and 'disconnect' does not exist in type 'OneUpdate<"Post", "author", One<() => ModelOf<"User", { readonly email: Field<string, { readonly unique: true; }, never, never, string, false, never> & Hidden; readonly role: Field<"editor" | "reader", ... 5 more ..., never>; readonly posts: Many<...>; readonly reviewed: Many<...>; readonly manager: One<...>; readon...'.
+TS2353: Object literal may only specify known properties, and 'disconnect' does not exist in type 'OneUpdate<"Post", "author", One<() => Model<"User", { readonly email: Field<string, { readonly unique: true; }, never, never, string, false, never> & Hidden; readonly role: Field<"editor" | "reader", ... 5 more ..., never>; readonly posts: Many<...>; readonly reviewed: Many<...>; readonly manager: One<...>; readonly...'.
 
 prototype/example/queries.ts: a pointer is unset with `disconnect`, not `null`
-TS2322: Type 'null' is not assignable to type 'OneUpdate<"Post", "reviewer", One<() => ModelOf<"User", { readonly email: Field<string, { readonly unique: true; }, never, never, string, false, never> & Hidden; readonly role: Field<"editor" | "reader", ... 5 more ..., never>; readonly posts: Many<...>; readonly reviewed: Many<...>; readonly manager: One<...>; read...'.
+TS2322: Type 'null' is not assignable to type 'OneUpdate<"Post", "reviewer", One<() => Model<"User", { readonly email: Field<string, { readonly unique: true; }, never, never, string, false, never> & Hidden; readonly role: Field<"editor" | "reader", ... 5 more ..., never>; readonly posts: Many<...>; readonly reviewed: Many<...>; readonly manager: One<...>; readon...'.
 
 prototype/example/queries.ts: a new record has nothing to disconnect
-TS2353: Object literal may only specify known properties, and 'disconnect' does not exist in type 'Connect<"Post", "reviewer", One<() => ModelOf<"User", { readonly email: Field<string, { readonly unique: true; }, never, never, string, false, never> & Hidden; readonly role: Field<"editor" | "reader", ... 5 more ..., never>; readonly posts: Many<...>; readonly reviewed: Many<...>; readonly manager: One<...>; readon...'.
+TS2353: Object literal may only specify known properties, and 'disconnect' does not exist in type 'Connect<"Post", "reviewer", One<() => Model<"User", { readonly email: Field<string, { readonly unique: true; }, never, never, string, false, never> & Hidden; readonly role: Field<"editor" | "reader", ... 5 more ..., never>; readonly posts: Many<...>; readonly reviewed: Many<...>; readonly manager: One<...>; readonly...'.
 
 prototype/example/queries.ts: a new record has nothing to disconnect
 TS2561: Object literal may only specify known properties, but 'disconnect' does not exist in type '{ readonly connect?: readonly Ref[]; readonly create?: readonly CreateData<{ readonly label: Field<string, { readonly unique: true; }, never, never, string, false, never>; readonly posts: Many<() => ModelOf<"Post", { readonly title: Field<string, ... 5 more ..., never> & { ...; } & Hidden; ... 7 more ...; readonly t...'. Did you mean to write 'connect'?

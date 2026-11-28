@@ -7,7 +7,7 @@ import { isMaster, PublicError, userOf, viewerOf } from 'ultimabase'
 /** A user model's kind, as the application registers it (D-411). */
 export type Kind = UserIdentity['kind']
 /** The kinds a rule lets in: one, or a list of them (D-411). */
-export type Kinds<K extends Kind> = K | readonly K[]
+export type Kinds<K extends string> = K | readonly K[]
 /** The row of a caller of the kind `K`, or of any kind `K` lists. */
 export type UserOfKind<K extends string> = UserIdentity extends infer U
 	? U extends { readonly kind: infer C; readonly user: infer R }

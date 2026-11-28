@@ -71,7 +71,7 @@ export const parts: [
 ]
 
 // auth's ready-made rule (D-10).
-export const signedIn: boolean = isAuthenticated({ caller: master })
+export const signedIn: boolean = isAuthenticated('user')({ caller: master })
 
 // @ts-expect-error: a misspelt relation in kept arguments.
 export const typo = { include: { autor: true } } satisfies ArgsOf<

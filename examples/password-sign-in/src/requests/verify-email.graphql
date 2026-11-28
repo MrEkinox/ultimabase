@@ -1,3 +1,3 @@
-mutation ($input: VerifyEmailInput!) {
-	verifyEmail(input: $input)
+mutation ($input: UserVerifyEmailInput!) {
+	userVerifyEmail(input: $input)
 }

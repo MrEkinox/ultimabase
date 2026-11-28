@@ -10,9 +10,11 @@ import {
 	normalized,
 	outputSchema,
 	passwordOf,
-	signInInput,
-	signUpInput,
 } from './input.ts'
+import { signInInput, signUpInput } from './function-inputs.ts'
+
+/** The types' names as given: a user model's kind goes in front (D-411). */
+const named = (base: string) => base
 
 type Scalar = Extract<SchemaField, { kind: 'scalar' }>
 
@@ -43,7 +45,7 @@ const fields = new Map<string, Property>(
 		fieldProperty(field, !field.optional && !field.list, 'test'),
 	]),
 )
-const signUp = signUpInput(fields)['~standard']
+const signUp = signUpInput(named, fields)['~standard']
 const base = {
 	email: 'ada@example.com',
 	password: 'correct horse',
@@ -168,7 +170,7 @@ describe('a sign-up input', () => {
 				{ path: [], message: 'Expected an object.' },
 			],
 		})
-		expect(signInInput['~standard'].validate({ input: [] })).toStrictEqual({
+		expect(signInInput(named)['~standard'].validate({ input: [] })).toStrictEqual({
 			issues: [{ path: ['input'], message: 'Expected an object.' }],
 		})
 	})
@@ -268,6 +270,7 @@ describe('a json field', () => {
 
 	it('carries its schema, null too when optional, its $defs lifted', () => {
 		const typed = signUpInput(
+			named,
 			new Map([
 				['prefs', fieldProperty(scalar('prefs', 'json'), true, 'test', prefs)],
 				[

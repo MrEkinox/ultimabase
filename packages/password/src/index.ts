@@ -2,12 +2,13 @@
 // password, hashed with Argon2id, the attempts limited.
 export type { SignedIn } from './core.ts'
 export type { SendEmail } from './email-flows.ts'
-export type { Credentials } from './input.ts'
+export type { Credentials } from './function-inputs.ts'
 export type {
 	Password,
 	PasswordCommands,
+	PasswordEntry,
 	PasswordOptions,
-	UserField,
+	SignUpField,
 } from './plugin.ts'
 export type { Email, EmailKind } from './tokens.ts'
 export { password, passwordPlugin } from './plugin.ts'

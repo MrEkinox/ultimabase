@@ -36,9 +36,9 @@ async function signedUp(): Promise<string> {
 		name: 'Ada',
 	}
 	const body = z
-		.object({ data: z.object({ signUp: z.object({ token: z.string() }) }) })
+		.object({ data: z.object({ userSignUp: z.object({ token: z.string() }) }) })
 		.parse(await file('sign-up', { input }))
-	return body.data.signUp.token
+	return body.data.userSignUp.token
 }
 
 it('sends the viewer again once their email is verified', async () => {
