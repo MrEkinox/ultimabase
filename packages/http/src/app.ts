@@ -95,6 +95,14 @@ const statuses: ReadonlyMap<string, ContentfulStatusCode> = new Map<
 	['INTERNAL', 500],
 ])
 
+// A route that reads its own body refuses with these, whichever package
+// sends them (D-409).
+const bodies: ReadonlyMap<string, ContentfulStatusCode> = new Map([
+	['LENGTH_REQUIRED', 411],
+	['PAYLOAD_TOO_LARGE', 413],
+	['UNSUPPORTED_MEDIA_TYPE', 415],
+] as const)
+
 /** Hono's way to refuse a request, with its status (D-108). */
 function refused(error: HTTPException, c: Context): Response {
 	if (error.res !== undefined) return error.getResponse()
@@ -127,7 +135,7 @@ function failed(error: unknown, c: Context, logger: Logger): Response {
 	if (error instanceof PublicError) {
 		const { code, message, details } = error
 		// An application's own code is a client error (D-72).
-		const status = statuses.get(code) ?? 400
+		const status = statuses.get(code) ?? bodies.get(code) ?? 400
 		// Its details say when to retry, in seconds (D-113, D-335).
 		if (
 			(code === 'TOO_MANY_ATTEMPTS' || code === 'UNAVAILABLE') &&

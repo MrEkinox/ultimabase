@@ -1946,7 +1946,7 @@ beforeFind: ({ where, command }) =>
 
 ## D-72: `PublicError` and the kernel's codes
 
-Amended by D-179 and D-206.
+Amended by D-179, D-206 and D-409.
 
 Choice: `new PublicError(code, message, { details?, cause? })` is the one
 error a client sees, Parse's `Parse.Error` with a named code. The code is a
@@ -4760,9 +4760,14 @@ startsWith, endsWith }`, `is`/`isNot`, `some`/`every`/`none`,
    validated, Master's included, when its fields of one response key,
    merged as GraphQL merges them, fragments included, make more than 1,000
    pairs: graphql-js's overlapping-fields rule compares every two of them,
-   and 180 copies of `p: posts(first: i) { totalCount }` took 460 ms. The
-   pairs within a fragment count once, where it is defined; a chain of
-   fragments that spread each other and merge their fields counts more than
+   and 180 copies of `p: posts(first: i) { totalCount }` took 460 ms. Two
+   identical leaves (same name, alias, arguments and directives, no
+   selection) count for a twentieth of a pair: they take about 0.05 µs, and
+   the `id` and `__typename` of colocated fragments reached the bound. The
+   refusal names the key that costs the most, how many times it repeats and
+   the pairs (amended 2026-11-28). The pairs within a fragment count once,
+   where it is defined; a chain of fragments that spread each other and
+   merge their fields counts more than
    the rule compares, and is refused past about a dozen. A document of a
    caller other than Master with more than 20 root fields, a `totalCount`
    counting one more, is refused before it runs: each is a query or a write
@@ -9509,7 +9514,8 @@ security, which holds whatever the first two cost.
      `query` gives the same data once, which server rendering uses.
    - REST: the list or row URL with `Accept: text/event-stream` (D-129).
    - A selection that reaches a model which is not live is refused at
-     subscribe, naming the model: no part of a live result is stale.
+     subscribe, naming the field and the model it reads, and saying to list
+     `realtime()` (amended 2026-11-28): no part of a live result is stale.
 3. A live list follows a window from the top of its order: `first` (or
    `take`), never `after`, `before`, `last` or `skip`. `first` is at most
    `maxTake` (100) per request, as any read (D-107). The window grows by
@@ -17024,7 +17030,8 @@ post: Post, photo: Photo }`, the kind's field set and the others `null`.
    `CommentTargetSharedWhereInput` for `is` and `isNot`; its data inputs are
    `@oneOf` objects of kinds. REST takes the same shapes and its OpenAPI
    document types them. A live query (D-154) follows it as a relation
-   filter.
+   filter. The field is nullable in both, required or not, as a `one`:
+   point 2's hidden target makes it `null` (amended 2026-11-28).
 7. Not with a `oneOf`, refused by the types and at the start: `within`
    (D-220), `unique`, `default`, `dbName`, a view that reads it or is one,
    and `orderBy` on it; on the targets' `many`, `within` and `size`. Field
@@ -22107,10 +22114,14 @@ Choice: builds on D-360; D-92 for its dependency.
 6. Outside `NODE_ENV=test`, the plugin warns at start when `Sentry.init`
    has not run, and does nothing else: a development machine without a DSN
    starts as before.
-7. `@sentry/node` `^11.11.0` is a peer dependency, the application's own;
-   `@sentry/core` `^11.11.0` is a dependency, for the store of 3. Sentry
-   keeps that store per version, so two versions of `@sentry/core` in one
-   application give the flat spans of 3, and the warning names the fix.
+7. `@sentry/node` `^11.11.0` is a peer dependency, the application's own.
+   The store of 3 is read through the `@sentry/core` that `@sentry/node`
+   itself loads, resolved from its directory: Sentry keeps that store per
+   version, and a copy of the plugin's own drifted from it whenever the
+   application upgraded Sentry, which made the spans flat. The plugin has
+   no dependency on `@sentry/core`; the warning of 3 now means the
+   application's `@sentry/node` binds no store to tracing channels
+   (amended 2026-11-28, #387).
 
 Why:
 
@@ -25194,6 +25205,46 @@ const { gone } = await push.send([recipient.id], {
 	tag: `chat-${chat.id}`,
 })
 ```
+
+## D-409: The body codes have their status wherever they are thrown
+
+Choice: amends D-72. The HTTP plugin answers a `PublicError` whose code is
+one of the files plugin's body codes with that code's status, whichever route
+or helper throws it:
+
+| Code                     | HTTP |
+| ------------------------ | ---- |
+| `LENGTH_REQUIRED`        | 411  |
+| `PAYLOAD_TOO_LARGE`      | 413  |
+| `UNSUPPORTED_MEDIA_TYPE` | 415  |
+
+Any other code an application or a plugin names still answers 400. The files
+plugin drops its own map and throws these codes like any `PublicError`. Each
+plugin still declares the codes it sends (D-206): http does not send
+`LENGTH_REQUIRED`, files does. `scripts/codes.test.ts` reads an entry of a
+status table, `['LENGTH_REQUIRED', 411]`, as no send.
+
+Before, a route that reads its own body maps the codes by hand:
+
+```ts
+try {
+	return c.body(await crop(body), 200, { 'content-type': type })
+} catch (error) {
+	if (error instanceof PublicError && error.code === 'PAYLOAD_TOO_LARGE') {
+		return c.json({ code: error.code, message: error.message }, 413)
+	}
+	throw error
+}
+```
+
+After, it throws, and the client receives 413:
+
+```ts
+return c.body(await crop(body), 200, { 'content-type': type })
+```
+
+Rejected: a `status` option on `PublicError`, refused by D-72; a body limit
+per mounted route, parked until a second route needs it (#360).
 
 ## D-410: auth's `onSignIn`, run before a session opens
 

@@ -53,7 +53,7 @@ export function within(rows: number, limit: number): void {
 
 /**
  * Refuses an order that reads another row and a selection that reaches a
- * model which is not live.
+ * model which is not live, naming the field that reads it.
  */
 export function checked(
 	exposed: readonly ExposedModel[],
@@ -70,15 +70,17 @@ export function checked(
 		}
 	}
 	const models = modelsOf(liveSchema())
-	const live = (target: string, at: string): void => {
+	const live = (name: string, target: string, at: string): void => {
 		const used = exposed.find(({ schema }) => schema.name === target)
-		if (!used?.used) throw invalid(at, `${target} is not live.`)
+		if (used?.used) return
+		const message = `${model}.${name} reads ${target}, which is not live: list realtime() in its use.`
+		throw invalid(at, message)
 	}
 	for (const [name, inner] of Object.entries(plan.include ?? {})) {
 		const step = stepOf(models, model, name)
 		if (step === undefined) continue
 		const at = `${path}.${name}`
-		live(step.target, at)
+		live(name, step.target, at)
 		checked(exposed, step.target, { ...inner, orderBy: [] }, at)
 		if (step.many && inner.take === undefined) {
 			throw invalid(at, `A live ${name} list needs a take.`)
@@ -86,6 +88,6 @@ export function checked(
 	}
 	for (const name of Object.keys(plan.count ?? {})) {
 		const step = stepOf(models, model, name)
-		if (step !== undefined) live(step.target, `${path}._count.${name}`)
+		if (step !== undefined) live(name, step.target, `${path}._count.${name}`)
 	}
 }

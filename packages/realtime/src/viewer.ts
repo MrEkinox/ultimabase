@@ -323,7 +323,8 @@ export class Viewer implements Owner {
 		const exposed = this.#settings.models.find(
 			({ schema }) => schema.name === model,
 		)
-		if (!exposed?.used) throw invalid('model', `${model} is not live.`)
+		const unused = `${model} is not live: list realtime() in its use.`
+		if (!exposed?.used) throw invalid('model', unused)
 		this.#holds()
 		const { first, where, totalCount, shape } = shapeOf(args, row)
 		const caller = this.#caller

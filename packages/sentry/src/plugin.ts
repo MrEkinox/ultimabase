@@ -1,7 +1,7 @@
 // `sentryPlugin()` (D-361): the kernel's operations, hooks, virtuals and
 // functions spans of the request's trace, and the errors the server masks
 // issues, in the client the application's `Sentry.init` made.
-import { isInitialized } from '@sentry/node'
+import { isInitialized, SDK_VERSION } from '@sentry/node'
 import type { PluginOf, PluginTypes } from 'ultimabase'
 import { definePlugin } from 'ultimabase'
 import manifest from '../package.json' with { type: 'json' }
@@ -30,7 +30,7 @@ const definition = definePlugin<Sentry>({
 		const store = sentryStore()
 		if (store === undefined) {
 			logger.warn(
-				'Sentry’s spans of UltimaBase are flat: the application has two versions of @sentry/core; deduplicate them.',
+				`Sentry’s spans of UltimaBase are flat: @sentry/node ${SDK_VERSION} binds no store to tracing channels.`,
 			)
 		}
 		following = followAll(store)

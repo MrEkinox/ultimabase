@@ -88,53 +88,86 @@ describe('the token limit', () => {
 	})
 })
 
-const pairsRefused = [
-	'The document repeats fields under one name too often. Ask for each field once.',
+const pairsOver = (key: string, times: string, pairs: string) => [
+	`The document repeats "${key}" ${times} times under one name (${pairs} field pairs, at most 1,000). Ask for it once, or merge the fragments that repeat it.`,
 ]
+const pairsRefused = [expect.stringMatching(/^The document repeats "/)]
 const copies = (count: number, field = 'totalCount') =>
 	`${field} `.repeat(count)
+
+const edges = (count: number) => copies(count, 'edges { cursor }')
+const keyed = (count: number) =>
+	Array.from(
+		{ length: count },
+		(_, i) => `p: posts(first: ${i}) { totalCount }`,
+	).join(' ')
 
 describe('the pair bound', () => {
 	it('refuses fields of one name making more than 1,000 pairs, Master too', async () => {
 		await serving({}, async (url) => {
-			// 45 copies make 990 pairs, 46 make 1,035.
-			const most = await post(url, `{ posts { ${copies(45)}} }`)
-			expect(most.errors).toBeUndefined()
+			// 44 copies make 946 pairs, and their cursors 946 identical ones,
+			// a twentieth each: 993. 45 make 990 and 990 more: 1,039.5.
+			expect(
+				(await post(url, `{ posts { ${edges(44)}} }`)).errors,
+			).toBeUndefined()
+			expect(
+				messages(await post(url, `{ posts { ${edges(45)}} }`)),
+			).toStrictEqual(pairsOver('edges', '45', '1,040'))
 			const begin = performance.now()
 			const many = `{ posts { ${copies(1990)}} }`
-			expect(messages(await post(url, many))).toStrictEqual(pairsRefused)
+			// 1,979,055 identical pairs, a twentieth each.
+			const manyRefused = pairsOver('totalCount', '1,990', '98,953')
+			expect(messages(await post(url, many))).toStrictEqual(manyRefused)
 			expect(
 				messages(await post(url, many, undefined, asMaster)),
-			).toStrictEqual(pairsRefused)
+			).toStrictEqual(manyRefused)
 			// One key and other arguments: 460 ms of validation for 180 copies.
-			const keyed = Array.from(
-				{ length: 180 },
-				(_, i) => `p: posts(first: ${i}) { totalCount }`,
-			)
-			expect(messages(await post(url, `{ ${keyed.join(' ')} }`))).toStrictEqual(
-				pairsRefused,
+			expect(messages(await post(url, `{ ${keyed(180)} }`))).toStrictEqual(
+				pairsOver('p', '180', '16,110'),
 			)
 			expect(performance.now() - begin).toBeLessThan(1000)
+		})
+	})
+
+	it('counts two identical leaves for a twentieth of a pair (#359)', async () => {
+		await serving({}, async (url) => {
+			// 200 copies make 19,900 identical pairs, 201 make 20,100.
+			const most = await post(url, `{ posts { ${copies(200)}} }`)
+			expect(most.errors).toBeUndefined()
+			const over = await post(url, `{ posts { ${copies(201)}} }`)
+			expect(messages(over)).toStrictEqual(
+				pairsOver('totalCount', '201', '1,005'),
+			)
+			// A fragment's own pairs are counted where it is defined, at the
+			// same weight: its 19,900 and the 200 its spread adds make 20,100.
+			const fragment = `fragment F on PostConnection { ${copies(200)}}`
+			const beside = await post(
+				url,
+				`{ posts { ...F totalCount } } ${fragment}`,
+			)
+			expect(messages(beside)).toStrictEqual(
+				pairsOver('totalCount', '200', '1,005'),
+			)
 		})
 	})
 
 	it('counts the fields merged from every copy of their parent', async () => {
 		await serving({}, async (url) => {
 			const twice = (count: number) =>
-				`{ posts { ${copies(count)}} posts { ${copies(count)}} }`
+				`{ posts { ${edges(count)}} posts { ${edges(count)}} }`
 			expect((await post(url, twice(22))).errors).toBeUndefined()
 			expect(messages(await post(url, twice(23)))).toStrictEqual(pairsRefused)
-			const inline = `{ posts { ... on PostConnection { ${copies(23)}} ${copies(23)}} }`
+			const inline = `{ posts { ... on PostConnection { ${edges(23)}} ${edges(23)}} }`
 			expect(messages(await post(url, inline))).toStrictEqual(pairsRefused)
 		})
 	})
 
 	it('counts a fragment spread twice in one place once, and an unused one', async () => {
 		await serving({}, async (url) => {
-			const fragment = `fragment F on PostConnection { ${copies(30)}}`
+			const fragment = `fragment F on PostConnection { ${edges(30)}}`
 			const spread = await post(url, `{ posts { ...F ...F } } ${fragment}`)
 			expect(spread.errors).toBeUndefined()
-			const unused = `{ posts { totalCount } } fragment U on PostConnection { ${copies(46)}}`
+			const unused = `{ posts { totalCount } } fragment U on PostConnection { ${edges(46)}}`
 			expect(messages(await post(url, unused))).toStrictEqual(pairsRefused)
 			// A cycle or a missing fragment, which validation then refuses.
 			const cycle = await post(

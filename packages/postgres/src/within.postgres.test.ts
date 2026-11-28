@@ -279,6 +279,9 @@ describe('a relation kept within its parent on postgres()', () => {
 				},
 				M,
 			)
+			// The refusal can come back before the commit's own reply: handled
+			// now, so it is no unhandled rejection, and asserted below.
+			void emptied.catch(() => undefined)
 			await blocking(other)
 			await other.query('commit')
 			await expect(emptied).rejects.toMatchObject(

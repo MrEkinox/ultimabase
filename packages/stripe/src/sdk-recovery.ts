@@ -4,7 +4,11 @@
 // that Stripe's events changed, for the hourly job to find what a lost
 // webhook missed.
 import { Stripe } from 'stripe'
-import type { RecoveryGateway, StripeRisk } from './billing-gateway.ts'
+import type {
+	RecoveryGateway,
+	Refunded,
+	StripeRisk,
+} from './billing-gateway.ts'
 import { ownerOf } from './sdk-billing.ts'
 import { all, guarded, refOf } from './sdk-common.ts'
 
@@ -16,38 +20,75 @@ const refundedAlready = (error: unknown): boolean =>
 	error instanceof Stripe.errors.StripeInvalidRequestError &&
 	(error.code === 'charge_already_refunded' || error.code === 'charge_disputed')
 
-/** Refunds a payment once: the key makes a retried job refund once. */
+type Refundable =
+	{ readonly payment_intent: string } | { readonly charge: string }
+
+/**
+ * Refunds a payment once, and says whether Stripe refunded it now: the key
+ * makes a retried job refund once.
+ */
 async function refundOnce(
 	client: Stripe,
-	target: { readonly payment_intent: string } | { readonly charge: string },
+	target: Refundable,
 	key: string,
-): Promise<void> {
+): Promise<boolean> {
 	try {
 		await client.refunds.create(target, { idempotencyKey: `refund-${key}` })
+		return true
 	} catch (error) {
 		if (!refundedAlready(error)) throw error
+		return false
 	}
 }
 
-async function cancelAndRefund(client: Stripe, id: string): Promise<void> {
+/**
+ * Whether Stripe refunded a payment in full already, as a run before this
+ * one did: within a day, Stripe answers its key again as if it refunded it
+ * now (#386).
+ */
+async function refundedFully(
+	client: Stripe,
+	target: Refundable,
+): Promise<boolean> {
+	const charge =
+		'charge' in target
+			? await client.charges.retrieve(target.charge)
+			: (
+					await client.paymentIntents.retrieve(target.payment_intent, {
+						expand: ['latest_charge'],
+					})
+				).latest_charge
+	return typeof charge === 'object' && charge?.refunded === true
+}
+
+async function cancelAndRefund(client: Stripe, id: string): Promise<Refunded> {
 	const subscription = await client.subscriptions.retrieve(id)
-	if (!ended.has(subscription.status)) {
-		await client.subscriptions.cancel(id, { prorate: false })
-	}
+	const canceled = !ended.has(subscription.status)
+	if (canceled) await client.subscriptions.cancel(id, { prorate: false })
 	const invoice = refOf(subscription.latest_invoice)
-	if (invoice === null) return
+	if (invoice === null) return { canceled, refunded: [] }
 	const paid = await all(
 		client.invoicePayments.list({ invoice, status: 'paid', limit: 100 }),
 	)
+	const refunded: string[] = []
 	for (const { payment } of paid) {
 		const intent = refOf(payment.payment_intent ?? null)
 		const charge = refOf(payment.charge ?? null)
-		if (intent !== null) {
-			await refundOnce(client, { payment_intent: intent }, intent)
-		} else if (charge !== null) {
-			await refundOnce(client, { charge }, charge)
+		const [target, key]: [Refundable, string] | [null, null] =
+			intent !== null
+				? [{ payment_intent: intent }, intent]
+				: charge !== null
+					? [{ charge }, charge]
+					: [null, null]
+		if (
+			target !== null &&
+			!(await refundedFully(client, target)) &&
+			(await refundOnce(client, target, key))
+		) {
+			refunded.push(key)
 		}
 	}
+	return { canceled, refunded }
 }
 
 /** The charge of an early fraud warning or a dispute (D-388). */
@@ -125,8 +166,9 @@ export const sdkRecovery = (client: Stripe): RecoveryGateway => ({
 	changedSince: async (since) =>
 		guarded('events', async () => changedSince(client, since)),
 	riskOf: async (type, id) => guarded(id, async () => riskOf(client, type, id)),
-	refundCharge: async (id) =>
-		guarded(id, async () => refundOnce(client, { charge: id }, id)),
+	refundCharge: async (id) => {
+		await guarded(id, async () => refundOnce(client, { charge: id }, id))
+	},
 	cancelSubscriptions: async (customerId) =>
 		guarded(customerId, async () => cancelSubscriptions(client, customerId)),
 })

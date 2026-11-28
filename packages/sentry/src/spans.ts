@@ -7,11 +7,8 @@ import type {
 	TracingChannelSubscribers,
 } from 'node:diagnostics_channel'
 import { channel, tracingChannel } from 'node:diagnostics_channel'
-import {
-	getAsyncContextStrategy,
-	getMainCarrier,
-	SPAN_STATUS_ERROR,
-} from '@sentry/core'
+import { createRequire } from 'node:module'
+import type * as Core from '@sentry/core'
 import type { Span } from '@sentry/node'
 import {
 	captureException,
@@ -28,6 +25,13 @@ import type {
 
 type Attributes = { readonly [name: string]: string | number }
 
+// The `@sentry/core` the application's `@sentry/node` loads, whatever the
+// lockfile holds: Sentry keeps its store per version (D-361, #387). Typed
+// by its own declarations, as a static import of it would be.
+const sentryNode = createRequire(import.meta.url).resolve('@sentry/node')
+const load: (id: '@sentry/core') => typeof Core = createRequire(sentryNode)
+const core = load('@sentry/core')
+
 /** A span's name and attributes, read from its message. */
 type Described = { readonly name: string; readonly attributes: Attributes }
 
@@ -40,8 +44,9 @@ const callerOf = (caller: Identity): string =>
  * one `Sentry.init` ran with.
  */
 export function sentryStore(): AsyncLocalStorage<unknown> | undefined {
-	const binding =
-		getAsyncContextStrategy(getMainCarrier()).getTracingChannelBinding?.()
+	const binding = core
+		.getAsyncContextStrategy(core.getMainCarrier())
+		.getTracingChannelBinding?.()
 	const store: unknown = binding?.asyncLocalStorage
 	return store instanceof AsyncLocalStorage ? store : undefined
 }
@@ -106,7 +111,7 @@ function follow<K extends keyof Messages>(
 			const type = typeOf(message.error)
 			spans
 				.get(message)
-				?.setStatus({ code: SPAN_STATUS_ERROR, message: type })
+				?.setStatus({ code: core.SPAN_STATUS_ERROR, message: type })
 				.setAttribute('error.type', type)
 		},
 	}

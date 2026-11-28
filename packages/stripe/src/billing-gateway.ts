@@ -83,6 +83,7 @@ export interface StripeInvoice {
 export interface CustomerState {
 	/** Deleted, or never found. */
 	readonly deleted: boolean
+	/** Newest first, as Stripe lists them. */
 	readonly subscriptions: readonly StripeSubscription[]
 	readonly payments: readonly StripePayment[]
 	readonly invoices: readonly StripeInvoice[]
@@ -168,13 +169,19 @@ export interface BillingGateway {
 	) => Promise<void>
 }
 
+/** What ending a second subscription did: the payments it refunded. */
+export interface Refunded {
+	readonly canceled: boolean
+	readonly refunded: readonly string[]
+}
+
 /** What the plugin asks Stripe to set right what went wrong (D-375). */
 export interface RecoveryGateway {
 	/**
 	 * Ends a subscription at once, unless it ended, and refunds its latest
-	 * payment; done again, it changes nothing.
+	 * payment; done again, it changes nothing, and says so.
 	 */
-	readonly cancelAndRefund: (id: string) => Promise<void>
+	readonly cancelAndRefund: (id: string) => Promise<Refunded>
 	/**
 	 * The customers whose objects Stripe's events changed after `since`, with
 	 * the time of each one's last event.

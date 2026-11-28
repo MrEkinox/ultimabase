@@ -232,7 +232,8 @@ export function fakeBilling(
 			) => [...map.values()].filter((one) => one.customerId === id)
 			return {
 				deleted: false,
-				subscriptions: own(subscriptions),
+				// Newest first, as Stripe lists them.
+				subscriptions: own(subscriptions).toReversed(),
 				// Stripe lists a free Checkout only when asked to.
 				payments: own(payments).filter(
 					(one) => options?.free === true || !one.id.startsWith('cs_'),
@@ -269,12 +270,16 @@ export function fakeBilling(
 		},
 		cancelAndRefund: async (id) => {
 			const held = found(subscriptions, id)
-			if (held.status !== 'canceled') {
+			const canceled = held.status !== 'canceled'
+			if (canceled) {
 				const ended = { status: 'canceled', canceledAt: new Date() }
 				subscriptions.set(id, { ...held, ...ended })
 				send('customer.subscription.deleted', id, 'subscription')
 			}
+			// The fake refunds a subscription, not its payment.
+			const refunded = subscriptionRefunds.has(id) ? [] : [id]
 			subscriptionRefunds.add(id)
+			return { canceled, refunded }
 		},
 		changedSince: async (since) => {
 			const changed = new Map<string, Date>()

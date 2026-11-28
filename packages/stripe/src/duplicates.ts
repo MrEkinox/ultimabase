@@ -10,17 +10,18 @@ import { stripeOf } from './running.ts'
 
 /**
  * The live subscriptions beyond the first: the oldest stays. One still
- * `incomplete` is not paid, and Stripe expires it within a day.
+ * `incomplete` is not paid, and Stripe expires it within a day. Stripe
+ * lists them newest first, and the stable sort keeps that order for two
+ * begun the same second, as on a frozen test clock (#385).
  */
 export const duplicatesOf = (
 	subscriptions: readonly StripeSubscription[],
 ): readonly StripeSubscription[] =>
 	subscriptions
+		.toReversed()
 		.filter(({ status }) => liveStatuses.includes(status))
 		.toSorted(
-			(one, other) =>
-				one.startedAt.getTime() - other.startedAt.getTime() ||
-				one.id.localeCompare(other.id),
+			(one, other) => one.startedAt.getTime() - other.startedAt.getTime(),
 		)
 		.slice(1)
 
@@ -34,11 +35,20 @@ export const duplicateJob: Job<
 	// Each sync until it ends finds it again: one run at a time.
 	key: ({ subscription }) => subscription,
 	run: async ({ input, logger }) => {
-		await stripeOf('stripe.duplicate').gateway.cancelAndRefund(
-			input.subscription,
-		)
+		const { canceled, refunded } = await stripeOf(
+			'stripe.duplicate',
+		).gateway.cancelAndRefund(input.subscription)
+		// A sync that read it live before its cancellation landed enqueues
+		// it again, and that run finds nothing left to do (#386).
+		if (!canceled && refunded.length === 0) {
+			logger.info(
+				input,
+				'A payer’s second subscription was already canceled and refunded.',
+			)
+			return
+		}
 		logger.error(
-			input,
+			{ ...input, refunded },
 			'A payer’s second subscription was canceled and refunded.',
 		)
 	},
