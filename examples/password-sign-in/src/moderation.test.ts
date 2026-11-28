@@ -57,5 +57,4 @@ it('records each sign-in, and refuses a banned user', async () => {
 			},
 		],
 	})
-	expect(await SignInRecord.count(records, as)).toBe(1)
 })

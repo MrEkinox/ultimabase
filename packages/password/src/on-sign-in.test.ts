@@ -1,5 +1,6 @@
 // password's sign-ins through auth's `onSignIn` (D-410): each passes the
-// method, and a refusal comes after the password and is not counted.
+// method, and a refusal comes after the password, sets no cookie and is not
+// counted.
 import { afterEach, describe, expect, it } from 'vitest'
 import type { SignIn } from '@ultimabase/auth'
 import { memory, PublicError } from 'ultimabase'
@@ -46,7 +47,9 @@ describe('onSignIn with password', () => {
 		}
 		await graphqlOf(url, changeQuery, { input: change }, bearer(token))
 		await User.signIn({ ...ada, password: change.newPassword })
-		const { address } = seen[0]?.client ?? { address: '' }
+		const address: unknown = expect.stringMatching(
+			/^(::1|127\.0\.0\.1|::ffff:127\.0\.0\.1)$/,
+		)
 		const client = { address }
 		const user = { name: 'Ada' }
 		expect(seen).toMatchObject([
@@ -55,7 +58,6 @@ describe('onSignIn with password', () => {
 			{ user, client, method: 'password' },
 			{ user, client: undefined, method: 'password' },
 		])
-		expect(address).not.toBe('')
 	})
 
 	it('refuses the right password with its code, never a wrong one, and counts no attempt', async () => {

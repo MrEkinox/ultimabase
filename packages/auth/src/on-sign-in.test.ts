@@ -1,5 +1,7 @@
 // auth's `onSignIn` (D-410): what it receives, and a refusal that opens no
-// session, sets no cookie and rolls back what the function wrote.
+// session, keeps the one its cookie holds and rolls back what the function
+// wrote. The cookie a refusal must not set is proven over GraphQL, in
+// password: HTTP drops a route's cookies when it throws.
 import { afterEach, describe, expect, it } from 'vitest'
 import { memory, PublicError } from 'ultimabase'
 import type { SignIn } from './index.ts'
@@ -69,7 +71,6 @@ describe('onSignIn', () => {
 			message: 'This account is suspended.',
 			details: { until: '2026-12-01T00:00:00.000Z' },
 		})
-		expect(response.headers.get('set-cookie')).toBeNull()
 		expect(await AuthSession.findMany({}, M)).toStrictEqual([held])
 		expect((await callerOf(url, bearer(token))).status).toBe(200)
 		expect(await User.count({ where: { email: 'bob@example.com' } }, M)).toBe(0)
