@@ -8,6 +8,7 @@ export type {
 	AuthOptions,
 	CallerSession,
 	Opened,
+	SignIn,
 } from './plugin.ts'
 export { authPlugin } from './plugin.ts'
 export {

@@ -26,6 +26,7 @@ The full example, with its tests: [`examples/password-sign-in`](https://github.c
 | keep a user signed in                | [a Bearer token](#send-the-token), [a cookie](#a-cookie-for-a-browser) |
 | sign out                             | [`signOut`](#a-cookie-for-a-browser)                                   |
 | set how long a session lasts         | [`sessions`](#how-long-a-session-lasts)                                |
+| refuse or record a sign-in           | [`onSignIn`](#refuse-or-record-a-sign-in)                              |
 | end every session of a user          | [`User.revokeSessions`](#from-server-code)                             |
 | close an account                     | [`User.delete`](#from-server-code)                                     |
 | let signed-in users through          | [`isAuthenticated`, `isSelf`](#let-signed-in-users-through)            |
@@ -126,6 +127,37 @@ in milliseconds, as a back office that wants shorter sessions:
   `__Host-ultimabase_session`. Outside it, it works on `http://localhost`; a
   request from another host logs a warning once: `auth serves example.com a
 session cookie without Secure: set NODE_ENV=production.`
+
+### Refuse or record a sign-in
+
+`onSignIn` runs before any sign-in method opens a session: a sign-up, a
+sign-in, a password change, from a client or from server code. It receives
+the user's row, the `client` with its `address` (`undefined` from server
+code) and the method's name, as `'password'`.
+
+It runs in the session's transaction: a throw opens no session, sets no
+cookie and rolls back what it wrote. An application bans a user and records
+every sign-in:
+
+<include cwd meta='title="src/moderation.ts"'>
+	../examples/password-sign-in/src/moderation.ts#on-sign-in
+</include>
+
+It goes in auth's options, `authPlugin({ onSignIn })`, as in
+[the plugins above](#declare-the-user-model).
+
+A ban also ends the sessions already open, which `onSignIn` does not check:
+
+<include cwd meta='title="src/moderation.test.ts"'>
+	../examples/password-sign-in/src/moderation.test.ts#ban
+</include>
+
+- A `PublicError` reaches the client with its code, message and `details`;
+  any other error is an `INTERNAL`, logged.
+- password checks the password first: without it, the client gets
+  `INVALID_CREDENTIALS` and never learns that the account is refused. A
+  refused right password does not count toward the
+  [sign-in limit](/docs/next/password#failed-sign-ins).
 
 ## From server code
 
@@ -291,6 +323,7 @@ It requires `httpPlugin()` and takes:
 | ------------------- | --------------------------- | ---------------------------------------------------------- |
 | `sessions.lifetime` | `30 * 24 * 60 * 60 * 1000`  | How long, in milliseconds, a session lasts after its use.  |
 | `sessions.longest`  | `365 * 24 * 60 * 60 * 1000` | How long, in milliseconds, it lasts at most after sign-in. |
+| `onSignIn`          | none                        | Runs before a session opens; a throw refuses the sign-in.  |
 
 It adds:
 
