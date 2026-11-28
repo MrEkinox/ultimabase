@@ -1,6 +1,5 @@
 // An `exists` on `memory()` (D-246): whether the view it reads keeps a row,
 // read as a boolean, filtered with one, never sorted, counted nor written.
-import { asUser } from '@ultimabase/testing'
 import {
 	afterEach,
 	beforeEach,
@@ -21,6 +20,8 @@ import {
 } from './index.ts'
 
 const users = definePlugin({ name: 'users', userModel: true })
+// A caller of Account, whose kind is its name's (D-411).
+const account = (user: { id: string }) => ({ kind: 'account', user })
 
 // A variable, so no excess property check: without `Register`, no filter
 // takes `viewer` (D-189 point 5).
@@ -147,12 +148,12 @@ describe('an exists', () => {
 	})
 
 	it('reads whether its view keeps a row, for each caller', async () => {
-		expect(await read(asUser({ id: ada }))).toStrictEqual([
+		expect(await read(account({ id: ada }))).toStrictEqual([
 			{ title: 'Loom', isLiked: true },
 			{ title: 'Mill', isLiked: false },
 		])
 		// Eve's like is one the read rule hides from her (D-86).
-		for (const as of [asUser({ id: eve }), { kind: 'anonymous' }, master]) {
+		for (const as of [account({ id: eve }), { kind: 'anonymous' }, master]) {
 			expect(await read(as)).toStrictEqual([
 				{ title: 'Loom', isLiked: false },
 				{ title: 'Mill', isLiked: false },
@@ -163,7 +164,7 @@ describe('an exists', () => {
 			{ title: 'Loom', hasHidden: true },
 			{ title: 'Mill', hasHidden: false },
 		])
-		expect(await read(asUser({ id: ada }), hidden)).toStrictEqual([
+		expect(await read(account({ id: ada }), hidden)).toStrictEqual([
 			{ title: 'Loom', hasHidden: false },
 			{ title: 'Mill', hasHidden: false },
 		])
@@ -171,7 +172,7 @@ describe('an exists', () => {
 
 	it('types a boolean', async () => {
 		expect([typed, declared]).toHaveLength(2)
-		const as = asUser({ id: ada })
+		const as = account({ id: ada })
 		const rows = await Post.findMany({ select: { isLiked: true } }, { as })
 		expectTypeOf(rows.map((row) => row.isLiked)).toEqualTypeOf<boolean[]>()
 		const included = await Post.findMany({ include: { isLiked: true } }, { as })
@@ -185,7 +186,7 @@ describe('an exists', () => {
 		const aDate: unknown = expect.any(Date)
 		const anyRow = { id: aString, createdAt: aDate, updatedAt: aDate }
 		expect(
-			await read(asUser({ id: ada }), {
+			await read(account({ id: ada }), {
 				select: undefined,
 				include: { isLiked: true },
 			}),
@@ -195,20 +196,20 @@ describe('an exists', () => {
 		])
 		expect(
 			await read(
-				asUser({ id: ada }),
+				account({ id: ada }),
 				{ where: { title: 'Loom' } },
 				'findFirst',
 			),
 		).toStrictEqual({ title: 'Loom', isLiked: true })
 		// Without select nor include, a row reads no relation (D-20).
-		const plain = await read(asUser({ id: ada }), { select: undefined })
+		const plain = await read(account({ id: ada }), { select: undefined })
 		const anything: unknown = expect.anything()
 		const unread: unknown = expect.not.objectContaining({ isLiked: anything })
 		expect(plain).toStrictEqual([unread, unread])
 	})
 
 	it('filters on a boolean', async () => {
-		const as = asUser({ id: ada })
+		const as = account({ id: ada })
 		expect(await read(as, { where: { isLiked: true } })).toStrictEqual([
 			{ title: 'Loom', isLiked: true },
 		])
@@ -216,14 +217,14 @@ describe('an exists', () => {
 			{ title: 'Mill', isLiked: false },
 		])
 		expect(
-			await read(asUser({ id: eve }), { where: { isLiked: true } }),
+			await read(account({ id: eve }), { where: { isLiked: true } }),
 		).toStrictEqual([])
 		const posts = await Post.count({ where: { isLiked: true } }, { as })
 		expect(posts).toBe(1)
 	})
 
 	it('refuses what is no boolean, a sort, a count and a write', async () => {
-		const as = asUser({ id: ada })
+		const as = account({ id: ada })
 		await expect(
 			read(as, { select: { isLiked: { select: { id: true } } } }),
 		).rejects.toThrow('select.isLiked must be a boolean.')

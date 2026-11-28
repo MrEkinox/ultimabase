@@ -12,13 +12,7 @@ import { pluginCode } from './plugin-code.ts'
 import type { FieldShape, ModelHooks, ModelShape } from './model.ts'
 import type { Changed } from './adapter.ts'
 import type { Queries } from './query.ts'
-import type {
-	Caller,
-	Identity,
-	Register,
-	UserCallerKeys,
-	UserOf,
-} from './rules.ts'
+import type { Caller, Identity, UserCallerKeys, UserIdentity } from './rules.ts'
 import type { codes, pluginTypes } from './symbols.ts'
 
 /** The keys of a user caller a plugin gives (D-121). */
@@ -247,12 +241,12 @@ export type PluginDefinition<T extends PluginTypes> = {
 		context: PluginContext<T>,
 	) => Promise<Identity | undefined>
 	/**
-	 * The plugin's keys of a user caller, given once per caller the kernel
-	 * receives, each plugin's in the order of `plugins` (D-121), and again
+	 * The plugin's keys of a user caller, of any user model (D-411), given
+	 * once per caller the kernel receives, each plugin's in the order of `plugins` (D-121), and again
 	 * once a model the plugin owns or is used by changes (D-332).
 	 */
 	readonly caller?: (
-		identity: { readonly kind: 'user'; readonly user: UserOf<Register> },
+		identity: UserIdentity,
 		context: PluginContext<T>,
 	) => CallerKeys | Promise<CallerKeys>
 	/**

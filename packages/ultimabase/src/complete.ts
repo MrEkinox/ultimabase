@@ -111,7 +111,7 @@ export function completer(
 	const kept = (identity: Identity): identity is Caller & Identity =>
 		plugins.length === 0 || done.has(identity)
 	const complete: Complete = async (identity, fresh) => {
-		if (identity.kind !== 'user') return identity
+		if (!('user' in identity)) return identity
 		// A live caller follows what its plugins read (D-343).
 		const anew = fresh === true && plugins.length > 0
 		if (!anew && kept(identity)) return identity

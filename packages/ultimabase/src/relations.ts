@@ -5,7 +5,9 @@ import type { Filter } from './adapter.ts'
 import type { FieldOptions } from './definition.ts'
 import { InvalidQuery, Refused } from './errors.ts'
 import type { Models, Scope } from './query-where.ts'
+import type { Viewer } from './viewer.ts'
 import { isObject, modelOf, normalizeWhere } from './query-where.ts'
+import { userOf } from './user-kinds.ts'
 import type { Caller } from './rules.ts'
 import { filterOf, isReadFilter, readFilter } from './rules.ts'
 import type { FieldInfo, ModelInfo } from './schema.ts'
@@ -127,13 +129,13 @@ export class Relations {
 	>()
 	private readonly models: Models
 	private readonly caller: Caller
-	/** The caller's user id, which `viewer` reads (D-189). */
-	readonly viewer: string | undefined
+	/** The caller's user model and id, which `viewer` reads (D-189). */
+	readonly viewer: Viewer | undefined
 
 	constructor(models: Models, caller: Caller) {
 		this.models = models
 		this.caller = caller
-		this.viewer = caller.kind === 'user' ? caller.user.id : undefined
+		this.viewer = userOf(caller)
 	}
 
 	/** The rows of `model.field` its filter keeps; `undefined` for all. */

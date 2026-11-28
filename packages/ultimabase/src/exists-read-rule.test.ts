@@ -1,7 +1,6 @@
 // An `exists` with `readRule: false` (D-359): it reads whether its view
 // keeps a row the caller cannot read, as a boolean only; `beforeFind` still
 // narrows, and no other read sees those rows.
-import { asUser } from '@ultimabase/testing'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
 	allow,
@@ -13,6 +12,8 @@ import {
 } from './index.ts'
 
 const users = definePlugin({ name: 'users', userModel: true })
+// A caller of Account, whose kind is its name's (D-411).
+const account = (user: { id: string }) => ({ kind: 'account', user })
 
 // Variables, so no excess property check: without `Register`, no filter
 // takes `viewer` (D-189 point 5).
@@ -71,7 +72,7 @@ const read = async (as: unknown) =>
 			orderBy: { name: 'asc' },
 			select: { name: true, hasBlockedMe: true },
 		},
-		{ as: as === master ? master : asUser({ id: String(as) }) },
+		{ as: as === master ? master : account({ id: String(as) }) },
 	)
 
 const names = (rows: readonly { readonly name: string }[]) =>
@@ -116,7 +117,7 @@ describe('an exists past its read rule', () => {
 	})
 
 	it('filters on it', async () => {
-		const as = asUser({ id: eve })
+		const as = account({ id: eve })
 		const kept = await Account.findMany(
 			{ where: { hasBlockedMe: false }, orderBy: { name: 'asc' } },
 			{ as },
@@ -130,7 +131,7 @@ describe('an exists past its read rule', () => {
 	})
 
 	it('shows the rows to no other read', async () => {
-		const as = asUser({ id: eve })
+		const as = account({ id: eve })
 		const rows = await Account.findMany(
 			{
 				where: { id: ada },
@@ -146,7 +147,7 @@ describe('an exists past its read rule', () => {
 		await Block.update({ where: { id: block }, data: { trashed: true } }, M)
 		const rows = await Account.findMany(
 			{ where: { hasBlockedMe: true } },
-			{ as: asUser({ id: eve }) },
+			{ as: account({ id: eve }) },
 		)
 		expect(rows).toStrictEqual([])
 	})

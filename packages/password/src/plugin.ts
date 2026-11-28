@@ -12,9 +12,9 @@ import type {
 	PluginTypes,
 	Queries,
 	QueryOptions,
+	RecordOf,
 	Register,
 	UseOf,
-	UserOf,
 } from 'ultimabase'
 import { definePlugin, master, Refused } from 'ultimabase'
 import manifest from '../package.json' with { type: 'json' }
@@ -51,9 +51,9 @@ import { signUpData, signUpFields } from './sign-up.ts'
 import { PasswordToken } from './tokens.ts'
 
 /** The user fields a sign-up may take; any name before the user is registered. */
-export type UserField = Register extends { readonly user: unknown }
+export type UserField = Register extends { readonly user: infer M }
 	? Extract<
-			Exclude<keyof UserOf<Register>, 'id' | 'createdAt' | 'updatedAt'>,
+			Exclude<keyof RecordOf<M>, 'id' | 'createdAt' | 'updatedAt'>,
 			string
 		>
 	: string

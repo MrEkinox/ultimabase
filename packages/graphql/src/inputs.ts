@@ -176,7 +176,7 @@ export const relationFilter = (
 						]),
 					)
 					// The caller's user, read by the kernel (D-189).
-					if (registry.entry(field.target).exposed.user) {
+					if (registry.entry(field.target).exposed.kind !== undefined) {
 						fields['viewer'] = { type: GraphQLBoolean }
 					}
 					return fields

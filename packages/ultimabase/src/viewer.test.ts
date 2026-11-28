@@ -1,6 +1,5 @@
 // `viewer` on `memory()` (D-189): a relation filter that the kernel reads
 // with the caller, as `is`, `isNot`, `some` or `none` of its user's id.
-import { asUser } from '@ultimabase/testing'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { query } from './engine.ts'
 import {
@@ -41,6 +40,9 @@ const Tag = defineModel({
 		projects: f.many(() => Project, { inverse: 'tag' }),
 	}),
 }).with({ access: allow.public })
+
+// A caller of Account, whose kind is its name's (D-411).
+const account = (id: string) => ({ kind: 'account', user: { id } })
 
 // A variable, so no excess property check: without `Register`, no filter
 // has `viewer` in TypeScript (D-189 point 5).
@@ -119,7 +121,7 @@ afterEach(async () => {
 
 describe('viewer on a one relation', () => {
 	it('is the caller’s user, or another row or none', async () => {
-		const as = asUser({ id: ada })
+		const as = account(ada)
 		expect(await names({ owner: { viewer: true } }, as)).toEqual(['Engine'])
 		expect(await names({ owner: { viewer: false } }, as)).toEqual([
 			'Loom',
@@ -128,7 +130,7 @@ describe('viewer on a one relation', () => {
 	})
 
 	it('holds with the relation’s other operators', async () => {
-		const as = asUser({ id: ada })
+		const as = account(ada)
 		const where = { owner: { viewer: false, is: { name: 'Bob' } } }
 		expect(await names(where, as)).toEqual(['Loom'])
 	})
@@ -136,14 +138,14 @@ describe('viewer on a one relation', () => {
 
 describe('viewer on a many relation', () => {
 	it('is one of the related rows, or none of them', async () => {
-		const as = asUser({ id: bob })
+		const as = account(bob)
 		expect(await names({ members: { viewer: true } }, as)).toEqual(['Engine'])
 		expect(await names({ members: { viewer: false } }, as)).toEqual([
 			'Loom',
 			'Orphan',
 		])
 		const shared = { members: { viewer: true }, owner: { viewer: false } }
-		expect(await names(shared, asUser({ id: ada }))).toEqual(['Loom'])
+		expect(await names(shared, account(ada))).toEqual(['Loom'])
 	})
 
 	it('is read through a relation of another model', async () => {
@@ -151,7 +153,7 @@ describe('viewer on a many relation', () => {
 			'Tag',
 			'count',
 			{ where: { projects: { some: { owner: { viewer: true } } } } },
-			{ as: asUser({ id: ada }) },
+			{ as: account(ada) },
 		)
 		expect(tags).toBe(1)
 	})
@@ -173,7 +175,7 @@ describe('a caller that is no user', () => {
 
 describe('invalid viewer filters', () => {
 	it('refuses a relation to another model, and what is no boolean', async () => {
-		const as = asUser({ id: ada })
+		const as = account(ada)
 		await expect(names({ tag: { viewer: true } }, as)).rejects.toMatchObject({
 			code: 'INVALID_QUERY',
 			message:
@@ -201,7 +203,7 @@ describe('invalid viewer filters', () => {
 			'Note',
 			'count',
 			{ where: { writer: { viewer: false } } },
-			{ as: asUser({ id: ada }) },
+			{ as: account(ada) },
 		)
 		await expect(counted).rejects.toMatchObject({
 			code: 'INVALID_QUERY',
@@ -226,20 +228,28 @@ it('reads viewer in an access rule’s filter', async () => {
 		M,
 	)
 	await Report.create({ data: { title: 'Unread' } }, M)
-	expect(await titles(asUser({ id: reader.id }))).toEqual([{ title: 'Read' }])
+	expect(await titles({ kind: 'reader', user: { id: reader.id } })).toEqual([
+		{ title: 'Read' },
+	])
 	expect(await titles({ kind: 'anonymous' })).toEqual([])
 })
 
-it('refuses two user models', async () => {
+it('holds for a caller of its own user model only, whatever its id', async () => {
 	await app.stop()
 	app = defineApp({
 		database: memory(),
 		models: [Account, Project, Tag, Report, Reader],
 		plugins: [users.plugin()],
 	})
-	await expect(app.start()).rejects.toThrow(
-		'Account and Reader each use a plugin of the user model; one model does.',
-	)
-	app = defineApp({ database: memory(), models: [] })
 	await app.start()
+	const M = { as: master }
+	const owner = await Account.create({ data: { name: 'Ada' } }, M)
+	await Project.create(
+		{ data: { name: 'Engine', owner: { connect: { id: owner.id } } } },
+		M,
+	)
+	const where = { owner: { viewer: true } }
+	expect(await names(where, account(owner.id))).toEqual(['Engine'])
+	const reader = { kind: 'reader', user: { id: owner.id } }
+	expect(await names(where, reader)).toEqual([])
 })

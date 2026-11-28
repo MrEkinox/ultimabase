@@ -9,7 +9,7 @@ import type { Adapter, Caller, PluginTypes } from 'ultimabase'
 import { defineApp, defineModel, definePlugin, memory } from 'ultimabase'
 import { completedCaller, recording } from 'ultimabase/internal'
 import { AuthAccount } from './accounts.ts'
-import { authPlugin, defineUser } from './index.ts'
+import { authPlugin } from './index.ts'
 import { AuthSession } from './sessions.ts'
 import {
 	bearer,
@@ -653,12 +653,6 @@ describe('linked accounts', () => {
 })
 
 describe('the user model', () => {
-	const Member = defineUser({
-		name: 'Member',
-		dbName: 'members',
-		fields: (f) => ({ name: f.string() }),
-	})
-
 	it('is required', async () => {
 		const app = defineApp({
 			database: memory(),
@@ -686,18 +680,6 @@ describe('the user model', () => {
 		})
 		await expect(app.start()).rejects.toThrow(
 			'authPlugin() needs a user model: declare it with defineUser.',
-		)
-	})
-
-	it('is one', async () => {
-		const app = defineApp({
-			database: memory(),
-			plugins: [httpPlugin({ port: 0 }), graphqlPlugin(), authPlugin()],
-			models: [User, Member],
-			logger: listening([]),
-		})
-		await expect(app.start()).rejects.toThrow(
-			'User and Member each use a plugin of the user model; one model does.',
 		)
 	})
 })

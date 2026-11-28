@@ -16,3 +16,5 @@ export declare const calendarDay: unique symbol
 export declare const readHidden: unique symbol
 /** Marks `allow.public` and `allow.readOnly`, no read rule (D-176). */
 export declare const openRead: unique symbol
+/** Carries the kind `defineUser` writes on a user model (D-411). */
+export declare const userKind: unique symbol

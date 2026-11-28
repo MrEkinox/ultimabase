@@ -1,7 +1,6 @@
 // A `one` view on the other row of a pair on `memory()` (D-249): a member
 // reads the other member, anyone else reads none, a read fails on two other
 // rows, and startup holds the view to a `many` of at most two rows.
-import { asUser } from '@ultimabase/testing'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { query } from './engine.ts'
 import {
@@ -15,6 +14,8 @@ import {
 
 const M = { as: master }
 const users = definePlugin({ name: 'users', userModel: true })
+// A caller of Account, whose kind is its name's (D-411).
+const account = (user: { id: string }) => ({ kind: 'account', user })
 
 // Variables, so no excess property check: without `Register`, no filter
 // takes `viewer` (D-189 point 5).
@@ -104,12 +105,12 @@ describe('a one view on the other row of a pair', () => {
 	})
 
 	it('reads the other member for a member', async () => {
-		expect(await others(asUser({ id: id('Ada') }))).toStrictEqual([
+		expect(await others(account({ id: id('Ada') }))).toStrictEqual([
 			{ title: 'Duo', otherMember: of('Bob') },
 			{ title: 'Pair', otherMember: null },
 			{ title: 'Solo', otherMember: null },
 		])
-		expect(await others(asUser({ id: id('Bob') }))).toStrictEqual([
+		expect(await others(account({ id: id('Bob') }))).toStrictEqual([
 			{ title: 'Duo', otherMember: of('Ada') },
 			{ title: 'Pair', otherMember: of('Eve') },
 			{ title: 'Solo', otherMember: null },
@@ -118,7 +119,7 @@ describe('a one view on the other row of a pair', () => {
 
 	it('reads none for a caller outside the pair', async () => {
 		for (const as of [
-			asUser({ id: 'nobody' }),
+			account({ id: 'nobody' }),
 			{ kind: 'anonymous' },
 			master,
 		]) {
@@ -131,7 +132,7 @@ describe('a one view on the other row of a pair', () => {
 	})
 
 	it('filters on the other member', async () => {
-		const ada = asUser({ id: id('Ada') })
+		const ada = account({ id: id('Ada') })
 		const withBob = { otherMember: { is: { user: { is: { name: 'Bob' } } } } }
 		expect(await others(ada, withBob)).toStrictEqual([
 			{ title: 'Duo', otherMember: of('Bob') },
@@ -154,7 +155,7 @@ describe('a one view on the other row of a pair', () => {
 				},
 			],
 		})
-		await expect(others(asUser({ id: id('Ada') }))).rejects.toThrow(
+		await expect(others(account({ id: id('Ada') }))).rejects.toThrow(
 			'Chat.otherMember keeps several rows, not one.',
 		)
 	})

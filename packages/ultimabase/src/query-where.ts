@@ -11,6 +11,7 @@ import { listCondition } from './query-conditions.ts'
 import { checkPresence } from './query-presence.ts'
 import { isPathFilter, jsonCondition } from './query-json.ts'
 import { searchedFields } from './query-search.ts'
+import { type Viewer, viewerOperand } from './viewer.ts'
 import {
 	clean,
 	cleanText,
@@ -72,8 +73,8 @@ export type Scope = {
 		model: ModelInfo,
 		field: Extract<FieldInfo, { readonly kind: 'one' | 'many' }>,
 	) => Filter | undefined
-	/** The caller's user id, which `viewer` reads (D-189). */
-	readonly viewer: string | undefined
+	/** The caller's user model and id, which `viewer` reads (D-189, D-411). */
+	readonly viewer: Viewer | undefined
 }
 
 /** `id`, `createdAt` and `updatedAt`, which every model has (D-22). */
@@ -206,35 +207,6 @@ function restricted(
 		return { every: { OR: [{ NOT: [readable] }, inner] } }
 	}
 	return { [operator]: { AND: [readable, inner] } }
-}
-
-/**
- * `viewer` as the operator and filter it stands for (D-189): the caller's
- * user, or no row when the caller is no user.
- */
-function viewerOperand(
-	model: ModelInfo,
-	field: Extract<FieldInfo, { readonly kind: 'one' | 'many' }>,
-	target: ModelInfo,
-	operand: unknown,
-	at: string,
-	viewer: string | undefined,
-): [string, unknown] {
-	if (!target.users) {
-		throw new InvalidQuery(
-			at,
-			`${at}: ${model.name}.${field.name} is no relation to the user model.`,
-		)
-	}
-	if (typeof operand !== 'boolean') {
-		throw new InvalidQuery(at, `${at} must be a boolean.`)
-	}
-	const one = field.kind === 'one'
-	const operator = operand ? (one ? 'is' : 'some') : one ? 'isNot' : 'none'
-	return [
-		operator,
-		viewer === undefined ? { OR: [] } : { id: { equals: viewer } },
-	]
 }
 
 function relationFilters(

@@ -9,6 +9,7 @@ import type { FieldOptions } from './definition.ts'
 import { InvalidQuery, Refused } from './errors.ts'
 import type { Models, Scope } from './query-where.ts'
 import { isObject, modelOf, normalizeWhere } from './query-where.ts'
+import { anyUserModel } from './viewer.ts'
 import {
 	isFiltered,
 	otherViews,
@@ -220,7 +221,7 @@ function startup(path: string): Scope {
 				`${path}: ${model.name}.${field.name} is filtered, which a one view's filter does not read.`,
 			)
 		},
-		viewer: someViewer,
+		viewer: { model: anyUserModel, id: someViewer },
 	}
 }
 

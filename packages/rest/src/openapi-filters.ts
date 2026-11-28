@@ -172,7 +172,7 @@ function relationFilter(doc: Doc, field: Relation): Schema {
 			keys.map((key): [string, Schema] => [key, where]),
 		)
 		// The caller's user, read by the kernel (D-189).
-		if (entryOf(doc.api, field.target).exposed.user) {
+		if (entryOf(doc.api, field.target).exposed.kind !== undefined) {
 			filters['viewer'] = { type: 'boolean' }
 		}
 		return objectOf(filters)

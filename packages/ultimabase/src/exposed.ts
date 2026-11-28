@@ -54,8 +54,8 @@ export interface ExposedModel<W = unknown> {
 	readonly with: W | undefined
 	/** Whether the model's `use` lists the plugin's entry. */
 	readonly used: boolean
-	/** Whether it is the user model, which `viewer` filters (D-189). */
-	readonly user: boolean
+	/** Its kind when it is a user model, which `viewer` filters (D-411). */
+	readonly kind: string | undefined
 	readonly queries: ModelQueries
 	/** `upsert`, which also says whether it created the row (D-142). */
 	readonly upsert: (

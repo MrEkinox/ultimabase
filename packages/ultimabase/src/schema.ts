@@ -27,6 +27,7 @@ import { checkIndexes, checkSearch } from './schema-indexes.ts'
 import { listSizeOf, sizeOf } from './sizes.ts'
 import type { VirtualInfo } from './schema-virtuals.ts'
 import { virtualsOf } from './schema-virtuals.ts'
+import { kindOf, kindsOf } from './user-kinds.ts'
 import { checkWithin, withinManyOf, withinOf } from './within-schema.ts'
 
 /**
@@ -49,8 +50,8 @@ export type ModelInfo = {
 	readonly plugins: readonly PluginUse[]
 	/** The plugin whose own model it is, if one (D-110). */
 	readonly owner: string | undefined
-	/** Whether a plugin of its `use` makes it the user model (D-189). */
-	readonly users: boolean
+	/** Its kind, when a plugin of its `use` makes it a user model (D-411). */
+	readonly kind: string | undefined
 	/** Its fields computed on read, which the adapter never sees (D-151). */
 	readonly virtuals: ReadonlyMap<string, VirtualInfo>
 	/** Its `oneOf` fields, each stored as a hidden `one` per kind (D-247). */
@@ -62,6 +63,8 @@ export type Resolved = {
 	readonly models: ReadonlyMap<string, ModelInfo>
 	/** The model each `defineModel` value stands for. */
 	readonly byValue: ReadonlyMap<object, ModelInfo>
+	/** The user models, by kind (D-411). */
+	readonly kinds: ReadonlyMap<string, ModelInfo>
 }
 
 function fail(message: string): never {
@@ -347,7 +350,9 @@ export function resolve(
 			uniques,
 			plugins: uses,
 			owner: owners.get(model),
-			users: uses.some((use) => use.code.userModel),
+			kind: uses.some((use) => use.code.userModel)
+				? kindOf(valueOf.get(model), model)
+				: undefined,
 			virtuals: virtualsOf(model, definition, fields, names),
 			oneOfs: oneOfs.get(model) ?? new Map(),
 		}
@@ -372,15 +377,10 @@ export function resolve(
 	}
 	checkWithin(models)
 	checkOneViews(models, schemaModels)
-	const users = [...models.values()].filter((info) => info.users)
-	if (users.length > 1) {
-		fail(
-			`${users.map((info) => info.name).join(' and ')} each use a plugin of the user model; one model does.`,
-		)
-	}
 	for (const [value, name] of names) {
 		const info = models.get(name)
 		if (info !== undefined) byValue.set(value, info)
 	}
-	return { schema: { models: schemaModels }, models, byValue }
+	const kinds = kindsOf(models.values())
+	return { schema: { models: schemaModels }, models, byValue, kinds }
 }

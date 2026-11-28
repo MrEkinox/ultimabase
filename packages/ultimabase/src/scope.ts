@@ -11,6 +11,7 @@ import type { Caller } from './rules.ts'
 import { Relations } from './relations.ts'
 import type { FieldInfo, ModelInfo } from './schema.ts'
 import type { Models, Scope, Verb } from './query-where.ts'
+import type { Viewer } from './viewer.ts'
 import { modelOf } from './query-where.ts'
 
 /**
@@ -34,7 +35,7 @@ export class QueryScope implements Scope {
 	/** `undefined` for Master, which skips access rules (D-48). */
 	readonly access: Access | undefined
 	private readonly relations: Relations
-	readonly viewer: string | undefined
+	readonly viewer: Viewer | undefined
 
 	constructor(models: Models, caller: Caller, access: Access | undefined) {
 		this.models = models

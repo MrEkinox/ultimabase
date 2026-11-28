@@ -2,39 +2,77 @@
 import { PublicError } from './errors.ts'
 import type { ReadRecord } from './read-row.ts'
 import type { RecordOf } from './record.ts'
-import type { modelFields, openRead } from './symbols.ts'
+import type { modelFields, openRead, userKind } from './symbols.ts'
 
 export type Operation = 'read' | 'create' | 'update' | 'delete'
 
 /**
- * The application declares its user model here, once; without it,
- * `caller.user` is `{ id }` (D-24, D-62).
+ * The application declares each user model here, under its kind, each
+ * beside its model (D-24, D-62, D-411):
+ * `declare module 'ultimabase' { interface Register { staff: typeof StaffMember } }`.
+ * Without one, `caller.user` is `{ id }`.
  */
 export interface Register {}
 
-/** The user record a registry gives `caller.user`. */
-export type UserOf<R> = R extends {
-	readonly user: { readonly [modelFields]: infer F }
+/** The kind `defineUser` writes on a user model's type (D-411). */
+export type UserKind<K extends string> = { readonly [userKind]: K }
+
+/** A user model's kind: the one it writes, or its name's (D-411). */
+export type KindOf<M> = M extends {
+	readonly [userKind]: infer K extends string
 }
-	? RecordOf<F>
-	: { readonly id: string }
+	? K
+	: M extends { readonly name: infer N extends string }
+		? Uncapitalize<N>
+		: string
+
+type Kinds<R> = keyof R & string
+
+// Each registered model's `{ kind, user }`, its row as `Row` gives it. The
+// model is read inside the properties only: read to form the union, it
+// would cycle through its own rules, which read `Caller` (TS2456, D-411).
+type Identities<R, Row extends 'record' | 'read'> = {
+	[K in Kinds<R>]: {
+		readonly kind: K
+		readonly user: KindOf<R[K]> extends K
+			? R[K] extends { readonly [modelFields]: infer F }
+				? Row extends 'record'
+					? RecordOf<F>
+					: ReadRecord<F>
+				: never
+			: {
+					readonly error: `Register.${K} is a model of the kind ${KindOf<R[K]>}`
+				}
+	}
+}[Kinds<R>]
 
 /**
- * The registered user model's row as a read gives it: a field a read rule
- * may hide is optional (D-199, D-203).
+ * A user caller of a registry, a union narrowed on `kind` (D-411); without
+ * a registry, `{ kind, user: { id } }`.
  */
-export type UserRowOf<R> = R extends {
-	readonly user: { readonly [modelFields]: infer F }
-}
-	? ReadRecord<F>
-	: { readonly id: string }
+export type UserIdentity<R = Register> = [Kinds<R>] extends [never]
+	? { readonly kind: string; readonly user: { readonly id: string } }
+	: Identities<R, 'record'>
 
-/** `viewer` on the filter of a relation to `Register`'s user model (D-189). */
+/** The user record a registry gives `caller.user`, of any of its models. */
+export type UserOf<R> = UserIdentity<R>['user']
+
+/**
+ * The registered user models' rows as a read gives them: a field a read
+ * rule may hide is optional (D-199, D-203).
+ */
+export type UserRowOf<R> = [Kinds<R>] extends [never]
+	? { readonly id: string }
+	: Identities<R, 'read'>['user']
+
+/** `viewer` on the filter of a relation to a registered user model (D-189). */
 export type ViewerFilter<T> = T extends () => { readonly name: infer N }
-	? Register extends { readonly user: { readonly name: N } }
+	? N extends Names<Register[Kinds<Register>]>
 		? { readonly viewer?: boolean | undefined }
 		: unknown
 	: unknown
+
+type Names<U> = U extends { readonly name: infer N } ? N : never
 
 /**
  * The keys plugins add to a user caller, each plugin declaring its own
@@ -51,19 +89,11 @@ type Master = {
  * Who code says sends an operation, as `as` and a plugin's `identify` give
  * it: a user caller without the keys plugins add (D-121).
  */
-export type Identity =
-	| { readonly kind: 'anonymous' }
-	| { readonly kind: 'user'; readonly user: UserOf<Register> }
-	| Master
+export type Identity = { readonly kind: 'anonymous' } | UserIdentity | Master
 
 /** Who sends an operation, as rules, hooks and functions see it (D-19). */
 export type Caller =
-	| { readonly kind: 'anonymous' }
-	| ({
-			readonly kind: 'user'
-			readonly user: UserOf<Register>
-	  } & UserCallerKeys)
-	| Master
+	{ readonly kind: 'anonymous' } | (UserIdentity & UserCallerKeys) | Master
 
 const masters = new WeakSet<object>()
 

@@ -1,9 +1,7 @@
 // The caller of a signed-in user, for a test's `{ as }` (D-80, D-97); the
 // kernel completes it with its plugins' keys (D-121). In an application a
 // user caller comes from a session (D-39).
-import type { Identity, Register, UserRowOf } from 'ultimabase'
-
-type UserIdentity = Extract<Identity, { readonly kind: 'user' }>
+import type { Identity, Register, UserIdentity, UserRowOf } from 'ultimabase'
 
 /**
  * A user row has an `id`. A sign-up's or a Master read's row holds every
@@ -15,7 +13,8 @@ const isUserRecord = (value: {
 
 function callerOf(user: { readonly id: string }): Identity {
 	if (!isUserRecord(user)) throw new TypeError('A user record has an id.')
-	const caller: UserIdentity = Object.freeze({ kind: 'user', user })
+	// The kind of a model named User, until the kit takes the model (D-411).
+	const caller = Object.freeze({ kind: 'user', user }) as UserIdentity
 	return caller
 }
 

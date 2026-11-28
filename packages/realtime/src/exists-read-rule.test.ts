@@ -1,6 +1,5 @@
 // A live read follows an `exists` with `readRule: false` (D-359): a write to
 // a row the caller cannot read sends the boolean again, and only it.
-import { asUser } from '@ultimabase/testing'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PluginTypes } from 'ultimabase'
 import {
@@ -17,6 +16,8 @@ import { realtime, realtimePlugin } from './index.ts'
 const M = { as: master }
 
 const users = definePlugin({ name: 'users', userModel: true })
+// A caller of Account, whose kind is its name's (D-411).
+const account = (user: { id: string }) => ({ kind: 'account', user })
 
 // Variables, so no excess property check: without `Register`, no filter
 // takes `viewer` (D-189 point 5).
@@ -77,7 +78,7 @@ const watching = definePlugin<Watching>({
 	// A request's `authorization` names its user.
 	identify: async (request) => {
 		const id = request.headers.get('authorization')
-		return id === null ? undefined : asUser({ id })
+		return id === null ? undefined : account({ id })
 	},
 })
 

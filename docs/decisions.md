@@ -25347,11 +25347,16 @@ released as 2.0.0 with an upgrade guide (2026-11-28).
    `master`, and on a `kind` that is not a word in lower camel case.
 2. A caller of a user model is `{ kind, user }`, where `user` is its row as
    D-62 gives it: `{ kind: 'staff', user }`. `as` takes the same shapes.
-   `Register.user` takes the user model, or the union of them,
-   `user: typeof User | typeof StaffMember`; the caller is a union
-   TypeScript narrows on `kind`:
-   `caller.kind === 'staff' && caller.user.role === 'admin'`. One program
-   still holds one declaration (D-62).
+   `Register` takes each user model under its kind, each declared beside
+   its model: `interface Register { user: typeof User }` in one file,
+   `interface Register { staff: typeof StaffMember }` in another. The
+   caller is a union TypeScript narrows on `kind`:
+   `caller.kind === 'staff' && caller.user.role === 'admin'`. A key that is
+   not its model's kind types `caller.user` as an error naming both. A union,
+   `user: typeof User | typeof StaffMember`, was the first choice: forming
+   it reads each model at once, and a user model whose own rules read
+   `Caller`, as `isSelf` does, then cycles (TS2456). A key is read only
+   when a rule reads `caller.user`, as D-62's single model was.
 3. `isAuthenticated`, `signedIn` and `signedInRun` name the kinds they let
    in, a kind or a list of them: `isAuthenticated('user')`,
    `isAuthenticated(['user', 'staff'])`,
@@ -25605,7 +25610,8 @@ export const StaffRole = defineRole({
 
 declare module 'ultimabase' {
 	interface Register {
-		user: typeof User | typeof StaffMember
+		user: typeof User
+		staff: typeof StaffMember
 	}
 }
 

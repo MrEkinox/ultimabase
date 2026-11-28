@@ -64,27 +64,25 @@ export function callerOf(options: unknown, model: string): Identity {
 	if (!isObject(caller)) {
 		throw new InvalidQuery('options.as', 'options.as must be a caller.')
 	}
-	switch (caller['kind']) {
-		case 'anonymous':
-			return anonymous
-		case 'user':
-			if (
-				!isObject(caller['user']) ||
-				typeof caller['user']['id'] !== 'string'
-			) {
-				throw new InvalidQuery('options.as', 'options.as.user must be { id }.')
-			}
-			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the kernel reads only the id; the record's other fields are the server code's.
-			return caller as Identity
-		case 'master':
-			// Only the kernel creates Master (D-19): a copy is a forgery.
-			if (!isMaster(caller)) {
-				throw new Error('options.as is a Master the kernel did not create.')
-			}
-			return caller
-		default:
-			throw new InvalidQuery('options.as', 'options.as must be a caller.')
+	const { kind } = caller
+	if (kind === 'anonymous') return anonymous
+	if (kind === 'master') {
+		// Only the kernel creates Master (D-19): a copy is a forgery.
+		if (!isMaster(caller)) {
+			throw new Error('options.as is a Master the kernel did not create.')
+		}
+		return caller
 	}
+	// A user model's kind (D-411); one no model has is let in by no rule of
+	// a model's, as plugins treat it as anonymous.
+	if (typeof kind !== 'string' || kind === '') {
+		throw new InvalidQuery('options.as', 'options.as must be a caller.')
+	}
+	if (!isObject(caller['user']) || typeof caller['user']['id'] !== 'string') {
+		throw new InvalidQuery('options.as', 'options.as.user must be { id }.')
+	}
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the kernel reads only the id; the record's other fields are the server code's.
+	return caller as Identity
 }
 
 const manyKeys = new Set([

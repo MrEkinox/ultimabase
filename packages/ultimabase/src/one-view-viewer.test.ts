@@ -1,7 +1,6 @@
 // A `one` view that pins a field to the viewer on `memory()` (D-245): each
 // caller reads its own row, held single by a unique index on the view's key
 // and the pinned field; a caller that is no user reads none.
-import { asUser } from '@ultimabase/testing'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { query } from './engine.ts'
 import {
@@ -14,6 +13,8 @@ import {
 } from './index.ts'
 
 const users = definePlugin({ name: 'users', userModel: true })
+// A caller of Account, whose kind is its name's (D-411).
+const account = (user: { id: string }) => ({ kind: 'account', user })
 
 // A variable, so no excess property check: without `Register`, no filter
 // takes `viewer` (D-189 point 5).
@@ -107,15 +108,15 @@ describe('a one view that pins the viewer', () => {
 	})
 
 	it('reads the caller’s own row', async () => {
-		expect(await notes(asUser({ id: ada }))).toStrictEqual([
+		expect(await notes(account({ id: ada }))).toStrictEqual([
 			{ title: 'Loom', myLike: { note: 'Ada likes Loom' } },
 			{ title: 'Mill', myLike: { note: 'Ada likes Mill' } },
 		])
-		expect(await notes(asUser({ id: bob }))).toStrictEqual([
+		expect(await notes(account({ id: bob }))).toStrictEqual([
 			{ title: 'Loom', myLike: { note: 'Bob likes Loom' } },
 			{ title: 'Mill', myLike: { note: 'Bob likes Mill' } },
 		])
-		expect(await notes(asUser({ id: eve }))).toStrictEqual([
+		expect(await notes(account({ id: eve }))).toStrictEqual([
 			{ title: 'Loom', myLike: null },
 			{ title: 'Mill', myLike: null },
 		])
@@ -132,12 +133,12 @@ describe('a one view that pins the viewer', () => {
 
 	it('filters on the caller’s row', async () => {
 		const liked = { myLike: { is: { note: { endsWith: 'Mill' } } } }
-		expect(await notes(asUser({ id: ada }), liked)).toStrictEqual([
+		expect(await notes(account({ id: ada }), liked)).toStrictEqual([
 			{ title: 'Mill', myLike: { note: 'Ada likes Mill' } },
 		])
 		const unliked = { myLike: { is: null } }
-		expect(await notes(asUser({ id: ada }), unliked)).toStrictEqual([])
-		expect(await notes(asUser({ id: eve }), unliked)).toHaveLength(2)
+		expect(await notes(account({ id: ada }), unliked)).toStrictEqual([])
+		expect(await notes(account({ id: eve }), unliked)).toHaveLength(2)
 	})
 })
 
