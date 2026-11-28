@@ -392,6 +392,16 @@ describe('a oneOf over REST', () => {
 		expect(shared).toContain('comments')
 		expect(shared).not.toContain('url')
 		expect(shared).not.toContain('rank')
+		// Nullable though required, as a one, since a hidden target reads null
+		// (D-86, #373).
+		expect(at(await schemaOf('Comment'), 'properties', 'target')).toStrictEqual(
+			{
+				anyOf: [
+					{ $ref: '#/components/schemas/CommentTarget' },
+					{ type: 'null' },
+				],
+			},
+		)
 		const note = await schemaOf('Note')
 		expect(at(note, 'properties', 'about', 'description')).toBe(
 			'What the note is about.',

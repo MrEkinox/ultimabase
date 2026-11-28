@@ -79,6 +79,23 @@ const Pin = defineModel({
 	}),
 }).with({ access: allow.public })
 
+// A draft only Master reads unless it is shown: a mark on a hidden one
+// reads null (#373).
+const Draft = defineModel({
+	name: 'Draft',
+	use: [graphql()],
+	fields: (f) => ({ shown: f.boolean() }),
+}).with({ access: { read: ({ where }) => where({ shown: true }) } })
+
+const Mark = defineModel({
+	name: 'Mark',
+	use: [graphql()],
+	fields: (f) => ({
+		label: f.string(),
+		on: f.oneOf({ post: () => Post, draft: () => Draft }),
+	}),
+}).with({ access: allow.public })
+
 let schema: GraphQLSchema | undefined
 let running: Awaited<ReturnType<typeof started>>
 let photo = ''
@@ -93,7 +110,7 @@ beforeAll(async () => {
 		memory(),
 		[],
 		[],
-		[Post, Photo, Comment, Note, Clip, Reel, Pin],
+		[Post, Photo, Comment, Note, Clip, Reel, Pin, Draft, Mark],
 	)
 	const loom = await Post.create(
 		{ data: { title: 'Loom', meta: { stars: 3 } } },
@@ -104,6 +121,15 @@ beforeAll(async () => {
 		M,
 	)
 	photo = sky.id
+	const hidden = await Draft.create({ data: { shown: false } }, M)
+	await Mark.create(
+		{ data: { label: 'a', on: { connect: { post: { id: loom.id } } } } },
+		M,
+	)
+	await Mark.create(
+		{ data: { label: 'b', on: { connect: { draft: { id: hidden.id } } } } },
+		M,
+	)
 	await Comment.create(
 		{ data: { body: 'a', target: { connect: { post: { id: loom.id } } } } },
 		M,
@@ -137,11 +163,29 @@ describe('a oneOf over GraphQL', () => {
 		expect(printed('CommentTarget')).toBe(
 			'type CommentTarget {\n  kind: CommentTargetKind!\n  post: Post\n  photo: Photo\n}',
 		)
-		expect(printed('Comment')).toContain('target: CommentTarget!\n')
+		// Nullable, as a one: its target's read rule may hide it (D-86).
+		expect(printed('Comment')).toContain('target: CommentTarget\n')
 		expect(printed('Comment')).not.toContain('targetPost')
 		expect(printed('Note')).toContain(
 			'"""What the note is about."""\n  about: NoteAbout\n',
 		)
+	})
+
+	it('reads null for a target the caller may not read, the other rows kept (#373)', async () => {
+		expect(
+			await ask(
+				'{ marks(orderBy: { label: asc }) { edges { node { label on { kind } } } } }',
+			),
+		).toStrictEqual({
+			data: {
+				marks: {
+					edges: [
+						{ node: { label: 'a', on: { kind: 'post' } } },
+						{ node: { label: 'b', on: null } },
+					],
+				},
+			},
+		})
 	})
 
 	it('reads each row with its kind, shaped by what it selects', async () => {

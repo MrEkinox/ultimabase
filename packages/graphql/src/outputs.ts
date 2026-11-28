@@ -282,8 +282,9 @@ export function objectType(
 						const type = oneOfType(registry, model, oneOf, (target) =>
 							objectType(registry, target),
 						)
+						// Nullable, as a one: its target's read rule may hide it (D-86).
 						fields[oneOf.name] = {
-							type: oneOf.optional || ruled ? type : required(type),
+							type,
 							resolve: (source) => readOf(source, model, oneOf.name, ruled),
 						}
 					}

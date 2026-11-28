@@ -101,11 +101,11 @@ export function rowOf(doc: Doc, model: string): Schema {
 				fields[field.name] = ruled ? orNull(many) : many
 			}
 		}
-		// A `oneOf`, its kind and that kind's row (D-247).
+		// A `oneOf`, its kind and that kind's row (D-247); nullable, as a
+		// `one`: its target's read rule may hide it (D-86).
 		for (const oneOf of readableOneOfs(entry)) {
-			const ruled = entry.exposed.readRules[oneOf.name] === 'rule'
 			const value = oneOfRow(doc, model, oneOf, (target) => rowOf(doc, target))
-			fields[oneOf.name] = ruled || oneOf.optional ? orNull(value) : value
+			fields[oneOf.name] = orNull(value)
 		}
 		// A virtual, computed: in the default row without an input (D-151).
 		for (const virtual of readableVirtuals(entry)) {

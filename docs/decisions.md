@@ -17030,7 +17030,8 @@ post: Post, photo: Photo }`, the kind's field set and the others `null`.
    `CommentTargetSharedWhereInput` for `is` and `isNot`; its data inputs are
    `@oneOf` objects of kinds. REST takes the same shapes and its OpenAPI
    document types them. A live query (D-154) follows it as a relation
-   filter.
+   filter. The field is nullable in both, required or not, as a `one`:
+   point 2's hidden target makes it `null` (amended 2026-11-28).
 7. Not with a `oneOf`, refused by the types and at the start: `within`
    (D-220), `unique`, `default`, `dbName`, a view that reads it or is one,
    and `orderBy` on it; on the targets' `many`, `within` and `size`. Field
