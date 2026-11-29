@@ -1,7 +1,7 @@
 // `FilesBlob` (D-152): one row for each object in the storage, a file or one
 // of its variants. Its row is the truth; a file field stores a copy.
-import type { Field, ModelOf, ScalarOptions } from 'ultimabase'
-import { defineModel, master } from 'ultimabase'
+import type { Field, Identity, ModelOf, ScalarOptions } from 'ultimabase'
+import { defineModel, isMaster, master } from 'ultimabase'
 import { runningOf } from './values.ts'
 
 export const M: { readonly as: typeof master } = { as: master }
@@ -65,3 +65,41 @@ export const FilesBlob: ModelOf<'FilesBlob', BlobFields, []> = defineModel({
 	// An upload creates its row as its caller: the kernel gives the rule the
 	// whole caller, and Master always passes. The rest stays Master's.
 }).with({ access: { create: ({ caller }) => runningOf().upload({ caller }) } })
+
+/** Who uploaded a file: a user's id, `master`, or `null`. */
+const uploaderOf = (caller: Identity): string | null =>
+	isMaster(caller) ? 'master' : caller.kind === 'user' ? caller.user.id : null
+
+/** A pending row's fields, for `target`, of `identity`'s file. */
+export const pendingOf = (
+	target: string,
+	identity: Identity,
+): {
+	readonly field: string
+	readonly uploadedBy: string | null
+	readonly state: BlobState
+	readonly deleteAfter: Date
+} => ({
+	field: target,
+	uploadedBy: uploaderOf(identity),
+	state: 'pending',
+	deleteAfter: new Date(Date.now() + hour),
+})
+
+/**
+ * Deletes a failed file's objects and rows; the sweep deletes what this
+ * cannot, the rows expiring within the hour.
+ */
+export async function discarded(
+	id: string,
+	keys: readonly string[],
+): Promise<void> {
+	const { storage, logger } = runningOf()
+	try {
+		await Promise.all(keys.map((key) => storage.delete(key)))
+		const where = { OR: [{ id }, { variantOf: id }] }
+		await FilesBlob.deleteMany({ where }, M)
+	} catch (cleanup) {
+		logger.warn({ err: cleanup }, 'A failed upload was not cleaned up.')
+	}
+}

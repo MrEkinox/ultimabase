@@ -10,6 +10,7 @@ import type { FileOptions } from './field.ts'
 import { keysOf } from './field.ts'
 import type { Blob } from './lifecycle.ts'
 import { blobCopy } from './lifecycle.ts'
+import { bytesOf } from './memory.ts'
 import { FilesBlob, M } from './model.ts'
 import { pooled, settled } from './storage.ts'
 import { attachmentOf, fieldOf, madeOf } from './upload.ts'
@@ -54,21 +55,11 @@ function masterOnly(caller: Identity): void {
 	throw new PublicError('ACCESS_DENIED', 'Only Master refreshes files.')
 }
 
-/** A body as the storage serves it: its own route, or its URL (D-366). */
+/** A body, read from the storage (D-416). */
 async function bodyOf(key: string): Promise<Uint8Array> {
-	const { storage } = runningOf()
-	const url = storage.url(key)
-	const response =
-		storage.serve === undefined
-			? await fetch(url)
-			: await storage.serve(key, new URL(url))
-	if (response.status === 404) {
-		throw new Error('The file is not in the storage.')
-	}
-	if (!response.ok) {
-		throw new Error(`The storage answered ${response.status}.`)
-	}
-	return new Uint8Array(await response.arrayBuffer())
+	const body = await runningOf().storage.get(key)
+	if (body === undefined) throw new Error('The file is not in the storage.')
+	return bytesOf(body)
 }
 
 const inlineOf = (blob: Blob): { readonly [key: string]: unknown } =>

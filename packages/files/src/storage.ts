@@ -25,6 +25,13 @@ export interface FileStorage {
 	/** Checks its options when the application starts. */
 	start(server: Server): void
 	put(key: string, body: FileBody, options: PutOptions): Promise<void>
+	/** An object's bytes, or `undefined` when it is missing (D-416). */
+	get(key: string): Promise<FileBody | undefined>
+	/**
+	 * Stores at `to` the object at `from`: its bytes, its type and whether it
+	 * is a download, within the storage (D-416).
+	 */
+	copy(from: string, to: string): Promise<void>
 	/** Deletes an object; a missing one is not an error. */
 	delete(key: string): Promise<void>
 	/** Every key it stores. */

@@ -43,6 +43,13 @@ export function memoryFiles(options: MemoryOptions = {}): MemoryFiles {
 			}
 			objects.set(key, { body: bytes, type, attachment })
 		},
+		get: async (key) => objects.get(key)?.body,
+		copy: async (from, to) => {
+			const object = objects.get(from)
+			if (object === undefined)
+				throw new Error(`memoryFiles: ${from} is missing.`)
+			objects.set(to, object)
+		},
 		delete: async (key) => {
 			objects.delete(key)
 		},
