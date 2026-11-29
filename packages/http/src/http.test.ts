@@ -1182,13 +1182,14 @@ describe('a client’s address behind proxies (D-116)', () => {
 		])
 	})
 
-	it('warns only for a loopback or private connection', () => {
+	it('warns only for a loopback, private or link-local connection', () => {
 		const nearby = [
 			'127.0.0.2',
 			'10.1.2.3',
 			'172.31.0.1',
 			'192.168.1.1',
 			'100.127.0.1',
+			'169.254.1.1',
 			'::1',
 			'fd00::1',
 			'fe80::1',
@@ -1200,6 +1201,8 @@ describe('a client’s address behind proxies (D-116)', () => {
 			'172.32.0.1',
 			'100.63.255.255',
 			'100.128.0.1',
+			'169.253.255.255',
+			'169.255.0.1',
 			'2001:db8::1',
 			'fec0::1',
 			'ff02::1',

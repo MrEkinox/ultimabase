@@ -108,7 +108,14 @@ describe('the sign-in limit', () => {
 
 	it('lets a nearby address fail on every account, ten times each (D-405)', async () => {
 		await server()
-		for (const address of ['10.0.0.5', 'fd00::1', '::ffff:127.0.0.1']) {
+		for (const address of [
+			'10.0.0.5',
+			'100.64.0.1',
+			'169.254.1.1',
+			'fd00::1',
+			'fe80::1',
+			'::ffff:127.0.0.1',
+		]) {
 			for (let failure = 0; failure < 100; failure += 1) {
 				await fail(`user${failure}@example.com`, address)
 			}

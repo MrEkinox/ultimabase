@@ -13,6 +13,7 @@ for (const [network, prefix] of [
 	['172.16.0.0', 12],
 	['192.168.0.0', 16],
 	['100.64.0.0', 10],
+	['169.254.0.0', 16],
 ] as const) {
 	nearby.addSubnet(network, prefix, 'ipv4')
 }
