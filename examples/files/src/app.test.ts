@@ -210,6 +210,21 @@ it('copies a file, which outlives the post it was read from', async () => {
 	expect(await copied.text()).toBe('Bring the slides.')
 })
 
+it('stores a text attachment with Unix line ends', async () => {
+	//#region transformed
+	// Written on Windows: a byte-order mark, \r\n line ends; 22 bytes.
+	const csv = new Blob(['\uFEFFitem,price\r\ntea,3\r\n'], { type: 'text/csv' })
+	const upload = { for: 'Post.attachments', name: 'prices.csv', as: master }
+	const { id } = await files.upload(csv, upload)
+	const data = { title: 'Prices', attachments: [id] }
+	const { attachments } = await Post.create({ data }, { as: master })
+	// Stored without them: 17 bytes.
+	expect(attachments[0]?.size).toBe(17)
+	//#endregion
+	const stored = await fetch(attachments[0]?.url ?? '')
+	expect(await stored.text()).toBe('item,price\ntea,3\n')
+})
+
 it('refreshes a field after a deploy that adds a key', async () => {
 	//#region refresh
 	// After a deploy that adds a key to the cover's `inline` or `variants`:

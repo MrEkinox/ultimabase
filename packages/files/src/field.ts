@@ -46,6 +46,9 @@ export type ByCaller<T> = T | ((facts: UploadFacts) => T | Promise<T>)
 /** Refuses an upload from its bytes, before it is stored (D-402). */
 export type Check = (facts: UploadFacts & FileInput) => void | Promise<void>
 
+/** The file to store instead of the one sent: WebP for any image (D-420). */
+export type Transform = (file: FileInput) => FileInput | Promise<FileInput>
+
 /** What `file()` takes (D-152). */
 export interface FileOptions {
 	readonly description?: string
@@ -59,6 +62,12 @@ export interface FileOptions {
 	readonly accept?: ByCaller<readonly string[]>
 	/** Throws a `PublicError` to refuse an upload, before it is stored. */
 	readonly check?: Check
+	/**
+	 * The file stored instead of the one sent, once it passed `maxSize`,
+	 * `accept` and `check`; `inline` and `variants` receive it. Its type is
+	 * detected again, and must be the one it gives.
+	 */
+	readonly transform?: Transform
 	/** Served to everyone at a stable URL; presigned otherwise, the same for 15 minutes. */
 	readonly public?: boolean
 	readonly inline?: { readonly [key: string]: Inline }
@@ -184,6 +193,7 @@ const fileType = defineFieldType({
 		'maxSize',
 		'accept',
 		'check',
+		'transform',
 		'public',
 		'inline',
 		'variants',
@@ -218,7 +228,7 @@ const fileType = defineFieldType({
 })
 
 function checked(options: FileOptions): void {
-	const { list, optional, maxSize, accept, check } = options
+	const { list, optional, maxSize, accept, check, transform } = options
 	if (list === true && optional === true) {
 		throw new Error('A file list is empty, never null: list or optional.')
 	}
@@ -242,6 +252,9 @@ function checked(options: FileOptions): void {
 	}
 	if (check !== undefined && typeof check !== 'function') {
 		throw new Error('A file field’s check is a function.')
+	}
+	if (transform !== undefined && typeof transform !== 'function') {
+		throw new Error('A file field’s transform is a function.')
 	}
 	for (const [key, inline] of Object.entries(options.inline ?? {})) {
 		if (typeof inline !== 'function' && typeof inline?.run !== 'function') {

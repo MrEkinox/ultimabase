@@ -26,6 +26,7 @@ The full example, with its tests: [`examples/files`](https://github.com/MrEkinox
 | attach several files, in order        | [`list: true`](#lists-of-files)                      |
 | accept some types, limit the size     | [`accept`, `maxSize`](#types-and-sizes)              |
 | rules by plan, refuse a file          | [`maxSize`, `accept`, `check`](#rules-of-the-caller) |
+| store WebP, whatever image was sent   | [`transform`](#transform-the-file)                   |
 | read a width, a thumbnail             | [`inline`, `variants`](#inline-values-and-variants)  |
 | serve a file from a CDN, or privately | [`public`](#public-and-private-files)                |
 | upload from server code               | [`files.upload`, `files.check`](#from-server-code)   |
@@ -200,6 +201,37 @@ What `check` refuses is the application's own; here a looping GIF:
 - The caller is the uploader, Master included. A rule on the row the file
   goes to, such as its owner's plan, stays in the model's hooks.
 
+## Transform the file
+
+`transform` returns the file stored instead of the one sent: an image
+converted to WebP, a text with its line ends fixed. Here the text attachments
+are stored with Unix line ends:
+
+<include cwd meta='title="src/models.ts"'>
+	../examples/files/src/models.ts#transform
+</include>
+
+<include cwd meta='title="src/models.ts"'>
+	../examples/files/src/models.ts#unix-text
+</include>
+
+<include cwd meta='title="src/app.test.ts"'>
+	../examples/files/src/app.test.ts#transformed
+</include>
+
+- It runs once the file passed `maxSize`, `accept` and `check`, which see the
+  file sent, and before `inline` and `variants`, which see the stored one.
+- It receives `{ body, type, name }` and returns them, any of them changed.
+  The stored size is the returned body's.
+- The returned file's type is detected again from its bytes. A type the bytes
+  do not show, or one `accept` refuses, is a server error.
+- A `PublicError` it throws refuses the upload, as `check`'s does; any other
+  error is a server error.
+- An image library such as sharp converts images to WebP:
+  `sharp(body, { animated: true }).webp().toBuffer()`.
+- The files stored before a field had its `transform` stay as they were;
+  `files.refresh` does not run it.
+
 ## Inline values and variants
 
 `inline` names values computed once at upload, and read with the row without a
@@ -218,8 +250,8 @@ attachments above have a `preview` of their first 100 bytes:
 - It returns `{ body, type }`, and reads as `{ type, size, url }`.
 - Variants are made in parallel at upload, and one that throws fails the
   upload.
-- A field with `inline` or `variants` holds the file in memory during the
-  upload; any other field streams it to the storage.
+- A field with `check`, `transform`, `inline` or `variants` holds the file in
+  memory during the upload; any other field streams it to the storage.
 
 ## Public and private files
 
@@ -262,9 +294,10 @@ row:
 </include>
 
 - The copy runs the field's rules: `maxSize`, `accept`, `check` with the
-  caller, `inline` and `variants`, and it is public or private as the field
-  is. To a field without `check`, `inline` or `variants`, the storage copies
-  the object itself, and the bytes never pass through the server.
+  caller, `transform`, `inline` and `variants`, and it is public or private
+  as the field is. To a field without any of `check`, `transform`, `inline`
+  or `variants`, the storage copies the object itself, and the bytes never
+  pass through the server.
 - Master copies any file; another caller copies a file it reads in its row,
   or one it uploaded that no row holds yet. Any other id is `NOT_FOUND`.
 - A storage of your own implements `get(key)` and `copy(from, to)`.
@@ -336,17 +369,18 @@ file at a stable URL, a private one at a URL signed for 15 to 30 minutes.
 
 ### `file(options)`
 
-| Option        | Type                                      | Default      | Effect                                                                       |
-| ------------- | ----------------------------------------- | ------------ | ---------------------------------------------------------------------------- |
-| `optional`    | boolean                                   | `false`      | The field may be `null`.                                                     |
-| `list`        | boolean                                   | `false`      | A list of files, `[]` when empty.                                            |
-| `maxSize`     | number of bytes, or `({ caller })`        | the plugin's | The largest file the field takes, larger or smaller than the plugin's.       |
-| `accept`      | MIME types or patterns, or `({ caller })` | any          | `['image/*', 'application/pdf']`; an undetected type must be listed as is.   |
-| `check`       | `({ body, type, name, caller }) => void`  | none         | Refuses a file once read, by throwing a `PublicError`.                       |
-| `public`      | boolean                                   | `false`      | A stable URL; a private file's URL is signed, the same for 15 minutes.       |
-| `inline`      | `{ [name]: run \| { run, schema } }`      | none         | Values computed at upload, each JSON of 2 KB at most, read with the row.     |
-| `variants`    | `{ [name]: run }`                         | none         | Other files made at upload, each `({ body, type, name }) => { body, type }`. |
-| `description` | string                                    | none         | The field's description in GraphQL and OpenAPI.                              |
+| Option        | Type                                             | Default      | Effect                                                                       |
+| ------------- | ------------------------------------------------ | ------------ | ---------------------------------------------------------------------------- |
+| `optional`    | boolean                                          | `false`      | The field may be `null`.                                                     |
+| `list`        | boolean                                          | `false`      | A list of files, `[]` when empty.                                            |
+| `maxSize`     | number of bytes, or `({ caller })`               | the plugin's | The largest file the field takes, larger or smaller than the plugin's.       |
+| `accept`      | MIME types or patterns, or `({ caller })`        | any          | `['image/*', 'application/pdf']`; an undetected type must be listed as is.   |
+| `check`       | `({ body, type, name, caller }) => void`         | none         | Refuses a file once read, by throwing a `PublicError`.                       |
+| `transform`   | `({ body, type, name }) => { body, type, name }` | none         | The file stored instead of the one sent, its type detected again.            |
+| `public`      | boolean                                          | `false`      | A stable URL; a private file's URL is signed, the same for 15 minutes.       |
+| `inline`      | `{ [name]: run \| { run, schema } }`             | none         | Values computed at upload, each JSON of 2 KB at most, read with the row.     |
+| `variants`    | `{ [name]: run }`                                | none         | Other files made at upload, each `({ body, type, name }) => { body, type }`. |
+| `description` | string                                           | none         | The field's description in GraphQL and OpenAPI.                              |
 
 A key added to `inline` or `variants` later reads `null` for the files
 stored before it, until [`files.refresh`](#from-server-code) fills it.
@@ -431,6 +465,7 @@ the declared type. The answer is `201` with `{ id }`.
 | 413    | `PAYLOAD_TOO_LARGE`      | `The file is over 100000 bytes.`                                           |
 | 415    | `UNSUPPORTED_MEDIA_TYPE` | `text/plain is not accepted.`, or `An undetected type is not accepted.`    |
 | 400    | the `check`'s            | A `PublicError` the field's `check` throws, as `ANIMATED_IMAGE`.           |
+| 400    | the `transform`'s        | A `PublicError` the field's `transform` throws.                            |
 
 ### `uploader(options)`
 
@@ -487,11 +522,17 @@ At start:
   `filesPlugin’s maxSize is a number of bytes.`
 - `A file field’s accept lists MIME types or patterns: image/png, image/*.`
 - `A file field’s inline size is a function.`, `A file field’s variant
-preview is a function.`, `A file field’s check is a function.`
+preview is a function.`, `A file field’s check is a function.`, `A file
+field’s transform is a function.`
 
-At upload, an `inline` value that is not JSON of 2 KB at most, or not of its
-schema, a variant that throws, and a `maxSize` or `accept` function that gives
-no byte count or no list of types, fail the upload with a server error.
+At upload, these fail the upload with a server error:
+
+- an `inline` value that is not JSON of 2 KB at most, or not of its schema;
+- a variant that throws;
+- a `maxSize` or `accept` function that gives no byte count or no list of
+  types;
+- a `transform` that gives no `{ body, type, name }`, or a type its bytes or
+  `accept` refuse.
 
 ### Limits
 

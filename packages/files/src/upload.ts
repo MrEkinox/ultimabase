@@ -3,16 +3,17 @@
 // inserted as its caller, then its object stored. When it fails, its objects
 // and its rows are deleted.
 import { randomUUID } from 'node:crypto'
-import { fileTypeFromBuffer } from 'file-type'
 import type { Caller, Identity, JsonValue, QueryOptions } from 'ultimabase'
 import { isMaster, PublicError } from 'ultimabase'
 import { apart, completedCaller } from 'ultimabase/internal'
 import type { FileInput, FileOptions, Inline } from './field.ts'
 import { isAccept, isByteCount, keysOf } from './field.ts'
+import { attachmentOf, typeOf } from './media.ts'
 import { bytesOf } from './memory.ts'
 import { discarded, FilesBlob, M, pendingOf } from './model.ts'
 import type { FileBody } from './storage.ts'
 import { settled } from './storage.ts'
+import { transformed } from './transform.ts'
 import type { Keys } from './values.ts'
 import { runningOf } from './values.ts'
 
@@ -88,61 +89,6 @@ export async function sampled(
 		cancel: (reason) => reader.cancel(reason),
 	})
 	return { sample, body: rest }
-}
-
-const matches = (accept: readonly string[], type: string): boolean =>
-	accept.some((pattern) =>
-		pattern.endsWith('/*')
-			? type.startsWith(pattern.slice(0, -1))
-			: pattern === type,
-	)
-
-/**
- * Whether a browser may show a detected type inline: an image, audio, video
- * or a PDF. Anything else, XML that holds SVG or XHTML included, runs its
- * scripts or does nothing inline, so it is a download (D-351). `file-type`
- * detects no SVG today; one it detects later stays a download.
- */
-export const shown = (type: string): boolean =>
-	/^(?:image\/(?!svg)|audio\/|video\/|application\/pdf$)/u.test(type)
-
-/** A media type: two names of 127 characters at most, RFC 6838's. */
-const mediaType = /^[a-z\d][\w!#$&^.+-]{0,126}\/[a-z\d][\w!#$&^.+-]{0,126}$/u
-
-/** The type a file is stored with, and whether it is served as a download. */
-export async function typeOf(
-	sample: Uint8Array,
-	declared: string | undefined,
-	accept: readonly string[] | undefined,
-): Promise<{ readonly type: string; readonly attachment: boolean }> {
-	const detected = (await fileTypeFromBuffer(sample))?.mime
-	if (
-		detected !== undefined &&
-		(accept === undefined || matches(accept, detected))
-	) {
-		return { type: detected, attachment: !shown(detected) }
-	}
-	const media = (declared ?? '').split(';')[0]?.trim().toLowerCase() ?? ''
-	// RFC 6838's grammar: anything else is no type (D-351).
-	const type = mediaType.test(media) ? media : ''
-	// An undetected type is taken as declared only when accept lists it.
-	if (detected === undefined && (accept?.includes(type) ?? true)) {
-		const known = type === '' ? 'application/octet-stream' : type
-		return { type: known, attachment: true }
-	}
-	throw new PublicError(
-		'UNSUPPORTED_MEDIA_TYPE',
-		`${detected ?? (type === '' ? 'An undetected type' : type)} is not accepted.`,
-	)
-}
-
-/** A variant's own type, served as a download unless its bytes say it, shown. */
-export async function attachmentOf(
-	body: Uint8Array,
-	type: string,
-): Promise<boolean> {
-	const detected = (await fileTypeFromBuffer(body))?.mime
-	return detected !== type || !shown(type)
 }
 
 async function inlineValue(
@@ -295,9 +241,13 @@ export async function admitted(
 export const buffers = (field: FileOptions): boolean =>
 	field.inline !== undefined ||
 	field.variants !== undefined ||
-	field.check !== undefined
+	field.check !== undefined ||
+	field.transform !== undefined
 
-/** Stores an admitted file: its type checked, its values made, its rows. */
+/**
+ * Stores an admitted file: its type checked, the file its field keeps made
+ * from it (D-420), its values made, its rows.
+ */
 export async function written(
 	ready: Admitted,
 	body: FileBody,
@@ -316,11 +266,15 @@ export async function written(
 	if (buffered && bytes.length !== size) {
 		throw invalid('size', `The file has ${bytes.length} bytes, not ${size}.`)
 	}
-	await field.check?.({ body: bytes, type, name, caller })
+	const sent = { body: bytes, type, name }
+	await field.check?.({ ...sent, caller })
+	const { file: kept, attachment: download } =
+		field.transform === undefined
+			? { file: sent, attachment }
+			: await transformed(options.for, field.transform, sent, ready.accept)
+	const length = buffered ? kept.body.length : size
 	// Made before the rows, so an upload writes its row, then its variants'.
-	const made = buffered
-		? await madeOf(field, { body: bytes, type, name })
-		: undefined
+	const made = buffered ? await madeOf(field, kept) : undefined
 	const prefix = field.public === true ? 'public' : 'private'
 	const keyOf = () => `${prefix}/${randomUUID()}`
 	const blob = pendingOf(options.for, identity)
@@ -329,9 +283,9 @@ export async function written(
 			data: {
 				...blob,
 				key: keyOf(),
-				name,
-				type,
-				size,
+				name: kept.name,
+				type: kept.type,
+				size: length,
 				inline: made?.inline ?? null,
 			},
 		},
@@ -357,7 +311,11 @@ export async function written(
 		}
 		await FilesBlob.createMany({ data: variants.map(({ row }) => row) }, M)
 		await settled([
-			storage.put(main.key, bytes, { type, size, attachment }),
+			storage.put(main.key, kept.body, {
+				type: kept.type,
+				size: length,
+				attachment: download,
+			}),
 			...variants.map(async ({ row, body: variantBody }) =>
 				storage.put(row.key, variantBody, {
 					type: row.type,

@@ -7,17 +7,11 @@ import type { Caller, Identity, QueryOptions } from 'ultimabase'
 import { isMaster, PublicError } from 'ultimabase'
 import { apart } from 'ultimabase/internal'
 import type { Blob } from './lifecycle.ts'
+import { typeOf } from './media.ts'
 import { discarded, FilesBlob, M, pendingOf } from './model.ts'
 import type { FileBody } from './storage.ts'
 import type { Admitted } from './upload.ts'
-import {
-	admitted,
-	allowed,
-	buffers,
-	sampled,
-	typeOf,
-	written,
-} from './upload.ts'
+import { admitted, allowed, buffers, sampled, written } from './upload.ts'
 import { isRecord, runningOf } from './values.ts'
 
 /** What `files.copy` takes besides the file. */
