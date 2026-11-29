@@ -158,6 +158,47 @@ describe('s3()', () => {
 		)
 	})
 
+	it('copies within the bucket, a public copy with its own ACL (D-416)', async () => {
+		answer = () => new Response('<CopyObjectResult/>')
+		const storage = s3({ ...options, publicAcl: true })
+		await storage.copy('private/a', 'public/b')
+		await storage.copy('public/b', 'private/c')
+		const [toPublic, toPrivate] = sent
+		expect(toPublic?.url.pathname).toBe('/media/public/b')
+		expect(toPublic?.init).toMatchObject({
+			method: 'PUT',
+			headers: {
+				'x-amz-copy-source': '/media/private/a',
+				'x-amz-acl': 'public-read',
+			},
+		})
+		expect(toPublic?.url.searchParams.get('X-Amz-SignedHeaders')).toBe(
+			'host;x-amz-acl;x-amz-copy-source',
+		)
+		expect(toPrivate?.init?.headers).toStrictEqual({
+			'x-amz-copy-source': '/media/public/b',
+		})
+		// A copy that fails once begun answers 200 with an error.
+		answer = () => new Response('<Error>InternalError</Error>')
+		await expect(storage.copy('private/a', 'private/d')).rejects.toThrow(
+			's3: COPY private/a failed: <Error>InternalError</Error>',
+		)
+	})
+
+	it('reads a body, a missing one as none (D-416)', async () => {
+		const storage = s3(options)
+		answer = () => new Response('hello')
+		const body = await storage.get('private/a')
+		expect(sent[0]?.init).toBeUndefined()
+		expect(await new Response(body).text()).toBe('hello')
+		answer = () => new Response(null, { status: 404 })
+		expect(await storage.get('private/a')).toBeUndefined()
+		answer = () => new Response(null, { status: 500 })
+		await expect(storage.get('private/a')).rejects.toThrow(
+			's3: GET private/a failed with 500',
+		)
+	})
+
 	it('deletes a file, a missing one too', async () => {
 		answer = () => new Response(null, { status: 404 })
 		await s3(options).delete('private/a')
@@ -257,5 +298,24 @@ describe('memoryFiles()', () => {
 		expect(storage.url('public/a')).toBe('http://localhost:3000/files/public/a')
 		await storage.delete('public/a')
 		expect(await storage.keys()).toStrictEqual([])
+	})
+
+	it('reads and copies an object, a missing one as none (D-416)', async () => {
+		const storage = memoryFiles()
+		const body = new TextEncoder().encode('hello')
+		const stored = { type: 'text/plain', size: 5, attachment: true }
+		await storage.put('public/a', body, stored)
+		await storage.copy('public/a', 'private/b')
+		expect(storage.objects.get('private/b')).toStrictEqual({
+			body,
+			type: 'text/plain',
+			attachment: true,
+		})
+		expect(await storage.get('private/b')).toStrictEqual(body)
+		expect(await storage.get('private/c')).toBeUndefined()
+		await expect(storage.copy('private/c', 'private/d')).rejects.toThrow(
+			'memoryFiles: private/c is missing.',
+		)
+		expect(await storage.keys()).toStrictEqual(['public/a', 'private/b'])
 	})
 })

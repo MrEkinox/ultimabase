@@ -65,6 +65,29 @@ describe('diskFiles()', () => {
 		expect(gone?.status).toBe(404)
 	})
 
+	it('reads and copies a file with its type, a missing one as none (D-416)', async () => {
+		const storage = started()
+		const c = 'public/00000000-0000-4000-8000-00000000000c'
+		await storage.put(b, new TextEncoder().encode('world'), {
+			...options,
+			attachment: true,
+		})
+		await storage.copy(b, c)
+		const response = await storage.serve?.(c, new URL(storage.url(c)))
+		expect(response?.headers.get('content-type')).toBe('text/plain')
+		expect(response?.headers.get('content-disposition')).toBe('attachment')
+		expect(await response?.text()).toBe('world')
+		expect(await new Response(await storage.get(c)).text()).toBe('world')
+		expect(await storage.get(a)).toBeUndefined()
+		// A body without its type: the copy fails once its temporary body is
+		// written, and removes it.
+		await writeFile(join(dir, a), 'hello')
+		await expect(storage.copy(a, c)).rejects.toThrow('ENOENT')
+		expect((await readdir(join(dir, 'public'))).toSorted()).toStrictEqual(
+			[a, c, `${c}.json`].map((key) => key.slice('public/'.length)).toSorted(),
+		)
+	})
+
 	it('deletes the temporary files a crash left an hour ago (D-351)', async () => {
 		await mkdir(join(dir, 'public'))
 		const old = `${a}.0.tmp`

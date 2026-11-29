@@ -9238,7 +9238,7 @@ type Stage {
 
 ## D-152: Files
 
-Amended by D-200, D-202, D-250, D-351, D-366, D-400 and D-402.
+Amended by D-200, D-202, D-250, D-351, D-366, D-400, D-402 and D-416.
 
 Choice: completes D-32 and D-122; amends D-32 (no `local()`), D-89 (a
 plugin model knows its name) and D-122 points 2 and 5.
@@ -22452,6 +22452,8 @@ await syncAccount.enqueue({ accountId })
 
 ## D-366: `files.refresh` computes a field's missing inline values and variants
 
+Amended by D-416.
+
 Choice: amends D-152 point 4; adds a function to `ultimabase/internal`
 (D-130).
 
@@ -24435,7 +24437,7 @@ const response = await fetch(`${url}/api/posts`)
 
 ## D-397: 1.0.0, the first version for production
 
-Amended by D-414.
+Amended by D-414 and D-416.
 
 Choice: amends D-60 and D-158 point 1, and applies D-345 point 3; every
 package moves to 1.0.0.
@@ -25542,6 +25544,95 @@ for (const id of await subscriptionIdsOf(user)) {
 
 // From 1.1: the rows say it at once
 await stripe.cancelAtPeriodEnd(user)
+```
+
+## D-416: `files.copy` copies a stored file for another field
+
+Choice: amends D-152 points 1 and 5, D-366 point 5, and, as an exception,
+D-397 point 2. `files.copy(id, { for, as })` stores a new file for the
+field `for` from the stored file `id`, and gives its `{ id }`. The copy is
+pending, as an upload is, until a write of that field takes it; the sweep
+deletes it otherwise.
+
+1. The copy is what an upload of the same bytes, name and type would be:
+   the target's `access.upload`, `maxSize`, `accept`, `check` with the
+   caller, `inline` and `variants` run, and it takes the target's
+   visibility, so a public file copied to a private field is private.
+2. To a field with no `check`, `inline` or `variants`, the storage copies
+   the object itself, the bytes never passing through the server: S3's
+   `CopyObject`, a file copy on disk, an entry in memory. `maxSize` is
+   checked against the source's size first; a field with `accept` reads
+   only the first bytes, to type them as an upload does. To any other
+   field, the server reads the bytes with `storage.get` and runs them
+   through the field as an upload.
+3. Master copies any file. Another caller copies a file it reads: a
+   pending file it may attach (its uploader, unexpired), or an attached
+   file it reads in the row that holds it, by that model's and that
+   field's read rules. A file it does not read is `NOT_FOUND`, as a missing
+   one, so a copy does not tell that a file exists. A variant is not
+   copied: its main file is.
+4. `FileStorage` gains two methods, both required: `get(key)`, the body or
+   `undefined`, and `copy(from, to)`, the body, its type and its
+   disposition. `s3()`, `diskFiles()` and `memoryFiles()` implement them;
+   an S3 copy sends its own ACL, since `CopyObject` copies none.
+5. `files.refresh` reads a body with `storage.get`, no longer through
+   `serve` or the file's URL.
+6. Point 4 breaks a custom storage, and ships in a minor version: the
+   changeset says that a custom storage now implements `copy` and `get`,
+   without a `Breaking:` paragraph.
+
+Why: an application that keeps evidence, a report holding its own copy of
+a message's attachment, read the bytes back from the file's URL: it parsed
+the key out of the route, fetched a signed URL that may expire, and
+carried through its memory bytes the bucket could copy on its side. Point
+6: the storages shipped with the package cover the applications known; a
+custom one is written against the interface and fails to compile, not at
+run time, so its author sees what to add.
+
+Implicit choices:
+
+- The caller who copies must also pass the target's `access.upload`: a
+  copy stores a new file.
+- A pending source is copied only by a caller who could attach it, and
+  not once it expired.
+- `copy` is not limited to Master: a file knows its row through
+  `attachedTo`, so its read rules apply.
+- No `files.read` for now: no application needs the bytes on the server
+  besides copying them.
+
+Rejected:
+
+- A Master-only `copy`: the rule of the row that holds the file answers
+  who may read it.
+- Optional `get` and `copy`, with a fallback through `serve` or the URL:
+  the fallback is the code this removes, kept for storages no one wrote.
+- Holding point 4 for 2.0: the application would keep its workaround
+  until then.
+- Running the target's chain for every copy: a bucket would send back to
+  the server bytes it can copy itself.
+
+Example:
+
+```ts
+// Before: the application read the bytes back from the file's URL
+const address = new URL(value.url)
+const [, key] = address.pathname.split('/files/')
+const response =
+	storage.serve !== undefined && key !== undefined
+		? await storage.serve(decodeURIComponent(key), address)
+		: await fetch(address, { signal: AbortSignal.timeout(30_000) })
+const body = new Uint8Array(await response.arrayBuffer())
+const { id } = await files.upload(body, {
+	for: 'Report.messageFile',
+	name: value.name,
+	as: master,
+})
+
+// From 1.1: the storage copies it
+const { id } = await files.copy(value.id, {
+	for: 'Report.messageFile',
+	as: master,
+})
 ```
 
 ## D-417: A create that races on its `where` runs once more

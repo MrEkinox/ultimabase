@@ -58,37 +58,25 @@ const watching = definePlugin<Watching>({
 	},
 })
 
-/** What a test changes of the storage: its answers and its writes. */
-let answer: Response | undefined
-let fetched = false
+/** What a test changes of the storage: its reads and its writes. */
+let failGet = false
 let failPut = false
 
-/**
- * memoryFiles(), its puts failing when a test says, and its bodies served
- * as `answer` says, or read at a `data:` URL when it serves none.
- */
+/** memoryFiles(), its reads and its puts failing when a test says. */
 function storageOf(stored: MemoryFiles): FileStorage {
-	const dataUrl = (key: string): string => {
-		const body = Buffer.from(stored.objects.get(key)?.body ?? [])
-		return `data:application/octet-stream;base64,${body.toString('base64')}`
-	}
-	const storage: FileStorage = {
+	return {
+		...stored,
 		start: (server) => {
 			stored.start(server)
+		},
+		get: async (key) => {
+			if (failGet) throw new Error('The storage is down.')
+			return stored.get(key)
 		},
 		put: async (key, body, options) => {
 			if (failPut) throw new Error('The storage is full.')
 			await stored.put(key, body, options)
 		},
-		delete: async (key) => stored.delete(key),
-		keys: async () => stored.keys(),
-		url: (key) => (fetched ? dataUrl(key) : stored.url(key)),
-	}
-	if (fetched) return storage
-	return {
-		...storage,
-		serve: async (key, url) =>
-			answer ?? (await stored.serve?.(key, url)) ?? Response.error(),
 	}
 }
 
@@ -101,8 +89,7 @@ afterEach(async () => {
 		Reflect.deleteProperty(variants, key)
 	}
 	hooked.length = 0
-	answer = undefined
-	fetched = false
+	failGet = false
 	failPut = false
 })
 
@@ -290,28 +277,15 @@ describe('files.refresh', () => {
 		expect(warnings).toContainEqual({ field: 'Album.cover', failed: 1 })
 	})
 
-	it('fails a file the storage does not serve', async () => {
+	it('fails a file the storage cannot read', async () => {
 		await started()
 		const id = await uploaded()
 		inline['size'] = ({ body }) => body.length
-		answer = new Response(null, { status: 500 })
+		failGet = true
 		expect(await files.refresh('Album.cover', M)).toStrictEqual({
 			refreshed: 0,
-			failed: [{ id, error: 'The storage answered 500.' }],
+			failed: [{ id, error: 'The storage is down.' }],
 		})
-	})
-
-	it('reads a body at its URL from a storage that serves none', async () => {
-		fetched = true
-		await started()
-		const id = await uploaded()
-		inline['size'] = ({ body }) => body.length
-		expect(await files.refresh('Album.cover', M)).toStrictEqual({
-			refreshed: 1,
-			failed: [],
-		})
-		const blob = await FilesBlob.findUnique({ where: { id } }, M)
-		expect(blob?.inline).toStrictEqual({ size: png.length })
 	})
 
 	it('leaves no variant of a file it failed to store', async () => {
