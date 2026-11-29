@@ -199,12 +199,15 @@ describe('recording', () => {
 				M,
 			)
 			await Post.groupBy({ by: ['author', 'open'], _max: { rank: true } }, M)
+			const where = { draft: false }
+			await Post.count({ where, distinct: ['author', 'open'] }, M)
 		})
 		const own = reads.filter(({ relation }) => relation === undefined)
 		expect(own.map(({ fields, filters }) => ({ fields, filters }))).toEqual([
 			{ fields: ['id', 'title'], filters: ['rank', 'title', 'author', 'open'] },
 			{ fields: ['rank'], filters: ['draft'] },
 			{ fields: ['rank'], filters: ['author', 'open'] },
+			{ fields: [], filters: ['draft', 'author', 'open'] },
 		])
 	})
 
@@ -232,9 +235,11 @@ describe('recording', () => {
 				{ as: ada },
 			)
 			await Post.groupBy({ by: ['author'], _count: true }, { as: ada })
+			await Post.count({ distinct: ['author'] }, { as: ada })
 		})
 		const followed = reads.filter(({ relation }) => relation !== undefined)
 		expect(followed.map(({ where }) => where !== undefined)).toEqual([
+			true,
 			true,
 			true,
 			true,

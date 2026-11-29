@@ -274,6 +274,10 @@ it('counts and aggregates', async () => {
 		{ status: 'draft', name: 'Mug' },
 	])
 	//#endregion
+	//#region distinct-count
+	// As many as findMany keeps: one per status.
+	expect(await Product.count({ distinct: ['status'] }, as)).toBe(3)
+	//#endregion
 })
 
 it('writes many rows at once', async () => {

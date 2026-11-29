@@ -3,6 +3,7 @@
 // returned in the shape it asked for.
 import { accessFor, and } from './access.ts'
 import { InvalidQuery, PublicError } from './errors.ts'
+import type { CountRead } from './adapter.ts'
 import type { Identity } from './rules.ts'
 import { isMaster } from './rules.ts'
 import type { Running } from './running.ts'
@@ -139,12 +140,19 @@ async function findUnique(
 	return first(context, store, rows, shape, scope.access)
 }
 
-/** What a `count` or an `exists` reads: its `where`, and the read rule. */
-async function countRead(context: Context, args: unknown) {
+/** What an `exists` reads: its `where`, and the read rule. */
+async function countRead(context: Context, args: unknown, keys = ['where']) {
 	const { model } = context
-	const found = given(args, model.name, ['where'], [])
+	const found = given(args, model.name, keys, [])
 	const where = await filtered(context, found, 'read')
 	return { model: model.name, ...(where && { where }) }
+}
+
+/** What a `count` reads; with `distinct`, the keys it counts (D-421). */
+async function counting(context: Context, args: unknown): Promise<CountRead> {
+	const read = await countRead(context, args, ['where', 'distinct'])
+	const distinct = await distinctOf(context, args)
+	return { ...read, ...(distinct && { distinct }) }
 }
 
 type Run = (context: Context, store: Store, args: unknown) => Promise<unknown>
@@ -184,7 +192,7 @@ const reads: { readonly [O in ReadOperation]: Run } = {
 	),
 	findUniqueOrThrow: orThrow(findUnique),
 	count: async (context, store, args) =>
-		store.count(await countRead(context, args)),
+		store.count(await counting(context, args)),
 	// Reads at most one row, its `id` (D-244).
 	exists: async (context, store, args) => {
 		const read = { ...(await countRead(context, args)), fields: [], take: 1 }

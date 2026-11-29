@@ -233,7 +233,8 @@ export function recordCount(
 	const { model, where } = read
 	const filters = new Set<string>()
 	const known = filtered(where, filters)
-	const by = 'by' in read ? (read.by ?? []) : []
+	// A count's `distinct` keys change it as a group's `by` keys do (D-421).
+	const by = ('aggregates' in read ? read.by : read.distinct) ?? []
 	for (const key of by) filters.add(ownField(key))
 	const aggregates = 'aggregates' in read ? read.aggregates : []
 	const fields = aggregates.flatMap(({ field }) => field ?? [])

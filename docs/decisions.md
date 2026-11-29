@@ -8434,6 +8434,8 @@ const top = await Post.groupBy(
 
 ## D-147: `distinct`
 
+Amended by D-421.
+
 Choice: completes D-20 and D-146.
 
 1. `Model.findMany({ distinct, ... }, as)` keeps, of the rows with the same
@@ -25539,4 +25541,51 @@ for (const id of await subscriptionIdsOf(user)) {
 
 // From 1.1: the rows say it at once
 await stripe.cancelAtPeriodEnd(user)
+```
+
+## D-421: `count` counts the keys of `distinct`
+
+Choice: amends D-147 point 3, which kept `distinct` off `count`.
+
+1. `Model.count({ where, distinct }, as)` counts the rows
+   `findMany({ where, distinct })` keeps: the different values of the
+   `distinct` fields, a tuple of them for several fields. `distinct` is
+   `findMany`'s: a non-empty list of the fields `groupBy` takes in `by`
+   (D-146), typed as it is.
+2. A row with no value counts as one key, as `findMany` keeps one row for
+   it, and a `one` relation compares by its target as the caller sees it: a
+   target the caller cannot read counts as none (D-86).
+3. The read rule and `beforeFind` select the rows first. A field with a
+   read rule is refused in `distinct` to a caller other than Master:
+   `INVALID_QUERY` (D-44).
+4. Not on `exists`, whose answer `distinct` does not change, nor on the
+   transports, as D-147 point 5.
+5. The adapter contract's `CountRead` gains `distinct`, the keys of
+   `groupBy`. PostgreSQL counts the rows of a `select distinct` on those
+   keys, which holds two `null`s the same key.
+6. A live `count` with `distinct` follows its keys as a group follows its
+   `by` keys: a write that changes a key, or the target of a relation key,
+   runs the count again.
+
+Why: how many authors have posted, or how many cities have a client, is one
+statement on the database, not every distinct row read to take its length.
+
+Rejected:
+
+- `_countDistinct` in `aggregate`: a second way to write it, and
+  `aggregate`'s `_count` counts the values that are not `null`.
+- SQL's `count(distinct field)`, which leaves out the `null`s: the count
+  would differ from the rows `findMany` keeps.
+- `distinct` on `exists`: it changes nothing.
+- `distinct` on the transports: see D-143.
+
+Example:
+
+```ts
+// Before: every distinct row read to be counted
+const authors = (await Post.findMany({ where, distinct: ['author'] }, as))
+	.length
+
+// From 1.1: one count on the database
+const authors = await Post.count({ where, distinct: ['author'] }, as)
 ```

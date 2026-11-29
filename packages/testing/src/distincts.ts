@@ -1,6 +1,7 @@
 // `distinct` in the contract (D-147): of the rows with the same keys, the
 // first in `orderBy`'s order, then `skip` and `take`; rows with no value
-// share a key, and a relation the caller cannot read is no relation.
+// share a key, and a relation the caller cannot read is no relation. `count`
+// counts those keys (D-421).
 import type { Adapter, Identity } from 'ultimabase'
 import { defineModel, master } from 'ultimabase'
 import { beforeEach, describe, expect, it } from 'vitest'
@@ -102,6 +103,17 @@ export function distincts(create: () => Adapter): void {
 				M,
 			)
 			expect(scores(both)).toStrictEqual([1, 2, 3, 4, 5, 6])
+		})
+
+		it('counts the keys findMany keeps, the rows with no value as one', async () => {
+			const region = ['region'] as const
+			expect(await Visit.count({ distinct: region }, M)).toBe(3)
+			const where = { score: { gte: 3 } }
+			expect(await Visit.count({ where, distinct: region }, M)).toBe(2)
+			expect(await Visit.count({ distinct: ['club'] }, M)).toBe(3)
+			expect(await Visit.count({ distinct: ['club'] }, user)).toBe(2)
+			const both = { distinct: ['region', 'club'] } as const
+			expect(await Visit.count(both, M)).toBe(6)
 		})
 	})
 }

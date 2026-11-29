@@ -351,14 +351,22 @@ export function compileFind(
 	return sql`select ${compileRows(catalog, read, undefined, committed).rows} as "rows"`
 }
 
+/** The rows `read` selects, or with `distinct` its keys (D-421), counted. */
 export function compileCount(
 	catalog: Catalog,
 	read: CountRead,
 	committed = false,
 ): Sql {
-	const filters = new Filters(catalog, { committed })
+	const compiler = new Compiler(catalog, committed)
+	const { filters } = compiler
 	const alias = filters.alias()
 	const table = catalog.table(read.model)
 	const where = filters.where(read.model, alias, read.where)
-	return sql`select cast(count(*) as integer) as "count" from ${sql.id(table.name)} as ${sql.id(alias)} where ${where}`
+	const rows = sql`${sql.id(table.name)} as ${sql.id(alias)} where ${where}`
+	const count = sql`select cast(count(*) as integer) as "count"`
+	if (read.distinct === undefined) return sql`${count} from ${rows}`
+	// `select distinct` holds two `null`s the same key.
+	const keys = read.distinct.map((key) => compiler.key(table, alias, key))
+	const counted = sql.id(filters.alias())
+	return sql`${count} from (select distinct ${sql.join(keys)} from ${rows}) as ${counted}`
 }
