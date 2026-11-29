@@ -130,12 +130,13 @@ describe("a test file on { database: 'declared' }", () => {
 		// The hook's insert into audit was undone with the create.
 		expect(await Entry.count({}, M)).toBe(0)
 		expect(await database.sql`select text from audit`).toEqual([])
-		// With an after hook, a create reads its row again (D-88).
+		// With an after hook, a create returns the row the hook gets (D-423),
+		// then reads it again (D-88).
 		expect(
 			await running.queries(async () =>
 				Entry.create({ data: { text: 'two' } }, M),
 			),
-		).toStrictEqual(['write Entry', 'find Entry', 'find Entry'])
+		).toStrictEqual(['write Entry', 'find Entry'])
 	})
 
 	it('fails the transaction it joins', async () => {
