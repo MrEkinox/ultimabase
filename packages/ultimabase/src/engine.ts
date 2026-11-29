@@ -12,6 +12,7 @@ import type { Context } from './query-context.ts'
 import { filtered, first, given, picked, shapedRows } from './query-context.ts'
 import { oneKeys, plan, restrict, uniqueWhere } from './query-args.ts'
 import { counted } from './virtual-read.ts'
+import { lockOf } from './query-lock.ts'
 import { entries, isObject, unknownKey } from './query-where.ts'
 import { QueryScope, planned } from './scope.ts'
 import type { Commit, Store } from './transaction.ts'
@@ -101,10 +102,11 @@ const distinctKeys = new Set([...manyKeys, 'distinct'])
 async function find(
 	context: Context,
 	store: Store,
-	args: unknown,
+	asked: unknown,
 	single: boolean,
 ): Promise<unknown> {
 	const { models, model, scope } = context
+	const { args, lock } = lockOf(asked)
 	const keys = single ? manyKeys : distinctKeys
 	const { read, shape, readable } = await planned(scope, () => ({
 		...plan(models, model, args, '', 'many', keys, scope),
@@ -113,10 +115,14 @@ async function find(
 	const take = read.take ?? 1
 	const limited = single ? { ...read, take: Math.sign(take) } : read
 	const distinct = single ? undefined : await distinctOf(context, args)
+	if (lock && distinct !== undefined) {
+		throw new InvalidQuery('lock', 'lock and distinct cannot be used together.')
+	}
 	const rows = await store.find({
 		model: model.name,
 		...restrict(limited, readable),
 		...(distinct && { distinct }),
+		...(lock && { lock: 'update' }),
 	})
 	if (single) return first(context, store, rows, shape, scope.access)
 	return shapedRows(context, store, rows, shape, scope.access)
@@ -125,9 +131,10 @@ async function find(
 async function findUnique(
 	context: Context,
 	store: Store,
-	args: unknown,
+	asked: unknown,
 ): Promise<unknown> {
 	const { models, model, scope } = context
+	const { args, lock } = lockOf(asked)
 	const found = given(args, model.name, ['where', ...oneKeys], ['where'])
 	const { read, shape, where } = await planned(scope, () => ({
 		...plan(models, model, picked(found), '', 'one', oneKeys, scope),
@@ -136,7 +143,12 @@ async function findUnique(
 			scope.readable(model.name),
 		),
 	}))
-	const rows = await store.find({ model: model.name, ...read, where })
+	const rows = await store.find({
+		model: model.name,
+		...read,
+		where,
+		...(lock && { lock: 'update' }),
+	})
 	return first(context, store, rows, shape, scope.access)
 }
 

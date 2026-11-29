@@ -25700,3 +25700,78 @@ const tag = await Tag.upsert(
 	as,
 )
 ```
+
+## D-418: A read locks the rows it finds with `lock: 'update'`
+
+Choice: `findUnique`, `findUniqueOrThrow`, `findFirst`, `findFirstOrThrow`
+and `findMany` take `lock: 'update'`, in server code only. The read locks
+the rows it finds until its transaction ends, as an `update` of them would:
+a write that comes after waits, and a locked read that comes after waits
+and then reads the row as committed.
+
+1. It runs inside `transaction()` or in a hook of a write, where a
+   transaction holds the lock. Anywhere else it throws: its own statement
+   would release the lock as it returns.
+2. It locks every row its `where` selects, in `id` order, whatever its
+   `take`, `orderBy` or `cursor`, as a locked write does (D-133): two
+   locked reads of the same rows wait for each other, not deadlock.
+3. PostgreSQL takes `for no key update`: a create that refers to the row
+   does not wait. `memory()` runs one transaction at a time, so the option
+   adds nothing there.
+4. Only `'update'` is taken, and never with `distinct`, whose statement
+   cannot lock: both are `INVALID_QUERY`. REST and GraphQL take no `lock`:
+   a client cannot hold rows.
+5. A value derived from another row stays right when each write meets the
+   other on one row, and every write locks in one order, parent then
+   children:
+   - a write of the parent locks the children it reads;
+   - a write of a child, which holds its own row already, reads the parent
+     without a lock: the parent's write waits on that row;
+   - a new child, which holds no row yet, locks its parent before it reads
+     it.
+
+Why: a generated mutation runs at read committed, so a hook that reads
+another row reads it as it was before a write beside it. A board's mask and
+a piece's move, at once, leave a piece visible under the new mask. A lock
+makes one of them wait for the other. The order matters: a moved piece that
+locked its board in `beforeUpdate` holds its own row first, and the board's
+write holds the board first; in a test on PostgreSQL 15 and 18, the two
+deadlocked (`40P01`), which fails one of them (D-179).
+
+A lock holds a row that exists. When a callback decides from a row that is
+not there yet, `isolation: 'serializable'` is the tool (D-179).
+
+Rejected: `writes: { isolation: 'serializable' }` on a model, which makes
+every write of it retry on conflict with its hooks' calls run again; a raw
+`select … for update` through `joining`, which `memory()` ignores; a
+`lock: 'delete'`, which no case needs yet.
+
+Next: a stored value derived from a many relation (#328) builds on this
+order; the Stripe plugin's `lockedAt` column, which locks a customer by
+writing it, becomes a locked read in its own change.
+
+Example:
+
+```ts
+// Before: the hooks read each other's row as it was, and a piece stayed
+// visible under the new mask
+afterUpdate: async ({ record }) => {
+	const pieces = await Piece.findMany({ where: { board: record.id } }, M)
+	for (const piece of pieces) await Piece.update(hidden(record, piece), M)
+},
+
+// From 1.1: the board's write locks the pieces it reads, so a piece that
+// moves meanwhile is read once it committed
+afterUpdate: async ({ record }) => {
+	const where = { board: record.id }
+	const pieces = await Piece.findMany({ where, lock: 'update' }, M)
+	for (const piece of pieces) await Piece.update(hidden(record, piece), M)
+},
+
+// And a new piece locks its board first
+beforeCreate: async ({ data }) => {
+	const where = { id: data.board }
+	const board = await Board.findUniqueOrThrow({ where, lock: 'update' }, M)
+	data.visible = visible(board.mask, data.cell)
+},
+```
