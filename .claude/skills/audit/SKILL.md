@@ -79,9 +79,11 @@ structure are not findings.
   since a release, the small changes of several small packages may share
   one agent.
 - A recorded decision (`docs/decisions.md`) is never a code finding: code
-  that follows it is right. Whether the decision itself is right is question
-  5, and its answer always goes to the user, with the decision's text, the
-  evidence and what changing it would cost; it is never fixed without them.
+  that follows it is right. Whether the decision itself is right is question 5. When changing it changes the public API, or trades security against
+  performance, the answer goes to the user, with the decision's text, the
+  evidence and what changing it would cost, and it is never changed without
+  them. When the change stays internal, the main session decides, records
+  the amendment before the code, and reports it.
   A finding against the code cites the decision it applies, as well.
 - What the tools already check is never a finding: formatting, types, lint,
   `any`, file length, line budgets, coverage, a `Breaking:` changeset
@@ -273,10 +275,11 @@ Split the real findings in three:
 - **Public:** the fix changes an export, a type, an option, a default, a
   route, a shape, an error or documented behaviour, or trades security
   against performance. Keep it for the user, with real before/after code.
-- **Decisions to revisit:** keep each for the user, with the decision's
-  text, the evidence, what changing it would change for a developer
-  (before/after code when it is public), and a recommendation: keep it,
-  amend it, or replace it.
+- **Decisions to revisit:** an internal one is decided now: keep it, or
+  amend it before the code as in step 7, and report it with its evidence.
+  A public one, or one that trades security against performance, is kept
+  for the user, with the decision's text, the evidence, before/after code,
+  and a recommendation: keep it, amend it, or replace it.
 
 A bug fix that brings the code back to what the documentation already says
 is internal.
@@ -288,14 +291,17 @@ In French (`CLAUDE.md`), short, the result first:
 - the findings, one line each, with their verdict and proof;
 - the internal fixes made, with their commits;
 - the public choices, each with before/after code and a recommendation;
-- the decisions to revisit, each with its evidence and a recommendation;
+- the internal decisions revisited, each with its evidence and what was
+  decided, with its commit;
+- the public decisions to revisit, each with its evidence and a
+  recommendation;
 - the benchmark table: case, reference, now, change;
 - the lines that could go, production and tests apart, and the fixes not
   worth doing, with why;
 - since a release, the release check: what is missing from the changesets.
 
-With public choices or decisions to revisit, wait for the user's answer and
-make the chosen fixes; without, start the next unit.
+With public choices or public decisions to revisit, wait for the user's
+answer and make the chosen fixes; without, start the next unit.
 
 ## 7. Fix
 
@@ -380,3 +386,14 @@ a step that cost more than it found. The skill improves one audit at a time.
 - The skill (2026-11-29): it only knew whole packages, and its order of
   packages had gone stale (`sentry` and `stripe` were missing). A scope is
   now a rule over `packages/` or over the commits since a tag, not a list.
+- `ultimabase` since 1.0.0 (2026-11-29): a probe of a race needs a control
+  that tells it apart: a savepoint mutation showed nothing until the upsert
+  read its row first, through a `beforeUpdate`, since an upsert's create
+  path does not begin the transaction. Prettier splits long lines, so a
+  mutation by `perl -pi` missed its line: use `perl -0pi` on the formatted
+  text, and check the diff before running. A mutation that survives can
+  show a redundant check rather than a missing test: D-429's count check was
+  removed, not tested. A decision's "Why" is checked against the adapters'
+  real schema: D-426 followed `one` keys for a database cascade that no
+  model's foreign key has. The maintainer decides only decisions that change
+  the public API; plumbing is decided, recorded and reported.
