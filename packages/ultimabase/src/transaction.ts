@@ -58,6 +58,8 @@ export type Open = {
 	readonly touched: Touched
 	/** Its writes and own statements so far: rows read before may be stale (D-329). */
 	writes: number
+	/** Each model's last write in it, as `writes` counted it; `*`, its own statements' (D-426). */
+	readonly wrote: Map<string, number>
 	/** Its runs that may race on a unique index, running (D-417). */
 	readonly sections: Set<Section>
 	/** The savepoints its runs took (D-417). */
@@ -107,9 +109,15 @@ function decoding(app: Running, store: Store): Store {
 	}
 }
 
+/** Counts a write, and the models whose rows it changes (D-329, D-426). */
+function counted(open: Open, changes: readonly { model: string }[]): void {
+	open.writes += 1
+	for (const { model } of changes) open.wrote.set(model, open.writes)
+}
+
 /** A write in the transaction, after it locks the bounded parents (D-242). */
 async function written(open: Open, write: Write): Promise<Row[]> {
-	open.writes += 1
+	counted(open, write.changes)
 	const tx = await begun(open)
 	await touch(open.app.resolved.models, tx, write, open.touched)
 	return tx.write(write)
@@ -130,7 +138,7 @@ function storeOf(open: Open, owner: boolean): Store {
 			if (!owner || open.tx !== undefined || bounded(resolved.models, write)) {
 				return written(open, write)
 			}
-			open.writes += 1
+			counted(open, write.changes)
 			stated(open.sections)
 			return adapter.write(write)
 		},
@@ -220,6 +228,7 @@ async function atomic<R>(
 		pending: new Set(),
 		touched: new Map(),
 		writes: 0,
+		wrote: new Map(),
 		sections: new Set(),
 		savepoints: 0,
 	}
@@ -369,8 +378,8 @@ export async function joining<R>(
 ): Promise<R> {
 	const open = opened.getStore()
 	if (open?.app.adapter === adapter) {
-		// It may write: the count changes as a write's does.
-		open.writes += 1
+		// It may write any row.
+		counted(open, [{ model: '*' }])
 		return joined(open, async () => run(await begun(open)))
 	}
 	const app = current()

@@ -16,6 +16,7 @@ import { byIds, isObject, normalizeWhere } from './query-where.ts'
 import { appLogger } from './running.ts'
 import { hooks as traces, traced } from './traced.ts'
 import type { Commit, Store } from './transaction.ts'
+import { changedSince } from './stale.ts'
 import { writesSoFar } from './transaction.ts'
 
 type HookName = (typeof hookNames)[number]
@@ -188,8 +189,8 @@ const most = 1000
 
 /**
  * The rows the hooks of `events` get, read a few at a time and twice as many
- * each time while no hook writes; after a write, which may change them, the
- * next row is read alone (D-329). Those the write returned come first (D-423).
+ * each time while no hook writes; after a write that may change them, the
+ * next row is read alone (D-329, D-426). Those the write returned come first (D-423).
  */
 function rowsOf(store: Store, events: readonly Event[], seed?: Rows): RowOf {
 	let model = seed && events[0]?.model
@@ -198,7 +199,7 @@ function rowsOf(store: Store, events: readonly Event[], seed?: Rows): RowOf {
 	let size = 1
 	return async (event, at) => {
 		const now = writesSoFar()
-		const fresh = now !== undefined && now === stamp
+		const fresh = !changedSince(stamp, event.model)
 		if (fresh && model === event.model && rows.has(event.id)) {
 			return rows.get(event.id)
 		}

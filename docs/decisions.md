@@ -20197,6 +20197,8 @@ Rejected:
 
 ## D-329: The rows of many `after*` hooks are read a few at a time
 
+Amended by D-426.
+
 Choice: `createMany`, `updateMany` and a nested write read the rows their
 `after*` and `*Commit` hooks get (D-88) a few at a time: one row, then
 twice as many each time, 1000 at most, the later rows of the same model in
@@ -25974,6 +25976,8 @@ Rejected:
 
 ## D-423: A write returns the row its `after*` hook gets
 
+Amended by D-426.
+
 Choice: internal; amends how D-329 reads the row of one `after*` hook.
 
 1. A create or an update of one row whose model has an `after*` hook (not a
@@ -26103,3 +26107,37 @@ Rejected:
 - Keeping the guard on the models whose rules open a write only: the same
   speed for the others, two ways to refuse the same write, and a rule that
   never works still starts.
+
+## D-426: A row is stale only after a write that may change it
+
+Choice: internal; amends D-329 and D-423 point 3.
+
+1. The open transaction notes, for each model, its last write that
+   changes rows of it, and its last own statement (`database.sql`, D-137).
+2. A row read in it is stale after a write to its model, or to a model its
+   `one` keys follow, as far as they go, since a database cascade may
+   delete or re-key it; and after an own statement. A write to any other
+   model leaves it as read.
+3. The rows of the `after*` hooks are read as D-329 says, a row going stale
+   as point 2 says: hooks that write another model, as those that enqueue a
+   job or log an action, keep reading a few rows at a time.
+4. A create or an update of one row whose `after*` hooks left its row as
+   point 2 says gives the caller the row the write returned (D-423), when
+   the caller reads no relation or `_count`: the read after the hooks goes.
+
+Why: D-329 made every earlier row stale after any write, so a hook that
+writes another model, as one that enqueues a job or attaches a file, cost
+its row one more read, and a `createMany` with such a hook read its rows one
+at a time. On PostgreSQL, 200 runs: a job enqueued in an hour goes from 5–6
+statements and 3.08 ms to 4–5 and 2.45 ms, a run due now from 8 and 5.71 ms
+to 7 and 5.02 ms, a create with an uploaded file from 6 and 4.14 ms to 5 and
+3.39 ms, a create whose `afterCreate` writes nothing from 4 and 2.15 ms to 3
+and 1.49 ms. A `createMany` of 1000 rows whose hook creates another model's
+row goes from 2003 statements and 1474 ms to 1013 and 838 ms. A cascade
+follows only `one` keys, and an own statement may write anything, so the
+rows these may change are still read again.
+
+Rejected:
+
+- Noting the rows each write changes, not its model: a filter's rows are
+  known only to the database.

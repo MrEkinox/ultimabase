@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it } from 'vitest'
 import type { Read } from './index.ts'
 import { defineApp, defineModel, master, memory } from './index.ts'
 import { query } from './engine.ts'
+import { joining } from './transaction.ts'
 
 const M = { as: master }
 const seen: { title: string; note: string | null }[] = []
@@ -76,14 +77,49 @@ const Stamp = defineModel({
 	},
 })
 
+/** A model with no key, which the hooks of `Log` and `Tag` write. */
+const Trace = defineModel({
+	name: 'Trace',
+	fields: (f) => ({ text: f.string() }),
+})
+
+/** What the hook of `Log` does besides writing a `Trace`. */
+let own: 'sql' | undefined
+
+const Log = defineModel({
+	name: 'Log',
+	fields: (f) => ({ text: f.string() }),
+}).with({
+	hooks: {
+		afterCreate: async ({ record }) => {
+			await query('Trace', 'create', { data: { text: record.text } }, M)
+			if (own === 'sql') await joining(database, async () => undefined)
+		},
+	},
+})
+
+const Tag = defineModel({
+	name: 'Tag',
+	fields: (f) => ({ note: f.one(() => Note) }),
+}).with({
+	hooks: {
+		afterCreate: async ({ record }) => {
+			const where = { id: { equals: record.note.id } }
+			await query('Note', 'updateMany', { where, data: { note: 't' } }, M)
+		},
+	},
+})
+
 let app: ReturnType<typeof defineApp>
+let database: ReturnType<typeof memory>
 
 beforeEach(async () => {
 	seen.length = 0
 	reads.length = 0
 	committed.length = 0
 	touch = undefined
-	const database = memory()
+	own = undefined
+	database = memory()
 	const begin = database.begin.bind(database)
 	database.begin = async (options) => {
 		const tx = await begin(options)
@@ -94,7 +130,10 @@ beforeEach(async () => {
 		}
 		return tx
 	}
-	app = defineApp({ database, models: [Note, Pin, Mark, Stamp] })
+	app = defineApp({
+		database,
+		models: [Note, Pin, Mark, Stamp, Trace, Log, Tag],
+	})
 	await app.start()
 })
 afterEach(async () => {
@@ -157,4 +196,36 @@ it('gives a commit hook the row the write returns, when it is whole', async () =
 	await Stamp.create({ data: { note: { connect: { id: note.id } } } }, M)
 	expect(reads).toHaveLength(1)
 	expect(committed).toEqual(['a', 'b', { id: note.id }])
+})
+
+it('keeps the rows read when a hook writes another model (D-426)', async () => {
+	await Log.createMany(
+		{ data: titles(7).map(({ title }) => ({ text: title })) },
+		M,
+	)
+	// 1, 2 and 4 rows, as when no hook writes.
+	expect(reads).toHaveLength(3)
+	reads.length = 0
+	const log = await Log.create({ data: { text: 'x' } }, M)
+	expect(log).toMatchObject({ text: 'x' })
+	expect(reads).toHaveLength(0)
+	expect(await Trace.count({}, M)).toBe(8)
+})
+
+it('reads a row again after a write to a model its key follows, or an own statement', async () => {
+	const note = await Note.create({ data: { title: 'n' } }, M)
+	reads.length = 0
+	await Tag.create({ data: { note: { connect: { id: note.id } } } }, M)
+	expect(reads.filter(({ model }) => model === 'Tag')).toHaveLength(1)
+	reads.length = 0
+	own = 'sql'
+	await Log.create({ data: { text: 'y' } }, M)
+	expect(reads.filter(({ model }) => model === 'Log')).toHaveLength(1)
+})
+
+it('reads a row again for a count its hook did not change', async () => {
+	const pins = { create: [{ label: 'x' }, { label: 'y' }] }
+	const data = { title: 'n', pins }
+	const note = await Note.create({ data, include: { _count: true } }, M)
+	expect(note._count).toEqual({ pins: 2 })
 })
