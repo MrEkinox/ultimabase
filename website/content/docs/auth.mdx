@@ -136,8 +136,10 @@ the user's row, the `client` with its `address` (`undefined` from server
 code) and the method's name, as `'password'`.
 
 It runs in the session's transaction: a throw opens no session, sets no
-cookie and rolls back what it wrote. An application bans a user and records
-every sign-in:
+cookie and rolls back what it wrote. A refused sign-up leaves no user, so
+the same email can sign up again; a refused password change keeps the new
+password, and the user is signed out everywhere. An application bans a user
+and records every sign-in:
 
 <include cwd meta='title="src/moderation.ts"'>
 	../examples/password-sign-in/src/moderation.ts#on-sign-in
