@@ -190,6 +190,26 @@ it('uploads and checks the files from server code', async () => {
 	//#endregion
 })
 
+it('copies a file, which outlives the post it was read from', async () => {
+	const as = { as: master }
+	const notes = await attachment('notes.txt', 'Bring the slides.')
+	const data = { title: 'Hi', attachments: [notes] }
+	const post = await Post.create({ data }, as)
+	//#region copy
+	// A file of its own, here for a post that keeps it: deleting the first
+	// post does not delete it.
+	const { id } = await files.copy(notes, {
+		for: 'Post.attachments',
+		as: master,
+	})
+	const kept = { title: 'Kept', attachments: [id] }
+	const { attachments } = await Post.create({ data: kept }, as)
+	//#endregion
+	await Post.delete({ where: { id: post.id } }, as)
+	const copied = await fetch(attachments[0]?.url ?? '')
+	expect(await copied.text()).toBe('Bring the slides.')
+})
+
 it('refreshes a field after a deploy that adds a key', async () => {
 	//#region refresh
 	// After a deploy that adds a key to the cover's `inline` or `variants`:

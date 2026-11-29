@@ -346,6 +346,12 @@ export interface Transaction {
 	 */
 	aggregate(read: AggregateRead): Promise<unknown[][]>
 	write(write: Write): Promise<Row[]>
+	/**
+	 * Runs `run` after a savepoint: if it throws, the transaction rolls back
+	 * to it, its writes after the savepoint undone, and goes on (D-417). An
+	 * adapter without it keeps a create's unique violation an error.
+	 */
+	savepoint?<R>(run: () => Promise<R>): Promise<R>
 	commit(): Promise<void>
 	rollback(): Promise<void>
 }
@@ -354,7 +360,10 @@ export interface Transaction {
 export type BeginOptions = { readonly isolation?: 'serializable' }
 
 /** A storage adapter: its own slot, not a plugin (D-02, D-73). */
-export interface Adapter extends Omit<Transaction, 'commit' | 'rollback'> {
+export interface Adapter extends Omit<
+	Transaction,
+	'savepoint' | 'commit' | 'rollback'
+> {
 	/**
 	 * Connects; the kernel then syncs or checks the tables (D-105). `logger`
 	 * is the kernel's, for what the adapter reports (D-140). With `feed`, each

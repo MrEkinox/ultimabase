@@ -21,6 +21,8 @@ import { bounded, checkSizes, touch } from './sizes.ts'
 import { refused } from './write-target.ts'
 import { readsOver, stopSharing } from './live-shared.ts'
 import { logFailure } from './traced.ts'
+import type { Section } from './section.ts'
+import { stated } from './section.ts'
 
 /** What a query reads and writes through. */
 export type Store = Pick<
@@ -37,7 +39,7 @@ export type Store = Pick<
 /** A `*Commit` hook, run once the transaction commits (D-15). */
 export type Commit = () => Promise<void>
 
-type Open = {
+export type Open = {
 	readonly app: Running
 	/** Begun by the first query (D-99). */
 	tx: Promise<Transaction> | undefined
@@ -46,12 +48,20 @@ type Open = {
 	failure: { readonly error: unknown } | undefined
 	/** Run again on a conflict (D-179). */
 	readonly serializable: boolean
+	/** The attempt before conflicted on a raced create: it runs as is (D-417). */
+	readonly raced: boolean
+	/** Opened for one statement, which runs again whole on a race (D-417). */
+	readonly owner: boolean
 	/** Its queries still running: it ends once they settle (D-208). */
 	readonly pending: Set<Promise<unknown>>
 	/** The parents of a bounded `many` its writes touched (D-242). */
 	readonly touched: Touched
 	/** Its writes and own statements so far: rows read before may be stale (D-329). */
 	writes: number
+	/** Its runs that may race on a unique index, running (D-417). */
+	readonly sections: Set<Section>
+	/** The savepoints its runs took (D-417). */
+	savepoints: number
 }
 
 /** A serializable transaction's attempts before `CONFLICT` (D-183). */
@@ -63,6 +73,7 @@ const spread = 20
 const opened = new AsyncLocalStorage<Open>()
 
 async function begun(open: Open): Promise<Transaction> {
+	stated(open.sections)
 	open.tx ??= open.serializable
 		? open.app.adapter.begin({ isolation: 'serializable' })
 		: open.app.adapter.begin()
@@ -120,6 +131,7 @@ function storeOf(open: Open, owner: boolean): Store {
 				return written(open, write)
 			}
 			open.writes += 1
+			stated(open.sections)
 			return adapter.write(write)
 		},
 	})
@@ -194,7 +206,7 @@ async function rollback(open: Open): Promise<void> {
 async function atomic<R>(
 	app: Running,
 	run: (open: Open) => Promise<R>,
-	serializable = false,
+	{ serializable = false, raced = false, owner = false } = {},
 ): Promise<R> {
 	stopSharing()
 	const open: Open = {
@@ -203,9 +215,13 @@ async function atomic<R>(
 		commits: [],
 		failure: undefined,
 		serializable,
+		raced,
+		owner,
 		pending: new Set(),
 		touched: new Map(),
 		writes: 0,
+		sections: new Set(),
+		savepoints: 0,
 	}
 	let result: R
 	try {
@@ -249,6 +265,9 @@ export function writesSoFar(): number | undefined {
 	return opened.getStore()?.writes
 }
 
+/** The open transaction, if any. */
+export const openNow = (): Open | undefined => opened.getStore()
+
 /** A read: in the open transaction, else straight on the adapter. */
 export async function reading<R>(
 	app: Running,
@@ -280,7 +299,9 @@ export async function writing<R>(
 	if (open !== undefined) {
 		return joined(open, async () => run(storeOf(open, false), open.commits))
 	}
-	return atomic(app, async (own) => run(storeOf(own, true), own.commits))
+	return atomic(app, async (own) => run(storeOf(own, true), own.commits), {
+		owner: true,
+	})
 }
 
 /**
@@ -289,11 +310,14 @@ export async function writing<R>(
  * an index page drift apart (D-183).
  */
 async function retried<R>(app: Running, run: () => Promise<R>): Promise<R> {
+	let raced = false
 	for (let attempt = 1; ; attempt += 1) {
 		try {
-			return await atomic(app, run, true)
+			return await atomic(app, run, { serializable: true, raced })
 		} catch (error) {
 			if (!(error instanceof Conflict)) throw error
+			// A raced create's unique violation (D-417): it does not race again.
+			raced = error.cause instanceof PublicError
 			if (attempt === attempts) {
 				throw new PublicError(
 					'CONFLICT',
