@@ -106,24 +106,29 @@ describe('the sign-in limit', () => {
 		})
 	})
 
-	it('lets a nearby address fail on every account, ten times each (D-405)', async () => {
-		await server()
-		for (const address of [
-			'10.0.0.5',
-			'100.64.0.1',
-			'169.254.1.1',
-			'fd00::1',
-			'fe80::1',
-			'::ffff:127.0.0.1',
-		]) {
+	it.for([
+		'10.0.0.5',
+		'100.64.0.1',
+		'169.254.1.1',
+		'fd00::1',
+		'fe80::1',
+		'::ffff:127.0.0.1',
+	])(
+		'lets the nearby address %s fail on every account (D-405)',
+		async (address) => {
+			await server()
 			for (let failure = 0; failure < 100; failure += 1) {
 				await fail(`user${failure}@example.com`, address)
 			}
 			expect(await fail('ada@example.com', address)).toMatchObject({
 				code: 'INVALID_CREDENTIALS',
 			})
-		}
-		for (let failure = 1; failure < 10; failure += 1) {
+		},
+	)
+
+	it('lets a nearby address fail ten times on one account (D-405)', async () => {
+		await server()
+		for (let failure = 0; failure < 10; failure += 1) {
 			await fail('ada@example.com', '10.0.0.5')
 		}
 		expect(await fail('ada@example.com', '10.0.0.5')).toMatchObject(tooMany)
