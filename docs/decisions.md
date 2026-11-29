@@ -25980,7 +25980,7 @@ Rejected:
 
 ## D-423: A write returns the row its `after*` hook gets
 
-Amended by D-426.
+Amended by D-426 and D-429.
 
 Choice: internal; amends how D-329 reads the row of one `after*` hook.
 
@@ -26114,6 +26114,8 @@ Rejected:
 
 ## D-426: A row is stale only after a write that may change it
 
+Amended by D-429.
+
 Choice: internal; amends D-329 and D-423 point 3.
 
 1. The open transaction notes, for each model, its last write that
@@ -26201,3 +26203,31 @@ Rejected:
 - A savepoint for every write in a statement's transaction: an upsert that
   reads its row first, for a `beforeUpdate` or a rule, begins the
   transaction before its create, and would pay two round trips more.
+
+## D-429: A hook gets a copy of the row its write returned
+
+Choice: internal; amends D-423 point 2 and D-426 point 4.
+
+1. An `after*` or `*Commit` hook that gets the row its write returned gets
+   a copy of it: a list, a json value or a date it changes in place is not
+   the caller's, and the caller's changes to its result are not the hook's.
+2. That row stands for the hook while no write counted after the write
+   itself, the count it took when it was sent, not when it came back: a
+   write beside it in the transaction (D-208) that lands while the write's
+   answer travels makes the hook read the row again.
+
+Why: D-426 point 4 gave the caller the row object the hooks got, and D-423
+point 4 gave a commit hook the row the caller got; the record a hook gets
+copies the row's fields, not their values. A hook that set a date in place
+changed what the caller got, never what was stored, and a caller that did
+so inside `transaction()` changed what the commit hook sent on. The count
+taken when the write came back missed a write to the same row that landed
+in between, and the hook decided from the row without it. The copy costs
+about 4.5 µs for a row of ten fields, against the 0.6 ms the reuse saves.
+
+Rejected:
+
+- Copying the record of every hook: rows read for the hooks are shared
+  with nobody, and a `createMany` of 1000 rows would copy each.
+- Copying the caller's result: a hook changes the row before the caller
+  gets it, so the copy would hold the hook's change.

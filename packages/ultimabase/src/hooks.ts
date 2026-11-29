@@ -182,7 +182,8 @@ export function settles(events: readonly Event[]): boolean {
 
 /** The row of an event, as written, `undefined` once deleted. */
 type RowOf = (event: Event, at: number) => Promise<Row | undefined>
-type Rows = readonly Row[]
+/** The rows a write returned, and the count of writes they stand for. */
+type Seed = { readonly rows: readonly Row[]; stamp: number | undefined }
 
 /** The most rows read at once for the `after*` hooks (D-329). */
 const most = 1000
@@ -192,16 +193,18 @@ const most = 1000
  * each time while no hook writes; after a write that may change them, the
  * next row is read alone (D-329, D-426). Those the write returned come first (D-423).
  */
-function rowsOf(store: Store, events: readonly Event[], seed?: Rows): RowOf {
+function rowsOf(store: Store, events: readonly Event[], seed?: Seed): RowOf {
 	let model = seed && events[0]?.model
-	let rows = new Map<string, Row | undefined>(seed?.map((r) => [r.id, r]))
-	let stamp = seed && writesSoFar()
+	let rows = new Map<string, Row | undefined>(seed?.rows.map((r) => [r.id, r]))
+	let stamp = seed?.stamp
 	let size = 1
 	return async (event, at) => {
 		const now = writesSoFar()
 		const fresh = !changedSince(stamp, event.model)
 		if (fresh && model === event.model && rows.has(event.id)) {
-			return rows.get(event.id)
+			const row = rows.get(event.id)
+			// The caller gets the rows written: a hook gets copies (D-429).
+			return row && seed?.rows.includes(row) ? structuredClone(row) : row
 		}
 		if (!fresh) size = 1
 		const ids = new Set([event.id])
@@ -250,7 +253,7 @@ export async function settle(
 	caller: Caller,
 	events: readonly Event[],
 	commits: Commit[],
-	written?: Rows,
+	written?: Seed,
 ): Promise<void> {
 	const rowOf = rowsOf(store, events, written)
 	for (const [at, event] of events.entries()) {
