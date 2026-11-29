@@ -205,6 +205,37 @@ describe('files.copy', () => {
 		).rejects.toMatchObject({ code: 'ACCESS_DENIED' })
 	})
 
+	it('answers a source purged while it copies as a missing file', async () => {
+		const { storage } = await start()
+		const copy = storage.copy.bind(storage)
+		const get = storage.get.bind(storage)
+		/** What the sweep of another process does: it releases the file,
+		 * deletes its object, then its row once `done`. */
+		const purged = async (id: string, done: boolean) => {
+			const where = { id }
+			const blob = await blobOf(id)
+			await FilesBlob.update({ where, data: { state: 'released' } }, M)
+			await storage.delete(blob.key)
+			if (done) await FilesBlob.delete({ where }, M)
+		}
+		const missing = { code: 'NOT_FOUND' }
+		// To a field that reads no body, the storage copies it, its row gone.
+		const unread = await posted()
+		vi.spyOn(storage, 'copy').mockImplementationOnce(async (from, to) => {
+			await purged(unread, true)
+			return copy(from, to)
+		})
+		await expect(copied(unread, alice)).rejects.toMatchObject(missing)
+		// To one that reads it, the body is read, its row still released.
+		const read = await posted()
+		vi.spyOn(storage, 'get').mockImplementationOnce(async (key) => {
+			await purged(read, false)
+			return get(key)
+		})
+		const cover = { for: 'Post.cover', as: alice }
+		await expect(files.copy(read, cover)).rejects.toMatchObject(missing)
+	})
+
 	it('deletes its row when the storage fails to copy', async () => {
 		const { storage } = await start()
 		const source = await posted()

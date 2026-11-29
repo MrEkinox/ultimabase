@@ -61,6 +61,9 @@ async function readable(
 	}
 }
 
+const notFound = (id: string) =>
+	new PublicError('NOT_FOUND', `No file ${id} to copy.`)
+
 /** The file `id`, or `NOT_FOUND` when it is none the caller reads. */
 async function sourceOf(
 	id: string,
@@ -75,7 +78,14 @@ async function sourceOf(
 	) {
 		return blob
 	}
-	throw new PublicError('NOT_FOUND', `No file ${id} to copy.`)
+	throw notFound(id)
+}
+
+/** A copy whose source another process purged meanwhile fails as missing. */
+async function failed(source: Blob, error: unknown): Promise<never> {
+	const now = await FilesBlob.findUnique({ where: { id: source.id } }, M)
+	if (now === null || now.state === 'released') throw notFound(source.id)
+	throw error
 }
 
 async function bodyOf(key: string): Promise<FileBody> {
@@ -127,9 +137,13 @@ export async function copy(
 		const { name, type, size } = source
 		const options = { for: args.for, name, type, as: identity }
 		const ready = await admitted(caller, size, options)
-		if (!buffers(ready.field)) {
-			return copiedAs(source, ready, args.for, identity)
+		try {
+			if (!buffers(ready.field)) {
+				return await copiedAs(source, ready, args.for, identity)
+			}
+			return await written(ready, await bodyOf(source.key), size, options)
+		} catch (error) {
+			return failed(source, error)
 		}
-		return written(ready, await bodyOf(source.key), size, options)
 	})
 }
