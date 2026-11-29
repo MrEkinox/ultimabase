@@ -10,7 +10,7 @@ import type {
 } from './definition.ts'
 import { fieldBuilders, fieldDefinitions, pluginEntries } from './definition.ts'
 import type { Command } from './plugin-code.ts'
-import { inCommand } from './plugin-code.ts'
+import { hooksFor, inCommand } from './plugin-code.ts'
 import { isObject, systemFields } from './query-where.ts'
 import { deprecatable } from './described.ts'
 import { Refused } from './errors.ts'
@@ -174,7 +174,8 @@ export function usedBy(
 			addFields(model, built, fields, owners, code.name)
 		}
 		const given = { name: model, queries, options, plugins: code.plugins }
-		uses.push({ code, model: Object.freeze(given) })
+		const frozen = Object.freeze(given)
+		uses.push({ code, model: frozen, hooks: hooksFor(code, frozen) })
 	}
 	const redirecting = uses.filter((each) => each.code.redirect !== undefined)
 	if (redirecting.length > 1) {
@@ -225,7 +226,8 @@ export function installedUses(
 		)
 		.map((code) => {
 			const model = { name, queries, options: {}, plugins: code.plugins }
-			return { code, model: Object.freeze(model) }
+			const frozen = Object.freeze(model)
+			return { code, model: frozen, hooks: hooksFor(code, frozen) }
 		})
 	return [...definition.uses, ...implicit].toSorted((a, b) => at(a) - at(b))
 }

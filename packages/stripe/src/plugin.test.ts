@@ -4,7 +4,7 @@
 import { httpPlugin } from '@ultimabase/http'
 import { jobsPlugin } from '@ultimabase/jobs'
 import { runJobs } from '@ultimabase/testing'
-import { defineApp, defineEnum, defineModel, memory } from 'ultimabase'
+import { allow, defineApp, defineEnum, defineModel, memory } from 'ultimabase'
 import { quietRuns } from 'ultimabase/internal'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
@@ -75,6 +75,7 @@ async function started(
 /** Starts an application whose stripePlugin gets these wrong options. */
 const wrong = (options: object) => started([User], options)
 
+const payer = () => User
 const Team = defineModel({
 	name: 'Team',
 	fields: (f) => ({ name: f.string() }),
@@ -181,6 +182,34 @@ describe('stripePlugin’s start', () => {
 		await expect(started([Subscription])).rejects.toThrow(
 			'Subscription.payer: its target is not in models.',
 		)
+	})
+
+	it('refuses a billing model whose access opens a create or an update', async () => {
+		const opened = {
+			OpenAll: defineSubscription({ name: 'OpenAll', payer }).with({
+				access: allow.public,
+			}),
+			OpenWrite: definePurchase({ name: 'OpenWrite', payer }).with({
+				access: { read: allow.public, write: allow.public },
+			}),
+			OpenUpdate: defineBalance({ name: 'OpenUpdate', owner: payer }).with({
+				access: { update: ({ caller }) => caller.kind === 'user' },
+			}),
+		}
+		for (const [name, model] of Object.entries(opened)) {
+			await expect(started([User, model])).rejects.toThrow(
+				`${name}: only the Stripe plugin creates and updates it, so its access has no create, update or write rule, as { read: … }.`,
+			)
+		}
+		// Reading and deleting stay the application's rules (D-425).
+		const closed = defineSubscription({ name: 'Closed', payer }).with({
+			access: {
+				read: allow.public,
+				write: allow.readOnly,
+				delete: allow.public,
+			},
+		})
+		await expect(started([User, closed])).resolves.toBeUndefined()
 	})
 
 	it('refuses credits owned by another model than the purchases’ payer', async () => {

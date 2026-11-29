@@ -52,6 +52,17 @@ export async function returned(
 	)
 }
 
+/** Whether `read` returns every scalar field and stored `one` key. */
+function whole(model: Context['model'], read: Nested): boolean {
+	const unread = [...model.fields.values()].filter(
+		(f) => read.fields?.includes(f.name) === false,
+	)
+	const stored = unread.some(
+		(f) => f.kind === 'scalar' || (f.kind === 'one' && f.stored),
+	)
+	return !read.include && !read.count && !stored
+}
+
 /**
  * Runs the plan, then the `after*` hooks. The written row comes back even
  * when a read rule or `beforeFind` would hide it (D-86, D-88).
@@ -76,7 +87,8 @@ async function written(
 	checks.push(...ruled.before, ...within)
 	const read = { model: model.name, ...at.read, where: at.where }
 	const again = rereads(events)
-	// An `after*` hook gets the row as stored: the write returns it (D-423).
+	// A hook gets the row as stored: the write returns it (D-423).
+	const seeds = again || whole(model, at.read)
 	const write = {
 		checks: checks.map(({ check }) => check),
 		changes,
@@ -90,7 +102,7 @@ async function written(
 		checks,
 	)
 	await ruled.verify(store)
-	await settle(store, scope.caller, events, commits, again ? rows : undefined)
+	await settle(store, scope.caller, events, commits, seeds ? rows : undefined)
 	// An `after*` hook may have changed the rows: read them again (D-88).
 	const result = again ? await store.find(read) : rows
 	return first(context, store, result, at.shape, scope.access)

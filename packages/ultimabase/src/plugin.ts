@@ -207,6 +207,13 @@ type Needs<K extends 'requires' | 'optional', N extends string> = [N] extends [
 	? { readonly [P in K]?: never }
 	: { readonly [P in K]: { readonly [X in N]: PluginFn<X> } }
 
+type Hooks<T extends PluginTypes> = PluginHooks<
+	Own<T>,
+	EntryOptions<T>,
+	Apis<T>,
+	keyof ForModel<T, Own<T>>['commands'] & string
+>
+
 /** What a plugin's author writes (D-57). */
 export type PluginDefinition<T extends PluginTypes> = {
 	readonly name: T['name']
@@ -214,13 +221,13 @@ export type PluginDefinition<T extends PluginTypes> = {
 	readonly manifest?: Manifest
 	/** The model that lists it in its `use` is the user model (D-189). */
 	readonly userModel?: true
-	/** The hooks it runs on each model that uses it. */
-	readonly hooks?: PluginHooks<
-		Own<T>,
-		EntryOptions<T>,
-		Apis<T>,
-		keyof ForModel<T, Own<T>>['commands'] & string
-	>
+	/**
+	 * The hooks it runs on each model that uses it, or a function of that
+	 * model that returns them, called once per model (D-424).
+	 */
+	readonly hooks?:
+		| Hooks<T>
+		| ((model: PluginModel<Own<T>, EntryOptions<T>, Apis<T>>) => Hooks<T>)
 	readonly redirect?: PluginRedirects<Own<T>, EntryOptions<T>, Apis<T>>
 	/** Runs once when the application starts (D-15). */
 	readonly start?: (context: PluginContext<T>) => void | Promise<void>

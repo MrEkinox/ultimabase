@@ -96,7 +96,7 @@ export type PluginCode = {
 	readonly userModel: boolean
 	readonly requires: readonly string[]
 	readonly optional: readonly string[]
-	readonly hooks: { readonly [hook: string]: Function | undefined }
+	readonly hooks: PluginUse['hooks'] | Function
 	readonly redirect: Function | undefined
 	readonly commands: Function | undefined
 	readonly api: Function | undefined
@@ -134,6 +134,7 @@ export type PluginRecord = {
 /** A plugin in a model's `use`, and what its code gets of the model. */
 export type PluginUse = {
 	readonly code: PluginCode
+	readonly hooks: { readonly [hook: string]: Function | undefined }
 	readonly model: {
 		readonly name: string
 		readonly queries: object

@@ -56,27 +56,27 @@ export const User = defineModel({
 export const Plan = defineEnum('Plan', ['pro', 'team', 'legacy'])
 export const Period = defineEnum('Period', ['monthly', 'yearly'])
 export const Pack = defineEnum('Pack', ['gemPack'])
-// Public, so that only the plugin's hooks keep a user from writing them.
+// Read and deleted by anyone: only the plugin creates and updates them (D-425).
 export const Subscription = defineSubscription({
 	name: 'Subscription',
 	payer: () => User,
 	product: Plan,
 	price: Period,
-}).with({ access: allow.public })
+}).with({ access: { read: allow.public, delete: allow.public } })
 export const Purchase = definePurchase({
 	name: 'Purchase',
 	payer: () => User,
 	product: Pack,
 	fields: (f) => ({ note: f.string({ optional: true }) }),
-}).with({ access: allow.public })
+}).with({ access: { read: allow.public, delete: allow.public } })
 export const Balance = defineBalance({
 	name: 'Balance',
 	owner: () => User,
-}).with({ access: allow.public })
+}).with({ access: { read: allow.public, delete: allow.public } })
 export const CreditHistory = defineCreditHistory({
 	name: 'CreditHistory',
 	owner: () => User,
-}).with({ access: allow.public })
+}).with({ access: { read: allow.public, delete: allow.public } })
 
 export const gems = defineCredit({ key: 'gems' })
 export const pro = defineProduct({

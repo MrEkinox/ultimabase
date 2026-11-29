@@ -9,6 +9,7 @@ import {
 	expect,
 	expectTypeOf,
 	it,
+	onTestFinished,
 	vi,
 } from 'vitest'
 import { gatewayOf } from './accounts.ts'
@@ -38,6 +39,12 @@ afterEach(() => {
 const { app, fake, lines } = billingApp()
 const test = billingTest(app)
 
+/** Once `count` stored events are processed. */
+const processed = (count: number) =>
+	vi.waitFor(async () => {
+		const where = { processedAt: { not: null } }
+		expect(await StripeEvent.count({ where }, master)).toBe(count)
+	})
 const signUp = () => User.create({ data: { email: 'ada@example.com' } }, M)
 const delivered = async () => {
 	await fake.deliver(test.url)
@@ -118,12 +125,33 @@ describe('the webhook', () => {
 		const ada = await signUp()
 		const url = await stripe.checkout({ payer: ada, product: team, ...urls })
 		fake.pay(url)
-		// Stripe answers slowly: the next events arrive while a sync reads.
+		// The first event's sync reads Stripe while the next two arrive, one
+		// after the other: two at once may each add a run (D-365 point 6).
 		const gateway = gatewayOf(fake.secret)
+		const { promise: reading, resolve: begin } = Promise.withResolvers<void>()
+		const customerOf = gateway.customerOf.bind(gateway)
+		let events = 0
+		const ofSpy = vi
+			.spyOn(gateway, 'customerOf')
+			.mockImplementation(async (type, id) => {
+				const turn = events++
+				if (turn > 0) await reading.then(() => processed(turn))
+				return customerOf(type, id)
+			})
 		const read = gateway.readCustomer.bind(gateway)
-		vi.spyOn(gateway, 'readCustomer').mockImplementation(async (id) => {
-			await new Promise((resolve) => setTimeout(resolve, 50))
-			return read(id)
+		let syncs = 0
+		const readSpy = vi
+			.spyOn(gateway, 'readCustomer')
+			.mockImplementation(async (id, what) => {
+				if (syncs++ === 0) {
+					begin()
+					await processed(3)
+				}
+				return read(id, what)
+			})
+		onTestFinished(() => {
+			ofSpy.mockRestore()
+			readSpy.mockRestore()
 		})
 		await fake.deliver(test.url)
 		expect(await StripeEvent.count({}, master)).toBe(3)

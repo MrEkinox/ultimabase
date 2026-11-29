@@ -131,6 +131,15 @@ reads its own:
 - the `plugins` it needs;
 - `command`, the plugin's command the operation came through.
 
+`hooks` may also be a function of the model, called once for each model
+that uses the plugin with its `name`, `queries`, `options` and `plugins`,
+which returns that model's hooks. A model it gives no `beforeUpdate`,
+`afterUpdate` or `afterUpdateCommit` updates its rows without reading them
+first.
+
+Given `({ name }) => name === 'Invoice' ? { afterUpdate: sendReceipt } : {}`,
+the plugin hooks the updates of `Invoice` alone.
+
 <include cwd meta='title="src/plugins/publishing.ts"'>
 	../examples/plugins/src/plugins/publishing.ts#hooks
 </include>
@@ -640,7 +649,7 @@ definition required, as `addedFields` or `api`.
 | `models`       | `defineModel` values                          | Its own models.                                                                             |
 | `addedFields`  | `(f, options) => fields`                      | The fields of `addedFields`, built for each model.                                          |
 | `addedIndexes` | `{ fields, unique?, contains?: true }[]`      | Indexes on its added fields; `contains` is a trigram index.                                 |
-| `hooks`        | `{ beforeFind?, beforeCreate?, … }`           | Run on each model that uses it, before the model's own.                                     |
+| `hooks`        | `{ beforeFind?, … }` or `(model) => hooks`    | Run on each model that uses it, before the model's own.                                     |
 | `redirect`     | `{ delete? }`                                 | Replaces a delete, given its rows' ids, as [soft-delete](/docs/next/soft-delete) does.      |
 | `commands`     | `(model) => commands`                         | Built once for each model that uses it.                                                     |
 | `caller`       | `({ user }, context) => keys`                 | Keys of each user caller.                                                                   |
@@ -683,6 +692,9 @@ What `start`, `stop`, `api`, `generate`, `identify`, `caller`, `changed`,
 | `dependents` | The names of the plugins whose `requires` lists this one.                         |
 | `models`     | Each model: its schema, rules, `queries`, `used`, `user` and the plugin's `with`. |
 | `functions`  | Each function: `name`, `plugin`, `query`, `input`, `output`, `with` and `run`.    |
+
+A model's `writeRules` lists the writes its `access` rules decide, among
+`create`, `update` and `delete`; Master alone makes the others.
 
 `fn.run(input, { as }, client)` checks the function's access, validates its
 input and runs it. `fn.output.kind` is `'schema'`, `'model'` or `'type'`.

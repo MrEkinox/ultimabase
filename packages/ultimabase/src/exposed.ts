@@ -33,6 +33,8 @@ export interface ExposedModel<W = unknown> {
 	readonly uniques: readonly (readonly string[])[]
 	/** Each field with a read rule, `private` when only Master reads it (D-44). */
 	readonly readRules: { readonly [field: string]: 'private' | 'rule' }
+	/** The writes its `access` rules decide; Master alone makes the others (D-425). */
+	readonly writeRules: readonly ('create' | 'update' | 'delete')[]
 	/** The fields `create` needs: neither optional nor with a default (D-53). */
 	readonly required: readonly string[]
 	/** Each `json` field's `validate`, when it is a Standard Schema (D-125). */

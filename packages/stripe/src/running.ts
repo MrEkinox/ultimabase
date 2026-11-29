@@ -111,12 +111,6 @@ export const payersOf = (state: Running): ReadonlyMap<string, Rows> =>
 		),
 	)
 
-/** Whether `name` is one of the billing models, which only the plugin writes. */
-export const isBilling = (state: Running, name: string): boolean =>
-	[state.subscription, state.purchase, state.balance, state.history].some(
-		(billing) => billing?.name === name,
-	)
-
 /** The gateway, or `PAYMENT_UNAVAILABLE` without keys (D-371). */
 export function stripeOf(entry: string): NonNullable<Running['stripe']> {
 	const { stripe } = runningOf(entry)

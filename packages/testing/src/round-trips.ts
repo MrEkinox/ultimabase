@@ -378,8 +378,8 @@ export function roundTrips(create: () => Adapter, counted: () => number): void {
 			const note = await trips(4, async () =>
 				Note.create({ data: { text: 'hi' } }, M),
 			)
-			// BEGIN, the write and its row, the row the hook gets, COMMIT.
-			const memo = await trips(4, async () =>
+			// BEGIN, the write and its row, which the hook gets (D-423), COMMIT.
+			const memo = await trips(3, async () =>
 				Memo.create({ data: { text: 'hi' } }, M),
 			)
 			expect([note.text, memo.text]).toEqual(['hi', 'hi'])

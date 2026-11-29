@@ -1,7 +1,7 @@
 // A plugin's code at run time (D-57, D-89): what `definePlugin` checks, the
 // APIs it reads once the application starts, and the command it runs in.
 import { AsyncLocalStorage } from 'node:async_hooks'
-import type { IndexDefinition, PluginCode } from './definition.ts'
+import type { IndexDefinition, PluginCode, PluginUse } from './definition.ts'
 import { nameOf } from './definition.ts'
 import { manifestOf } from './manifest.ts'
 import { isObject } from './query-where.ts'
@@ -39,6 +39,25 @@ export const hookNames = [
 	'afterUpdateCommit',
 	'afterDeleteCommit',
 ] as const
+
+type HookSet = PluginUse['hooks']
+
+function hookSet(given: Holder, plugin: string): HookSet {
+	const hooks: { [hook: string]: Function | undefined } = {}
+	for (const hook of hookNames) {
+		hooks[hook] = functionAt(given, hook, `${plugin}.hooks.${hook}`)
+	}
+	return Object.freeze(hooks)
+}
+
+/** The hooks `code` runs on `model`: its object, or what its function returns for it (D-424). */
+export function hooksFor(code: PluginCode, model: object): HookSet {
+	if (typeof code.hooks !== 'function') return code.hooks
+	const given: unknown = Reflect.apply(code.hooks, undefined, [model])
+	if (!isObject(given))
+		throw new TypeError(`${code.name}.hooks returns an object.`)
+	return hookSet(given, code.name)
+}
 
 /** The APIs of `names`, each read from the running application. */
 function apisOf(plugin: string, names: readonly string[]): object {
@@ -97,11 +116,11 @@ export function pluginCode(definition: unknown): PluginCode {
 	const optional = Object.keys(
 		objectAt(definition, 'optional', `${name}.optional`),
 	)
-	const given = objectAt(definition, 'hooks', `${name}.hooks`)
-	const hooks: { [hook: string]: Function | undefined } = {}
-	for (const hook of hookNames) {
-		hooks[hook] = functionAt(given, hook, `${name}.hooks.${hook}`)
-	}
+	const given = definition['hooks']
+	const hooks =
+		typeof given === 'function'
+			? given
+			: hookSet(objectAt(definition, 'hooks', `${name}.hooks`), name)
 	const redirect = objectAt(definition, 'redirect', `${name}.redirect`)
 	const part = (key: string) => functionAt(definition, key, `${name}.${key}`)
 	const userModel = definition['userModel']
@@ -118,7 +137,7 @@ export function pluginCode(definition: unknown): PluginCode {
 		userModel: userModel === true,
 		requires,
 		optional,
-		hooks: Object.freeze(hooks),
+		hooks,
 		redirect: functionAt(redirect, 'delete', `${name}.redirect.delete`),
 		commands: part('commands'),
 		api: part('api'),

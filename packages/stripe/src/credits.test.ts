@@ -291,3 +291,20 @@ describe('stripe.spend', () => {
 		expect(await gemsOf(ada)).toBe(500)
 	})
 })
+
+describe('stripe.grant and stripe.spend', () => {
+	it('update the balance without reading it first (D-424)', async () => {
+		const { ada } = await bought()
+		const reason = { reason: 'boost' }
+		const granted = await test.queries(() => stripe.grant(ada, gems(5), reason))
+		const spent = await test.queries(() => stripe.spend(ada, gems(5), reason))
+		// No hook on a balance's update, so no row read around it.
+		expect(granted).toEqual(['write Balance', 'write CreditHistory'])
+		// The lock of the balance, its decrement, its history.
+		expect(spent).toEqual([
+			'write Balance',
+			'write Balance',
+			'write CreditHistory',
+		])
+	})
+})

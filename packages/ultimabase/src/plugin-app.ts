@@ -1,7 +1,7 @@
 // The application's plugins at `start` (D-16, D-89): their values checked,
 // their requirements met, then their APIs built, each after those it needs.
 import type { Row, SchemaModel } from './adapter.ts'
-import { readRules } from './access.ts'
+import { readRules, writeRules } from './access.ts'
 import type { Logger } from './app-options.ts'
 import type { PluginRecord } from './definition.ts'
 import type { FunctionSource, Functions } from './functions.ts'
@@ -110,6 +110,7 @@ function exposed(name: string, resolved: Resolved): readonly ExposedModel[] {
 			enums: enums(info),
 			uniques: info.uniques,
 			readRules: readRules(info),
+			writeRules: writeRules(info),
 			required: required(info),
 			validators: validators(info),
 			fieldTypes: fieldTypes(info),

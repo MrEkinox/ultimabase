@@ -320,6 +320,8 @@ Rejected: string keywords for behaviour.
 
 ## D-15: A plugin adds features, commands and hooks
 
+Amended by D-424.
+
 Choice: a plugin contributes features to the models that use it (fields,
 tables, D-24), commands (new operations on a model, such as `restore`) and
 hooks. Hooks are few
@@ -22951,7 +22953,7 @@ await applyStripeCatalog({
 
 ## D-373: The application's billing models: `defineSubscription`, `definePurchase`, `defineBalance`
 
-Amended by D-375, D-376, D-377, D-383, D-384, D-387, D-394 and D-419.
+Amended by D-375, D-376, D-377, D-383, D-384, D-387, D-394, D-419 and D-425.
 
 Choice: what a payer bought lives in the application's own models, which
 the plugin fills, as `defineRole` builds a role model (D-13, D-123).
@@ -25984,16 +25986,120 @@ Choice: internal; amends how D-329 reads the row of one `after*` hook.
    as D-329 says.
 3. The read for the caller after the hooks stays (D-88): a hook may change
    the row, through the API or raw SQL, and the caller gets it as stored.
-4. `createMany`, `updateMany` and the `*Commit` hooks keep their separate
-   read.
+4. A `*Commit` hook with no `after*` one gets the row the write returns
+   for the caller, when that is the stored row: every scalar field and
+   stored `one` key, no `include` or `_count`. A `select` or a stored key
+   the caller does not read keeps the separate read.
+5. `createMany` and `updateMany` keep their separate read.
 
 Why: every create or update with an `after*` hook, in jobs, stripe and
 files among others, saved one statement and about 0.6 ms on the plugin
 bench: a job created to run in an hour went from 4.45 to 3.83 ms, a Stripe
 grant from 4.56 to 3.96 ms.
 
+Point 4 saves one more for each run a job enqueues, whose model has a
+`*Commit` hook alone: two of the 28 statements of a Stripe event.
+
 Rejected:
 
 - Skipping the read for the caller too, giving it the row the write
   returned: a hook that writes through raw SQL would leave the caller a
   stale row.
+
+## D-424: A plugin's hooks may depend on the model
+
+Choice: public API, a minor change; amends D-15.
+
+1. `definePlugin`'s `hooks` is the object of hooks it runs on every model
+   that uses it, as before, or a function of that model, which returns the
+   hooks it runs on it. The function gets what a plugin's code gets of the
+   model (D-89): its `name`, `queries`, entry `options` and `plugins`.
+2. The kernel calls it once per model, when `defineModel` reads its `use`
+   (or at start for a field type's plugin, D-152), and checks what it
+   returns as it checks the object.
+3. A model the function gives no update hook takes the write paths of a
+   model without one: an update that loads no row (D-99).
+
+Before, every model of the plugin ran every hook, and an update hook that
+did nothing on a model still made each update read its rows:
+
+```ts
+definePlugin<Stripe>({
+	name: 'stripe',
+	hooks: { afterUpdate: profileChanged, afterDelete: deleted },
+})
+```
+
+After, each model gets its own:
+
+```ts
+definePlugin<Stripe>({
+	name: 'stripe',
+	hooks: (model) =>
+		isBilling(model)
+			? { afterDelete: deleted }
+			: { afterUpdate: profileChanged },
+})
+```
+
+Why: Stripe's payer and billing models share the plugin's one entry, so
+its balances ran the payer's `afterUpdate` and its guard's `beforeUpdate`:
+a `stripe.spend` made 11 statements where its transaction needs 5. Any
+plugin whose models play different parts has the same cost.
+
+Rejected:
+
+- Hooks per entry, a plugin giving two `use` entries: a larger API, and an
+  entry's model still could not choose by its own options.
+- A second `definePlugin` for the payer: the kernel refuses a plugin's
+  entry from another definition than the one in `plugins` (D-89).
+
+## D-425: Only the Stripe plugin creates and updates a billing model
+
+Choice: public API, a fix of `@ultimabase/stripe`: a rule that opened a
+write never let it through, so refusing it at start breaks no working
+application; amends D-373 point 4.
+
+1. A billing model's `access` holds no rule that may let a caller other than
+   Master create or update it: no `create`, `update` or `write` rule, and no
+   function for every operation, as `allow.public`. The application fails to
+   start otherwise. `allow.readOnly` and `allow.private` never allow a write,
+   so they are kept.
+2. Without such a rule, the kernel refuses and logs those writes, as it does
+   for any model (D-04): the plugin's `beforeCreate` and `beforeUpdate`
+   guards go.
+3. A delete stays the application's rule, and a billing row is deleted
+   alone only by Master (D-373 point 3).
+4. A plugin reads which writes a model's `access` rules decide in
+   `writeRules` of its models, beside `readRules`: `create`, `update` and
+   `delete`, in that order.
+
+Before, a rule that opened a billing model started, and every write it
+allowed was refused at run time:
+
+```ts
+export const Balance = defineBalance({
+	name: 'Balance',
+	owner: () => User,
+}).with({ access: allow.public })
+```
+
+After, the application states what it opens, reads for example:
+
+```ts
+export const Balance = defineBalance({
+	name: 'Balance',
+	owner: () => User,
+}).with({ access: { read: allow.public } })
+```
+
+Why: a guard in an update hook made each billing update read its rows,
+and `stripe.grant` and `stripe.spend` made 1 and 2 statements more than
+their transaction needs. A rule that cannot work fails now when the
+application starts, instead of on a user's write.
+
+Rejected:
+
+- Keeping the guard on the models whose rules open a write only: the same
+  speed for the others, two ways to refuse the same write, and a rule that
+  never works still starts.

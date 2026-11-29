@@ -22,3 +22,20 @@ export interface Enums {
 
 /** Each billing model, by its queries. */
 export const billingModels: WeakMap<object, Declared> = new WeakMap()
+
+let building: Kind | undefined
+
+/** The kind of the billing model being defined, while `defineModel` reads its `use`. */
+export function buildingKind(): Kind | undefined {
+	return building
+}
+
+/** Defines a billing model of `kind`: its hooks are a billing model's (D-424). */
+export function build<T>(kind: Kind, define: () => T): T {
+	building = kind
+	try {
+		return define()
+	} finally {
+		building = undefined
+	}
+}

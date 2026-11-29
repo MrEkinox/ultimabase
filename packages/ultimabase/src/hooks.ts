@@ -67,7 +67,7 @@ function ownHook(model: ModelInfo, name: HookName): Hook | undefined {
 function hooksOf(model: ModelInfo, name: HookName): readonly Hook[] {
 	const hooks: Hook[] = []
 	for (const use of model.plugins) {
-		const hook = use.code.hooks[name]
+		const hook = use.hooks[name]
 		if (hook === undefined) continue
 		const plugin = use.code.name
 		const message = () => ({ model: model.name, hook: name, plugin })

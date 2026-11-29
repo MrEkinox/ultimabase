@@ -740,7 +740,15 @@ const Tag = defineModel({
 		// Everyone reads it: no read rule (D-176).
 		shown: f.string({ optional: true }).with({ access: allow.readOnly }),
 	}),
-}).with({ lens: { plural: 'tagz' } })
+}).with({
+	lens: { plural: 'tagz' },
+	// `write` covers create; read-only and private close a write (D-425).
+	access: {
+		write: allow.public,
+		update: allow.readOnly,
+		delete: allow.private,
+	},
+})
 const Secret = defineModel({
 	name: 'Secret',
 	use: [lens.use()],
@@ -755,7 +763,7 @@ defineModel({
 const Plain = defineModel({
 	name: 'Plain',
 	fields: (f) => ({ text: f.string() }),
-})
+}).with({ access: allow.public })
 
 describe('a plugin’s models', () => {
 	it('gives each model’s schema, uniques, required fields, its .with key, whether it uses the plugin, and queries', async () => {
@@ -780,6 +788,11 @@ describe('a plugin’s models', () => {
 			expect(seen[0]?.uniques).toEqual([['id'], ['label']])
 			expect(seen[0]?.readRules).toEqual({ secret: 'private', note: 'rule' })
 			expect(seen[1]?.readRules).toEqual({})
+			expect(seen.map((model) => model.writeRules)).toEqual([
+				['create'],
+				[],
+				['create', 'update', 'delete'],
+			])
 			// Neither optional nor with a default, as `create`'s type (D-53);
 			// a list is [] when left out (D-120).
 			expect(seen[0]?.required).toEqual(['label'])
@@ -792,5 +805,87 @@ describe('a plugin’s models', () => {
 		} finally {
 			await lensed.stop()
 		}
+	})
+})
+
+describe('hooks given as a function of the model', () => {
+	const given: string[] = []
+	const shaped = definePlugin<Named<'shaped'>>({
+		name: 'shaped',
+		manifest,
+		hooks: (model) => {
+			given.push(model.name)
+			if (model.name !== 'Loud') return {}
+			return {
+				afterUpdate: ({ name }) => {
+					log.push(`${name}.afterUpdate`)
+				},
+			}
+		},
+	})
+	const Loud = defineModel({
+		name: 'Loud',
+		use: [shaped.use()],
+		fields: (f) => ({ label: f.string() }),
+	})
+	const Quiet = defineModel({
+		name: 'Quiet',
+		use: [shaped.use()],
+		fields: (f) => ({ label: f.string() }),
+	})
+
+	it('runs on each model the hooks it returned for it, and only an update hook reads the rows', async () => {
+		expect(given).toEqual(['Loud', 'Quiet'])
+		const database = memory()
+		let reads = 0
+		const begin = database.begin.bind(database)
+		database.begin = async (options) => {
+			const tx = await begin(options)
+			const find = tx.find.bind(tx)
+			tx.find = async (read) => {
+				reads += 1
+				return find(read)
+			}
+			return tx
+		}
+		const audited = defineApp({
+			database,
+			plugins: [shaped.plugin()],
+			models: [Loud, Quiet],
+		})
+		await audited.start()
+		try {
+			clear()
+			const counts: number[] = []
+			for (const model of [Loud, Quiet]) {
+				await model.create({ data: { label: 'a' } }, M)
+				reads = 0
+				await model.updateMany({ data: { label: 'b' } }, M)
+				counts.push(reads)
+			}
+			expect(log).toEqual(['Loud.afterUpdate'])
+			// Without an update hook, an update loads no row (D-99, D-424).
+			expect(counts[1]).toBe(0)
+			expect(counts[0]).toBeGreaterThan(0)
+			expect(given).toEqual(['Loud', 'Quiet'])
+		} finally {
+			await audited.stop()
+		}
+	})
+
+	it('refuses what is not an object of hooks', () => {
+		const odd = definePlugin<Named<'odd'>>({
+			name: 'odd',
+			manifest,
+			// @ts-expect-error -- the function returns the hooks.
+			hooks: () => 1,
+		})
+		const define = () =>
+			defineModel({
+				name: 'Odd',
+				use: [odd.use()],
+				fields: (f) => ({ label: f.string() }),
+			})
+		expect(define).toThrow(new TypeError('odd.hooks returns an object.'))
 	})
 })
