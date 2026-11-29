@@ -55,6 +55,9 @@ export function checkSecret(
 	}
 }
 
+/** A secret or restricted key's mode, or `undefined` for another string. */
+export const modeOf = (secret: string): string | undefined =>
+	apiKey.exec(secret)?.[1]
+
 /** Whether a key checked by `checkSecret` reaches the live account. */
-export const isLive = (secret: string): boolean =>
-	apiKey.exec(secret)?.[1] === 'live'
+export const isLive = (secret: string): boolean => modeOf(secret) === 'live'

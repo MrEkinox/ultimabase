@@ -12,7 +12,7 @@ import { planCatalog } from './catalog.ts'
 import { describeStep } from './describe.ts'
 import { postEvent, thinEvent } from './fake-events.ts'
 import { managedBy, stripeClient } from './gateway.ts'
-import { ownKeys } from './keys.ts'
+import { modeOf, ownKeys } from './keys.ts'
 import { M, StripeCustomer } from './models.ts'
 import { ownerOf } from './sdk-billing.ts'
 import { refOf } from './sdk-common.ts'
@@ -97,7 +97,7 @@ function sandboxKey(secret: unknown): string {
 			`${entry}: secret is the secret or restricted key of a Stripe sandbox, sk_test_… or rk_test_…: set it in the environment that runs these tests.`,
 		)
 	}
-	if (!/^(?:sk|rk)_test_/u.test(secret)) {
+	if (modeOf(secret) !== 'test') {
 		throw new Refused(
 			`${entry} runs on a sandbox only: secret is a test key, sk_test_… or rk_test_….`,
 		)
