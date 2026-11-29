@@ -38,8 +38,13 @@ In this order:
 1. **Security.** Can a caller read, write or run what its rules refuse? Can a
    request crash, hang or exhaust the server? Does a secret or another user's
    data leak?
-2. **Code that can go.** Dead code, the same rule written twice, code the
-   kernel or a dependency already does, options and branches nothing uses.
+2. **Code that can go, or catch up.** Dead code, the same rule written
+   twice, code the kernel or a dependency already does, options and branches
+   nothing uses. And code that has not caught up with the API: a capability
+   the kernel, another package or a dependency gained after the code was
+   written (an operator, an option, a hook, a helper, a faster path) and
+   that a plugin, an example or the kernel itself still does by hand, or
+   does not use where it would make the code shorter, faster or safer.
 3. **Performance.** What is still slow on a hot path, and above all: did a
    change since the reference release make something slower?
 4. **Tests that protect nothing.** A test no credible bug turns red: no
@@ -147,7 +152,9 @@ Start one agent (a single heavy agent at a time) with this brief, filled in:
 > 2. Code that can go: an export, option, branch or file nothing uses (grep
 >    the repository, `examples/` and `website/`); the same rule in two places
 >    or two packages; code the kernel, the platform or an installed
->    dependency already does. Count the lines that would go.
+>    dependency already does; a capability the API gained since the code
+>    was written that the code does by hand or does not use yet. Count the
+>    lines that would go, or what the capability would gain.
 > 3. Performance: work done per request or per row that could be done once;
 >    a query per item; a list or map that only grows; a hot path that
 >    allocates, copies or serializes more than it needs; and anything the
@@ -249,6 +256,12 @@ pending since the tag (`.changeset/*.md`) against the commits:
   changeset, as D-397 allows in a patch version.
 - A migration the change needs is named in its changeset, and a new public
   feature has its page or section in `website/content/docs/`.
+- Each capability the release adds (a `feat` or `perf` commit since the
+  tag, in any package) may serve code the commits did not touch. Name what
+  it makes possible and what code did instead before it, then search every
+  package, `examples/`, `bench/` and the documentation, the untouched ones
+  included: each place that could use it and does not yet is a finding of
+  question 2.
 
 ## 5. Sort
 
