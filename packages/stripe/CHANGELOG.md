@@ -1,5 +1,65 @@
 # @ultimabase/stripe
 
+## 1.1.0
+
+### Minor Changes
+
+- ac3853f: `stripe.cancelAtPeriodEnd(payer, { subscription? })` ends a payer's live subscriptions, or the one
+  named, at the end of the period they paid, with no refund, as a ban does (D-415). The rows say when
+  they end at once; a subscription already ending keeps its date, and a payer with none changes
+  nothing.
+- 4d785e2: `stripe.portal({ payer, open: 'change' })` without `product` and `price` opens Stripe's plan picker on the payer's subscription (D-403).
+- b789055: A write about a payer locks its `StripeCustomer` row with a locked read (D-418) rather than writing
+  `lockedAt`, and the field goes (D-419). On PostgreSQL, create a migration, which drops the column:
+  `npx ultimabase migrate create stripe_read_lock`. With a rolling deploy, the older instances' writes
+  about a payer fail once it runs, until they stop: to avoid it, delete the `drop column` from the file,
+  the column stays, read by nothing, and a migration of your own SQL drops it later.
+
+### Patch Changes
+
+- cdf3467: A billing model whose `access` opens a create or an update, with a `create`,
+  `update` or `write` rule or one function for every operation such as
+  `allow.public`, now stops the start: the plugin refused those writes anyway,
+  so the rule never worked. Give it `{ read: … }`, and `delete` if you had
+  one. A grant takes two queries and a spend three, where they took four and
+  eight.
+- 853c4b0: With `oneSubscription`, a payer's second subscription is the one ended, even
+  when both began the same second, as on a frozen test clock: the first one
+  stays (#385). A duplicate run that finds the subscription already ended and
+  refunded now logs an info line instead of a second error, and Stripe's replay
+  of an earlier refund no longer counts as a new one (#386).
+- 3d771bd: `stripePlugin`, `applyStripeCatalog` and `stripeSandbox` take a Stripe restricted key, `rk_live_…`
+  or `rk_test_…`, as well as a secret key (D-406). Any other value, as a publishable key, is refused
+  at start, and the documentation lists the permissions a restricted key needs.
+- 747e5d3: The sandbox's helpers are typed as functions that need no `this`, so a suite
+  can destructure them (`export const { deliver, cleanup } = sandbox`) without
+  the type-aware `unbound-method` lint rule flagging each one. `customerOf` also
+  finds the customers `payer` made, which Stripe leaves out of its customer list
+  because they sit on a test clock.
+- 251d2bd: A Checkout of a catalog with one subscription per payer, and `stripe.cancelAtPeriodEnd`, read only
+  the payer's subscriptions at Stripe, not its payments of the last 400 days: a payer with many
+  payments costs Stripe as many fewer calls.
+- Updated dependencies [4357de4]
+- Updated dependencies [cdf3467]
+- Updated dependencies [a3cccfd]
+- Updated dependencies [251d2bd]
+- Updated dependencies [251d2bd]
+- Updated dependencies [3a9949f]
+- Updated dependencies [3351dff]
+- Updated dependencies [cbd484c]
+- Updated dependencies [853c4b0]
+- Updated dependencies [2c45ea3]
+- Updated dependencies [44fd95d]
+- Updated dependencies [cdf3467]
+- Updated dependencies [6d4666a]
+- Updated dependencies [7e2d7d3]
+- Updated dependencies [251d2bd]
+- Updated dependencies [782d6e6]
+  - @ultimabase/http@1.1.0
+  - ultimabase@1.1.0
+  - @ultimabase/testing@1.1.0
+  - @ultimabase/jobs@1.1.0
+
 ## 1.0.0
 
 ### Minor Changes

@@ -1,5 +1,43 @@
 # @ultimabase/password
 
+## 1.1.0
+
+### Patch Changes
+
+- 4357de4: `httpPlugin({ addressHeader })` reads the client's address in the header its platform sets, as
+  `do-connecting-ip` on DigitalOcean App Platform, where `X-Forwarded-For` holds the platform's own
+  address (D-405). password's limit of 100 failed sign-ins per address no longer counts a local or
+  private address, which every client shares behind a proxy the server does not read.
+
+  http reads a link-local IPv4 address (169.254.0.0/16) as nearby, as it did an IPv6 one: its rate limit
+  does not count it, and a request through a proxy from it logs the warning.
+
+- e2cff49: `authPlugin({ onSignIn })` runs before any sign-in method opens a session, with the user's row, the
+  client and its address, and the method's name (D-410). A throw refuses the sign-in: a `PublicError`
+  reaches the client with its code and `details`, as `ACCOUNT_BANNED`, and opens no session. It runs in
+  the session's transaction, so a sign-in record written there commits with it. password checks the
+  password first, passes `'password'`, and a refused right password does not count toward the sign-in
+  limit. A refused sign-up leaves no user and sends no verification email; a refused password change
+  keeps the new password and signs the user out everywhere (D-432). Sign-in methods pass their name
+  as the third argument of `plugins.auth.signIn`.
+- Updated dependencies [17f287a]
+- Updated dependencies [e2cff49]
+- Updated dependencies [cdf3467]
+- Updated dependencies [a3cccfd]
+- Updated dependencies [251d2bd]
+- Updated dependencies [251d2bd]
+- Updated dependencies [3a9949f]
+- Updated dependencies [3351dff]
+- Updated dependencies [cbd484c]
+- Updated dependencies [44fd95d]
+- Updated dependencies [cdf3467]
+- Updated dependencies [6d4666a]
+- Updated dependencies [7e2d7d3]
+- Updated dependencies [251d2bd]
+- Updated dependencies [782d6e6]
+  - @ultimabase/auth@1.1.0
+  - ultimabase@1.1.0
+
 ## 1.0.0
 
 ### Minor Changes

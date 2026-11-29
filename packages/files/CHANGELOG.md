@@ -1,5 +1,49 @@
 # @ultimabase/files
 
+## 1.1.0
+
+### Minor Changes
+
+- 7a25aab: A file field's `maxSize` and `accept` take a function of the caller, sync or async, and its new `check({ body, type, name, caller })` refuses a file once read, before anything is stored (D-402). A plan decides what a user uploads: `maxSize: async ({ caller }) => ((await isSubscribed(caller)) ? 50 * MB : 5 * MB)` refuses a free user's 50 MB before the body is read, and `check` refuses what the application decides, such as an animated image, with the `PublicError` it throws.
+- df4ec4d: `files.copy(id, { for, as })` stores a new file for a field from a stored file the caller reads,
+  pending until a write takes it, as an upload (D-416). The storage copies it when the field reads no
+  body, and the server runs the field's `check`, `inline` and `variants` otherwise. A custom storage
+  now implements `copy` and `get`. `files.refresh` reads a body with `storage.get`.
+- afe749f: A file field's `transform` returns the file stored instead of the one sent: an image converted to
+  WebP, a text with its line ends fixed. It runs once the upload passed `maxSize`, `accept` and
+  `check`, which see the file sent, and before `inline` and `variants`, which see the stored one. The
+  returned type is detected again from its bytes; a `PublicError` it throws refuses the upload.
+  `files.copy` runs it toward a field that has one (D-420).
+
+### Patch Changes
+
+- f755851: A write that sets a file field reads the files with their variants in one round trip, and attaches them in one more: a `create` with a file sends 7 statements instead of 9 on PostgreSQL, 23 % faster.
+- 853c4b0: An inline value whose schema has an id, as `.meta({ id: 'ImageSize' })` gives
+  one, is typed in GraphQL and REST: `size: ImageSize` instead of `size: JSON`
+  (#378). Two inline values of one field naming one id with different shapes now
+  stop startup.
+- 853c4b0: A `PublicError` with `LENGTH_REQUIRED`, `PAYLOAD_TOO_LARGE` or
+  `UNSUPPORTED_MEDIA_TYPE` answers 411, 413 or 415 from any route, instead of
+  400 (D-409, #360). A route that reads its own body throws them instead of
+  mapping them by hand. The files plugin's upload route answers as before.
+- Updated dependencies [4357de4]
+- Updated dependencies [cdf3467]
+- Updated dependencies [a3cccfd]
+- Updated dependencies [251d2bd]
+- Updated dependencies [251d2bd]
+- Updated dependencies [3a9949f]
+- Updated dependencies [3351dff]
+- Updated dependencies [cbd484c]
+- Updated dependencies [853c4b0]
+- Updated dependencies [44fd95d]
+- Updated dependencies [cdf3467]
+- Updated dependencies [6d4666a]
+- Updated dependencies [7e2d7d3]
+- Updated dependencies [251d2bd]
+- Updated dependencies [782d6e6]
+  - @ultimabase/http@1.1.0
+  - ultimabase@1.1.0
+
 ## 1.0.0
 
 ### Minor Changes

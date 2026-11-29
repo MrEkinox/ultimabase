@@ -1,5 +1,27 @@
 # @ultimabase/jobs
 
+## 1.1.0
+
+### Patch Changes
+
+- 2c45ea3: A pass of the poll or of `runJobs()` claims the due runs of unkeyed jobs it reads with one update
+  (D-427): 20 due runs take 23 statements, not 42. It reads only as many rows as it has free places.
+  A keyed run still claims its key as it starts.
+- Updated dependencies [cdf3467]
+- Updated dependencies [a3cccfd]
+- Updated dependencies [251d2bd]
+- Updated dependencies [251d2bd]
+- Updated dependencies [3a9949f]
+- Updated dependencies [3351dff]
+- Updated dependencies [cbd484c]
+- Updated dependencies [44fd95d]
+- Updated dependencies [cdf3467]
+- Updated dependencies [6d4666a]
+- Updated dependencies [7e2d7d3]
+- Updated dependencies [251d2bd]
+- Updated dependencies [782d6e6]
+  - ultimabase@1.1.0
+
 ## 1.0.0
 
 ### Minor Changes
