@@ -7648,7 +7648,7 @@ const running = testApplication(app, { database: 'declared' })
 
 ## D-138: Nested `set`, `update`, `delete` and `connectOrCreate`
 
-Amended by D-227 and D-347.
+Amended by D-227, D-347 and D-417.
 
 Choice: a relation write takes Prisma's `set`, `update` and `delete` in
 `update`, and `connectOrCreate` in `create` and `update` (D-20). It amends
@@ -7684,7 +7684,8 @@ D-20, D-86 and D-128.
    target, looked up as stored, without rules. A row found becomes a
    `connect`, which the `connect` check then holds to the caller's rules
    (D-86); none becomes a nested `create` (D-128). Two concurrent writes that
-   create the same row: the second gets `UNIQUE_VIOLATION`, without a retry.
+   create the same row: the second's write is undone and runs once more, so
+   it connects the row (amended 2026-11-29, D-417).
    The row rules are skipped, not the field rules: a `where` on a field the
    caller may not read is refused, as a find's is (amended 2026-11-09,
    D-347).
@@ -8009,7 +8010,7 @@ create index "book_title_trgm" on "book" using gin (("title" collate "default") 
 
 ## D-142: `upsert`
 
-Amended by D-227 and D-341.
+Amended by D-227, D-341 and D-417.
 
 Choice: amends D-20 and D-129.
 
@@ -8027,9 +8028,10 @@ Choice: amends D-20 and D-129.
    `afterCreateCommit`; when it is there, the update rule on the record,
    `beforeUpdate`, `afterUpdate` and `afterUpdateCommit`. Nothing runs for
    the branch that does not.
-4. Two upserts that both find no row both create: the second fails with
-   `UNIQUE_VIOLATION`, as two creates do. No adapter change, no
-   `on conflict`. An absent row that a rule hides fails the same way.
+4. Two upserts that both find no row both create: the second's create is
+   undone and the upsert runs once more, so it updates the row the first
+   created (amended 2026-11-29, D-417). No `on conflict`. An absent row
+   that a rule hides still fails with `UNIQUE_VIOLATION`.
 5. GraphQL: `upsertTag(where: TagWhereUniqueInput!, create: TagCreateInput!, update: TagUpdateInput!): Tag!`.
 6. REST: `PUT /api/tags` with the body `{ where, create, update }`, and
    `select` or `include` in the query. It answers `201 Created` when it
@@ -8050,7 +8052,8 @@ Rejected:
   row, so neither the update rule on the record nor `beforeUpdate` can run.
 - Retrying the update after a `UNIQUE_VIOLATION`: it hides a conflict the
   caller may not have the right to see, and runs the create's hooks for a
-  row never kept.
+  row never kept. D-417 runs the whole upsert once more instead, after
+  undoing the create and its hooks' writes.
 - An upsert's own rule or hook: a third write to guard, which every rule
   already written would miss.
 - `POST /api/tags?upsert=true`: a create that sometimes updates; `PUT` on
@@ -25539,4 +25542,70 @@ for (const id of await subscriptionIdsOf(user)) {
 
 // From 1.1: the rows say it at once
 await stripe.cancelAtPeriodEnd(user)
+```
+
+## D-417: A create that races on its `where` runs once more
+
+Choice: amends D-142 and D-138. When an `upsert` or a `connectOrCreate`
+finds no row, creates it, and the create fails with `UNIQUE_VIOLATION` on
+the unique index its `where` names, because another write created the row
+meanwhile, the kernel undoes the write and runs it once more. The second
+run finds the row: the upsert updates it, the `connectOrCreate` connects
+it, as if the write had come second.
+
+1. Undone means as if never run: its rows, its hooks' writes, its
+   `*Commit` hooks and its change-feed entries are gone. In a caller's
+   `transaction`, the write runs in a savepoint and only it rolls back; the
+   writes before it stay. A write outside one rolls back its own
+   transaction and runs again whole, without a savepoint.
+2. A serializable transaction (D-179) runs again whole instead, as on a
+   conflict: its snapshot never sees the other's row. The attempt after it
+   keeps the violation.
+3. The violation stays `UNIQUE_VIOLATION` when:
+   - the second run fails again, as when a rule hides an upsert's row from
+     the caller (D-142);
+   - the create fails on another unique index, which the `where` does not
+     name;
+   - a query of the same transaction ran beside the write
+     (`Promise.all`), as a rollback to the savepoint would undo it too;
+   - the adapter has no savepoints;
+   - the transaction already took 64 savepoints: PostgreSQL caches 64
+     subtransactions per transaction, and past them every snapshot of the
+     database slows while it runs.
+4. Adapters: `Transaction.savepoint(run)` is optional. The PostgreSQL and
+   memory adapters implement it.
+
+Why: two requests that upsert the same row at once are the reason `upsert`
+exists; making the second fail asked every caller to catch and retry, and
+a `connectOrCreate` could not be retried without writing the whole parent
+again. Running the write again keeps every rule and hook of D-142: the
+update rule on the record and `beforeUpdate` run on the second run.
+
+Rejected:
+
+- `insert … on conflict do update` and `on conflict do nothing`: rejected
+  by D-142, as they skip the update rule and `beforeUpdate`.
+- A savepoint around every write: two round trips more for each, and
+  subtransactions for creates that cannot race.
+- More than one retry: a row the caller cannot see would loop.
+
+Example:
+
+```ts
+// Before: the second of two concurrent upserts failed
+const tag = await Tag.upsert(
+	{ where: { slug }, create: { slug }, update: { uses: { increment: 1 } } },
+	as,
+).catch(async (error: unknown) => {
+	if (!(error instanceof PublicError) || error.code !== 'UNIQUE_VIOLATION') {
+		throw error
+	}
+	return Tag.update({ where: { slug }, data: { uses: { increment: 1 } } }, as)
+})
+
+// From 1.1: it updates the row the other created
+const tag = await Tag.upsert(
+	{ where: { slug }, create: { slug }, update: { uses: { increment: 1 } } },
+	as,
+)
 ```

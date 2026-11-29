@@ -11,6 +11,8 @@ import type { Draft } from './write-data.ts'
 import { issueOf, readData } from './write-data.ts'
 import { missing, targets, unloadedBy } from './write-target.ts'
 import { creating, returned, unloaded, unloads, updating } from './writes.ts'
+import { raceable } from './race.ts'
+import { mayRace } from './section.ts'
 
 /**
  * Whether checking the update data before its row is found could refuse it
@@ -55,6 +57,20 @@ export async function upsert(
 	const operations = operationsOf(model, draft)
 	const { unique, where } = await targets(context, found, 'update')
 	const data = { draft, operations }
+	// Another create of the row meanwhile fails on its unique index: the
+	// upsert runs once more, and finds it (D-417).
+	const create = async (): Promise<Upserted> =>
+		raceable(
+			async () => {
+				mayRace(model.name, found.get('where'))
+				const at = returnedAt
+				return {
+					row: await creating(context, store, commits, creation, at),
+					created: true,
+				}
+			},
+			async () => upsert(context, store, commits, args),
+		)
 	const by = unloadedBy(model, found.get('where'), unique, draft)
 	// A missing row costs a failed check, then the create.
 	// The rules run last: they record the checks the write then runs.
@@ -65,9 +81,7 @@ export async function upsert(
 		if (changed !== absent && changed !== null) {
 			return { row: changed, created: false }
 		}
-		// Another create of the row meanwhile fails on its unique index.
-		const row = await creating(context, store, commits, creation, returnedAt)
-		return { row, created: true }
+		return create()
 	}
 	const [row] = await store.find({
 		model: model.name,
@@ -75,13 +89,7 @@ export async function upsert(
 		take: 1,
 		lock: 'update',
 	})
-	// Another create of the row meanwhile fails on its unique index.
-	if (row === undefined) {
-		return {
-			row: await creating(context, store, commits, creation, returnedAt),
-			created: true,
-		}
-	}
+	if (row === undefined) return create()
 	const at = { row, ...returnedAt }
 	const changed = await updating(context, store, commits, data, at)
 	return { row: changed, created: false }

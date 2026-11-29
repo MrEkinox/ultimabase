@@ -241,12 +241,18 @@ its rows or none.
 ## Concurrent writes
 
 Two creates of one unique value at once both find no row, and the second
-fails with `UNIQUE_VIOLATION`; two `upsert` too. To keep the first row, read
-it when the create fails:
+fails with `UNIQUE_VIOLATION`. To keep the first row, read it when the create
+fails:
 
 <include cwd meta='title="src/queries.test.ts"'>
 	../examples/models-and-queries/src/queries.test.ts#create-or-read
 </include>
+
+Two `upsert` do this themselves: the second's create is undone and the
+upsert runs once more, so it updates the row the first created, in a
+`transaction` too. It still fails with `UNIQUE_VIOLATION` when a rule hides
+the row from the caller, or when the create clashes on a unique field its
+`where` does not name.
 
 An `update` waiting on a row's lock while another write deletes it fails
 with `NOT_FOUND`. `updateManyAndReturn` on a unique `where` returns `[]`
