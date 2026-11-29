@@ -51,11 +51,37 @@ const Pin = defineModel({
 	},
 })
 
+/** What the commit hooks of `Mark` and `Stamp` got. */
+const committed: unknown[] = []
+
+const Mark = defineModel({
+	name: 'Mark',
+	fields: (f) => ({ label: f.string() }),
+}).with({
+	hooks: {
+		afterCreateCommit: ({ record }) => {
+			committed.push(record.label)
+		},
+	},
+})
+
+const Stamp = defineModel({
+	name: 'Stamp',
+	fields: (f) => ({ note: f.one(() => Note, { optional: true }) }),
+}).with({
+	hooks: {
+		afterCreateCommit: ({ record }) => {
+			committed.push(record.note)
+		},
+	},
+})
+
 let app: ReturnType<typeof defineApp>
 
 beforeEach(async () => {
 	seen.length = 0
 	reads.length = 0
+	committed.length = 0
 	touch = undefined
 	const database = memory()
 	const begin = database.begin.bind(database)
@@ -68,7 +94,7 @@ beforeEach(async () => {
 		}
 		return tx
 	}
-	app = defineApp({ database, models: [Note, Pin] })
+	app = defineApp({ database, models: [Note, Pin, Mark, Stamp] })
 	await app.start()
 })
 afterEach(async () => {
@@ -118,4 +144,17 @@ it('reads the rows of each model in a nested write', async () => {
 	const pins = { create: [{ label: 'x' }, { label: 'y' }] }
 	await Note.create({ data: { title: 'n', pins } }, M)
 	expect(seen.map(({ title }) => title).toSorted()).toEqual(['n', 'x', 'y'])
+})
+
+it('gives a commit hook the row the write returns, when it is whole', async () => {
+	await Mark.create({ data: { label: 'a' } }, M)
+	expect(reads).toHaveLength(0)
+	// A part of the row, or no stored key, is read for the hook (D-423).
+	await Mark.create({ data: { label: 'b' }, select: { id: true } }, M)
+	expect(reads).toHaveLength(1)
+	const note = await Note.create({ data: { title: 'n' } }, M)
+	reads.length = 0
+	await Stamp.create({ data: { note: { connect: { id: note.id } } } }, M)
+	expect(reads).toHaveLength(1)
+	expect(committed).toEqual(['a', 'b', { id: note.id }])
 })

@@ -62,15 +62,15 @@ its own before the timed call, so its range is wide.
 | soft-delete      | restore by id, as a user                               |          1 |   1.26 |  2.30 |                   — |               — |            — |
 | maintenance      | GET a plain route, maintenance off                     |          0 |   1.99 |  2.93 |                   0 |            1.92 |         2.72 |
 | maintenance      | GET a plain route, maintenance on (503)                |        0–1 |   2.16 |  2.79 |                   — |               — |            — |
-| jobs             | create, its hook enqueuing a run in an hour            |        7–8 |   4.44 |  5.45 |                   5 |            2.66 |         3.14 |
-| jobs             | create, its hook enqueuing a run due now, until it ran |         10 |   7.02 |  8.15 |                   5 |            2.61 |         2.95 |
-| jobs             | runJobs(), 20 due runs, per run                        |    0.6–2.1 |   0.69 |  0.77 |                   — |               — |            — |
-| files            | files.upload, a 1×1 PNG, as a user                     |          1 |   0.97 |  1.51 |                   — |               — |            — |
-| files            | create, a file field set to an uploaded file           |          9 |   6.18 |  6.91 |                   1 |            0.81 |         1.17 |
-| files            | findMany, 25 rows each with a file, as a user          |          1 |   1.19 |  1.65 |                   1 |            0.87 |         1.04 |
+| jobs             | create, its hook enqueuing a run in an hour            |        5–6 |   3.10 |  3.77 |                   4 |            2.07 |         2.38 |
+| jobs             | create, its hook enqueuing a run due now, until it ran |          8 |   5.73 |  7.33 |                   4 |            2.07 |         2.43 |
+| jobs             | runJobs(), 20 due runs, per run                        |    2.1–2.1 |   0.70 |  0.79 |                   — |               — |            — |
+| files            | files.upload, a 1×1 PNG, as a user                     |          1 |   0.95 |  1.53 |                   — |               — |            — |
+| files            | create, a file field set to an uploaded file           |          6 |   4.07 |  4.67 |                   1 |            0.80 |         0.99 |
+| files            | findMany, 25 rows each with a file, as a user          |          1 |   1.17 |  1.37 |                   1 |            0.88 |         1.04 |
 | files, s3() URLs | findMany, 25 rows each with a file, as a user          |          1 |   2.78 |  3.31 |                   1 |            0.89 |         1.36 |
-| stripe           | stripe.grant, 10 gems                                  |          4 |   2.56 |  3.29 |                   4 |            2.50 |         2.92 |
-| stripe           | stripe.spend, 1 gem                                    |          5 |   3.30 |  4.06 |                   5 |            3.22 |         3.86 |
-| stripe           | webhook, a subscription updated, until its job ran     |      28–55 |  19.96 | 21.85 |                   — |               — |            — |
+| stripe           | stripe.grant, 10 gems                                  |          4 |   2.61 |  3.05 |                   4 |            2.55 |         3.17 |
+| stripe           | stripe.spend, 1 gem                                    |          5 |   3.36 |  4.20 |                   5 |            3.38 |         4.73 |
+| stripe           | webhook, a subscription updated, until its job ran     |      26–51 |  18.90 | 20.73 |                   — |               — |            — |
 | sentry           | findMany, 25 rows, in a request span                   |          1 |   0.98 |  1.62 |                   1 |            0.89 |         1.06 |
 | sentry           | create, in a request span                              |          1 |   0.91 |  1.11 |                   1 |            0.86 |         1.06 |

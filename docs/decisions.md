@@ -25986,13 +25986,19 @@ Choice: internal; amends how D-329 reads the row of one `after*` hook.
    as D-329 says.
 3. The read for the caller after the hooks stays (D-88): a hook may change
    the row, through the API or raw SQL, and the caller gets it as stored.
-4. `createMany`, `updateMany` and the `*Commit` hooks keep their separate
-   read.
+4. A `*Commit` hook with no `after*` one gets the row the write returns
+   for the caller, when that is the stored row: every scalar field and
+   stored `one` key, no `include` or `_count`. A `select` or a stored key
+   the caller does not read keeps the separate read.
+5. `createMany` and `updateMany` keep their separate read.
 
 Why: every create or update with an `after*` hook, in jobs, stripe and
 files among others, saved one statement and about 0.6 ms on the plugin
 bench: a job created to run in an hour went from 4.45 to 3.83 ms, a Stripe
 grant from 4.56 to 3.96 ms.
+
+Point 4 saves one more for each run a job enqueues, whose model has a
+`*Commit` hook alone: two of the 28 statements of a Stripe event.
 
 Rejected:
 
