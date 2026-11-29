@@ -22949,7 +22949,7 @@ await applyStripeCatalog({
 
 ## D-373: The application's billing models: `defineSubscription`, `definePurchase`, `defineBalance`
 
-Amended by D-375, D-376, D-377, D-383, D-384, D-387 and D-394.
+Amended by D-375, D-376, D-377, D-383, D-384, D-387, D-394 and D-419.
 
 Choice: what a payer bought lives in the application's own models, which
 the plugin fills, as `defineRole` builds a role model (D-13, D-123).
@@ -25774,4 +25774,41 @@ beforeCreate: async ({ data }) => {
 	const board = await Board.findUniqueOrThrow({ where, lock: 'update' }, M)
 	data.visible = visible(board.mask, data.cell)
 },
+```
+
+## D-419: The Stripe plugin locks a payer's customer by reading it
+
+Choice: amends D-373 point 3. Every write about a payer takes its
+`StripeCustomer` row's lock with a locked read (D-418), not by writing
+`lockedAt`, and the field goes.
+
+1. The lock is the same: PostgreSQL takes `for no key update` on the row,
+   as the update took, so an instance of the old version and one of the new
+   still wait for each other.
+2. Dropping the column needs a migration, which the changelog names: in
+   development, `sync` refuses it until `migrate create` writes it or
+   `sync --force` runs.
+3. The migrations run before the new code starts (D-105), so with a rolling
+   deploy the older instances' writes about a payer fail on the dropped
+   column until they stop. The changelog says so, and how to avoid it:
+   delete the `drop column` from the file, and the column stays, written
+   by the older code only, read by nothing.
+
+Why: a lock that writes a column changes a row for nothing; the read locks
+the row without it.
+
+Rejected: keeping the field unused until 2.0, which spares the migration
+but keeps a column nothing writes.
+
+Example:
+
+```ts
+// Before: the plugin wrote a date to lock the customer's row
+await StripeCustomer.updateManyAndReturn(
+	{ where: { id }, data: { lockedAt: new Date() } },
+	M,
+)
+
+// From 1.1: a locked read, with no write
+await StripeCustomer.findUnique({ where: { id }, lock: 'update' }, M)
 ```
