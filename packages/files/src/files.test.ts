@@ -16,7 +16,8 @@ import {
 	started,
 	text,
 } from './test/app.ts'
-import { shown, upload } from './upload.ts'
+import { shown } from './media.ts'
+import { upload } from './upload.ts'
 
 type Started = Awaited<ReturnType<typeof started>>
 let running: Started | undefined

@@ -139,6 +139,12 @@ describe('file()', () => {
 		// @ts-expect-error: check is a function.
 		expect(() => file({ check })).toThrow('check is a function')
 	})
+
+	it('refuses a transform that is not a function (D-420)', () => {
+		const transform = 'webp'
+		// @ts-expect-error: transform is a function.
+		expect(() => file({ transform })).toThrow('transform is a function')
+	})
 })
 
 describe('a file field', () => {

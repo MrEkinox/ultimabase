@@ -12,7 +12,7 @@ import {
 	PublicError,
 } from 'ultimabase'
 import { z } from 'zod'
-import type { FilesOptions } from '../index.ts'
+import type { FileInput, FilesOptions } from '../index.ts'
 import { file, filesPlugin, memoryFiles } from '../index.ts'
 
 export const M = { as: master }
@@ -151,6 +151,59 @@ export const Report = defineModel({
 	},
 })
 
+/** The test PNG padded to 100 bytes: what a scan's transform renders. */
+export const rendered: Uint8Array = Uint8Array.from([
+	...png,
+	...new Uint8Array(100 - png.length),
+])
+
+/** What the mistaken transform gives, by the name of the file sent. */
+const mistakes: { readonly [name: string]: FileInput } = {
+	renamed: { body: rendered, type: 'image/png', name: 'b.png' },
+	mislabeled: { body: png, type: 'image/webp', name: 'a.webp' },
+	refused: { body: pdf, type: 'application/pdf', name: 'a.pdf' },
+	unnamed: { body: png, type: 'image/png', name: '' },
+}
+
+// Transforms (D-420): a scan sent as a PDF of 70 bytes at most, stored as a
+// PNG of 100, which its inline value and its variant read; a field whose
+// transform only does what the file's name says.
+export const Scan = defineModel({
+	name: 'Scan',
+	fields: () => ({
+		page: file({
+			optional: true,
+			accept: ['application/pdf', 'image/png'],
+			maxSize: 70,
+			check: ({ type }) => {
+				if (type !== 'application/pdf') {
+					throw new PublicError('NOT_A_SCAN', 'A scan is a PDF.')
+				}
+			},
+			transform: ({ body, name }) => {
+				if (new TextDecoder().decode(body).includes('broken')) {
+					throw new PublicError('UNREADABLE_SCAN', 'The scan is unreadable.')
+				}
+				const named = name.replace(/\.pdf$/u, '.png')
+				return { body: rendered, type: 'image/png', name: named }
+			},
+			inline: { made: ({ type, name }) => `${type} ${name}` },
+			variants: {
+				thumb: ({ body }) => ({ body: body.slice(0, 16), type: 'image/png' }),
+			},
+		}),
+		mistaken: file({
+			optional: true,
+			accept: ['image/png', 'image/webp', 'text/csv'],
+			transform: ({ name }) => {
+				const made = mistakes[name]
+				if (made === undefined) throw new Error('No transform.')
+				return made
+			},
+		}),
+	}),
+})
+
 /** Records the warnings, and the URL the HTTP plugin listens on. */
 export function logging(warnings: unknown[], urls: string[] = []): Logger {
 	const logger: Logger = {
@@ -179,7 +232,7 @@ export async function started(
 	const app = defineApp({
 		database,
 		plugins: [httpPlugin({ port: 0 }), filesPlugin({ storage, ...options })],
-		models: [Post, Failing, Page, Avatar, Report],
+		models: [Post, Failing, Page, Avatar, Report, Scan],
 		masterKey,
 		logger: logging(warnings, urls),
 	})

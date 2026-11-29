@@ -10,6 +10,7 @@ export type {
 	Inline,
 	InlineRun,
 	MadeVariant,
+	Transform,
 	UploadFacts,
 	Variant,
 } from './field.ts'

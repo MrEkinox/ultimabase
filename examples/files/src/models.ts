@@ -1,5 +1,5 @@
-// The model: a post with a cover image, public, private text attachments,
-// and an avatar whose rules depend on the uploader's plan.
+// The model: a post with a cover image, public, private text attachments
+// stored with Unix line ends, and an avatar whose rules depend on the uploader's plan.
 //#region imports
 import { file } from '@ultimabase/files'
 import { graphql } from '@ultimabase/graphql'
@@ -43,6 +43,15 @@ export const Post = defineModel({
 			// declared, and served as downloads.
 			accept: ['text/plain', 'text/csv'],
 			maxSize: 100_000,
+			//#region transform
+			// The file stored instead of the one sent: Unix line ends,
+			// whatever the uploader's system wrote.
+			transform: ({ body, type, name }) => ({
+				body: unixText(body),
+				type,
+				name,
+			}),
+			//#endregion
 			// A file of its own, made at upload: the first 100 bytes.
 			variants: {
 				preview: ({ body }) => ({
@@ -88,6 +97,14 @@ function pngSize(body: Uint8Array) {
 	const view = new DataView(body.buffer, body.byteOffset, body.byteLength)
 	return { width: view.getUint32(16), height: view.getUint32(20) }
 }
+//#endregion
+
+//#region unix-text
+/** Text with Unix line ends; `TextDecoder` drops a byte-order mark. */
+const unixText = (body: Uint8Array) =>
+	new TextEncoder().encode(
+		new TextDecoder().decode(body).replaceAll('\r\n', '\n'),
+	)
 //#endregion
 
 //#region animated
