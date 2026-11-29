@@ -148,6 +148,20 @@ describe('the pair bound', () => {
 			expect(messages(beside)).toStrictEqual(
 				pairsOver('totalCount', '200', '1,005'),
 			)
+			// Leaves that differ by a directive or an argument are compared in
+			// full: 10,000 pairs, and the 9,900 identical ones within each half.
+			for (const [one, other] of [
+				['totalCount @include(if: true)', 'totalCount @skip(if: false)'],
+				['totalCount(at: 1)', 'totalCount(at: 2)'],
+			]) {
+				const mixed = await post(
+					url,
+					`{ posts { ${copies(100, one)}${copies(100, other)}} }`,
+				)
+				expect(messages(mixed)).toStrictEqual(
+					pairsOver('totalCount', '200', '10,495'),
+				)
+			}
 		})
 	})
 
