@@ -104,7 +104,6 @@ export function addresses(
 			// The platform writes it over the client's: one address, or none.
 			const entry = (incoming.headersDistinct[header] ?? [])
 				.join(',')
-				.trim()
 				.replace(withPort, '$1$2')
 			if (isIP(entry) !== 0) return entry
 			if (!warned) {
