@@ -29,8 +29,6 @@ type CustomerFields = {
 	readonly syncWritten: Counter
 	/** When a subscription renews, ends or changes: the hourly job syncs it. */
 	readonly renewsAt: Optional<Date>
-	/** Written to take the customer's lock. */
-	readonly lockedAt: Optional<Date>
 	/** The profile Stripe holds, as JSON. */
 	readonly profile: Optional<string>
 }
@@ -56,7 +54,6 @@ export const StripeCustomer: ModelOf<
 		syncsBegun: f.number({ integer: true, default: 0 }),
 		syncWritten: f.number({ integer: true, default: 0 }),
 		renewsAt: f.dateTime({ optional: true }),
-		lockedAt: f.dateTime({ optional: true }),
 		profile: f.string({ optional: true }),
 	}),
 	indexes: [
