@@ -22,9 +22,6 @@ function followed(models: Models, model: string): readonly string[] {
 		for (const field of info?.fields.values() ?? []) {
 			if (field.kind === 'one') names.add(field.target)
 		}
-		for (const oneOf of info?.oneOfs.values() ?? []) {
-			for (const { target } of oneOf.kinds.values()) names.add(target)
-		}
 	}
 	const all = ['*', ...names]
 	ofApp.set(model, all)
