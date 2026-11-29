@@ -14830,7 +14830,7 @@ cycle of models such as `Task` and `Milestone`, makes the types circular).
 
 ## D-221: Jobs: an outbox and scheduled jobs, a plugin
 
-Amended by D-302, D-352 and D-365.
+Amended by D-302, D-352, D-365 and D-427.
 
 Choice: the plugin `@ultimabase/jobs` runs work after a write commits, later,
 or on a schedule, with no kernel change (D-25):
@@ -19425,6 +19425,8 @@ Rejected:
   application does.
 
 ## D-302: An instance runs 20 runs at once
+
+Amended by D-427.
 
 Choice: amends D-221, point 10. An instance runs at most 20 runs at once, the
 runs its commits start and those its poll finds alike. A run waits for a place
@@ -26141,3 +26143,36 @@ Rejected:
 
 - Noting the rows each write changes, not its model: a filter's rows are
   known only to the database.
+
+## D-427: A pass claims its unkeyed rows with one update
+
+Choice: internal; amends D-221 point 7 and D-302.
+
+1. A pass of the poll, or of `runJobs()`, takes the places free at its start
+   and reads as many due rows, not 20: no row it reads waits for a place.
+2. It claims the rows of unkeyed jobs it read with one update, which sets
+   their lease, counts an attempt for each and returns those still due: a
+   row another instance claimed since the read is not returned, and does not
+   run here.
+3. A row of a keyed job still claims its key as its run starts, alone (D-365):
+   a key another run holds would fail the whole update.
+4. A run its commit starts claims its row alone, as before.
+5. A claim that fails, as when the database is down, ends the poll and fails
+   `runJobs()` as a run that fails outside its job does (D-302).
+
+Why: each run claimed its row with its own update, so 20 due runs took 42
+statements: the read, 20 claims, 20 deletes and the last read that found
+none. On PostgreSQL, 200 runs, `runJobs()` with 20 due runs goes from 2.1
+statements and 0.71 ms a run to 1.1–1.2 and 0.48 ms; on `memory()`, 25
+unkeyed runs and a keyed one take 30 writes, not 53. The leases, attempts
+and places stay as they were: a claimed row has its place, so an instance
+that stops drops no claimed row.
+
+Rejected:
+
+- Claiming keyed rows in the same update: one unique violation of `holding`
+  fails every claim in it.
+- Deleting the rows of the runs that ended together with one statement: the
+  runs end apart, and a delete held for others would hold the lease longer.
+- Claiming without the read, an update of the due rows: an update takes no
+  `take`, so it would claim every due row.

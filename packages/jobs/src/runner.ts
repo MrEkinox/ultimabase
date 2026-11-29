@@ -9,6 +9,8 @@ import { appLogger, logFailure } from 'ultimabase/internal'
 import type { JobRecord } from './define-job.ts'
 import { hold, lease } from './lease.ts'
 import { JobsRun, M } from './model.ts'
+import type { Claimed } from './claims.ts'
+import { claimAll, due } from './claims.ts'
 import type { Due, Running } from './state.ts'
 
 /** The attempts of a run before it turns `failed`. */
@@ -19,16 +21,6 @@ export const backoff: number = 10 * 1000
 const atOnce = 20
 
 type Row = RecordOf<typeof JobsRun>
-
-/** The rows due at `now` that no instance holds, of the jobs it declares. */
-function due(app: Running, now: Date) {
-	return {
-		job: { in: [...app.jobs.keys()] },
-		state: 'pending',
-		dueAt: { lte: now },
-		OR: [{ lockedUntil: null }, { lockedUntil: { lt: now } }],
-	}
-}
 
 /**
  * The row, once this instance holds it until `held`, and its key if it has
@@ -151,12 +143,16 @@ function stopped(app: Running, row: Row) {
 	return { state: 'failed', lockedUntil: null, holding: null, error }
 }
 
-/** Runs the row once this instance holds it; whether it did. */
-async function runRow(app: Running, target: Due): Promise<boolean> {
+/** Runs the row once this instance holds it, or the row a pass claimed; whether it did. */
+async function runRow(
+	app: Running,
+	target: Due,
+	claimed?: Claimed,
+): Promise<boolean> {
 	const { id, key } = target
-	const now = Date.now()
-	let held = new Date(now + lease)
-	const row = await claim(app, target, now, held)
+	const now = claimed?.now ?? Date.now()
+	let held = claimed?.held ?? new Date(now + lease)
+	const row = claimed ? claimed.row : await claim(app, target, now, held)
 	// A claimed row's job is one this instance declares.
 	const job = app.jobs.get(row?.job ?? '')
 	if (row === undefined || job === undefined) return false
@@ -238,25 +234,27 @@ export function close(): void {
 	for (const resolve of roomy.splice(0)) resolve()
 }
 
-/** Starts the row's run once it has a place; a failure outside the job is logged. */
+/** A failure outside a job: it ends the poll and fails `runJobs()`. */
+function broke(app: Running, error: unknown, id: string): false {
+	failure ??= { error }
+	logFailure(app.logger, error, 'A job could not run.', { run: id })
+	return false
+}
+
+/** Tracks the run of a row, from its start to its end, a failure outside its job logged. */
+function tracked(app: Running, id: string, run: Promise<boolean>) {
+	const ended = run.catch((error: unknown) => broke(app, error, id))
+	running.set(ended, id)
+	void ended.finally(() => running.delete(ended))
+	return ended
+}
+
+/** Starts the row's run once it has a place. */
 export function start(app: Running, target: Due): Promise<boolean> {
-	const run = admit()
-		.then(async (admitted) => {
-			if (!admitted) return false
-			try {
-				return await runRow(app, target)
-			} finally {
-				free()
-			}
-		})
-		.catch((error: unknown) => {
-			failure ??= { error }
-			logFailure(app.logger, error, 'A job could not run.', { run: target.id })
-			return false
-		})
-	running.set(run, target.id)
-	void run.finally(() => running.delete(run))
-	return run
+	const run = admit().then(
+		async (admitted) => admitted && runRow(app, target).finally(free),
+	)
+	return tracked(app, target.id, run)
 }
 
 /** The first failure of a run outside its job, as when the database is down. */
@@ -264,22 +262,40 @@ let failure: { readonly error: unknown } | undefined
 
 /**
  * Starts the rows due now once the runs before them all have a place, so
- * that a slow run holds only its own; whether it found any.
+ * that a slow run holds only its own; whether it found any. It takes the
+ * free places, reads as many due rows and claims the unkeyed ones at once
+ * (D-427); a keyed row claims its key as its run starts.
  */
 async function pass(app: Running): Promise<boolean> {
 	await room()
 	if (closed || failure !== undefined) return false
-	const rows = await JobsRun.findMany(
-		{
-			where: due(app, new Date()),
-			orderBy: [{ dueAt: 'asc' }],
-			take: atOnce,
-			select: { id: true, key: true },
-		},
-		M,
-	)
-	for (const row of rows) void start(app, row)
-	return rows.length > 0
+	const places = atOnce - active
+	active += places
+	let started = 0
+	try {
+		const rows = await JobsRun.findMany(
+			{
+				where: due(app, new Date()),
+				orderBy: [{ dueAt: 'asc' }],
+				take: places,
+				select: { id: true, key: true },
+			},
+			M,
+		)
+		const claimed = await claimAll(app, rows, Date.now()).catch(
+			(error: unknown) => broke(app, error, rows[0]?.id ?? ''),
+		)
+		if (claimed === false) return false
+		for (const row of rows) {
+			const run = runRow(app, row, claimed.get(row.id)).finally(free)
+			void tracked(app, row.id, run)
+			started += 1
+		}
+		return rows.length > 0
+	} finally {
+		// The places no run took.
+		for (let unused = started; unused < places; unused++) free()
+	}
 }
 
 /** Starts the due rows until none is, or until a run fails outside its job. */
