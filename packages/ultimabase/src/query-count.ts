@@ -1,12 +1,18 @@
 // The reads that answer how many rows the caller reads, or whether one:
-// `count`, and `exists` for server code only (D-244); and a read's `_count`.
+// `count`, of rows or of `distinct` keys (D-421), and `exists` for server code
+// only (D-244); and a read's `_count`.
 import type { KeysOf, QueryOptions, TargetOf, Where } from './query.ts'
+import type { GroupField } from './query-group.ts'
 import type { TargetFields } from './record.ts'
 
 export interface CountQueries<F> {
+	/** With `distinct`, the keys of `findMany`'s, `null` one of them (D-421). */
 	count(
 		this: void,
-		args?: { readonly where?: Where<F> },
+		args?: {
+			readonly where?: Where<F>
+			readonly distinct?: readonly [GroupField<F>, ...GroupField<F>[]]
+		},
 		options?: QueryOptions,
 	): Promise<number>
 	/** Whether `count` would find a row; server code only (D-244). */

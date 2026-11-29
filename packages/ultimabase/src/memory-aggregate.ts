@@ -72,6 +72,17 @@ function keysOf(
 	})
 }
 
+/** How many different keys `rows` have, `null` one of them (D-421). */
+export function keyCount(
+	reader: Reader,
+	model: string,
+	rows: readonly StoredRow[],
+	by: readonly GroupKey[],
+): number {
+	const keys = rows.map((row) => JSON.stringify(keysOf(reader, model, row, by)))
+	return new Set(keys).size
+}
+
 /** Of the rows with the same keys, the first in `read`'s order (D-147). */
 export function distinct(
 	reader: Reader,

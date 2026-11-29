@@ -422,7 +422,7 @@ warnings in `warnings`:
 | `stop()`                       | Disconnects.                                                         |
 | `empty()`                      | Removes every model's rows, join rows included; keeps the tables.    |
 | `find(read)`                   | The rows of a `Read`.                                                |
-| `count(read)`                  | How many rows `where` keeps.                                         |
+| `count(read)`                  | How many rows `where` keeps, or with `distinct` how many keys.       |
 | `aggregate(read)`              | One list per group: its keys' values, then its aggregates'.          |
 | `write(write)`                 | Runs a `Write` whole, returns the rows its `read` selects.           |
 | `begin(options?)`              | A `Transaction`; `{ isolation: 'serializable' }` or a throw.         |
@@ -451,7 +451,7 @@ A list is never `null`: `[]` when empty.
 | Shape       | Properties                                                                                                                                              |
 | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `Read`      | `model`, `where?`, `orderBy?` (ending with `id`), `cursor?`, `skip?`, `take?`, `fields?`, `include?`, `count?`, `lock?`, `distinct?`                    |
-| `CountRead` | `model`, `where?`                                                                                                                                       |
+| `CountRead` | `model`, `where?`, `distinct?`                                                                                                                          |
 | `Write`     | `checks?`, `changes`, `read?`, `before?`                                                                                                                |
 | `Check`     | `model`, `where`, `count`, `lock?`                                                                                                                      |
 | `Change`    | `insert` `{ model, row }`, `update` `{ model, where, set, compute? }`, `delete` `{ model, where }`, `link` and `unlink` `{ model, field, id, targets }` |

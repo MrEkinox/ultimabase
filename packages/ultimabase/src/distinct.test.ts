@@ -1,5 +1,6 @@
 // `distinct` (D-147): a `findMany` keeps, of the rows the caller reads with
 // the same keys, the first in its order; the keys are those `groupBy` takes.
+// `count` counts them (D-421).
 import { asUser } from '@ultimabase/testing'
 import {
 	afterEach,
@@ -122,7 +123,35 @@ describe('distinct', () => {
 		await expect(first).rejects.toThrow('distinct')
 	})
 
-	it('types the keys as groupBy does, on findMany alone', () => {
+	it('counts the keys of the rows the read rule and beforeFind leave', async () => {
+		// beforeFind leaves 10, 20 and 30; the read rule hides 30 from a user.
+		expect(await Order.count({ distinct: ['total'] }, M)).toBe(3)
+		expect(await Order.count({ distinct: ['hidden'] }, M)).toBe(2)
+		expect(await Order.count({ distinct: ['hidden'] }, user)).toBe(1)
+		await expect(Order.count({ distinct: ['secret'] }, user)).rejects.toThrow(
+			'distinct.0: Order.secret has a read rule; only Master compares on it.',
+		)
+		const loose: {
+			count(args: object, options: typeof M): Promise<unknown>
+			exists(args: object, options: typeof M): Promise<unknown>
+		} = Order
+		const empty = loose.count({ distinct: [] }, M)
+		await expect(empty).rejects.toMatchObject({ code: 'INVALID_QUERY' })
+		await expect(empty).rejects.toThrow('distinct must be a non-empty list')
+		const exists = loose.exists({ distinct: ['status'] }, M)
+		await expect(exists).rejects.toThrow('distinct')
+	})
+
+	it('types the keys as groupBy does, on findMany and count alone', () => {
+		type Counted = NonNullable<Parameters<typeof Line.count>[0]>['distinct']
+		expectTypeOf<NonNullable<Counted>[number]>().toEqualTypeOf<
+			'order' | 'id' | 'createdAt' | 'updatedAt'
+		>()
+		void Order.exists(
+			// @ts-expect-error: exists takes no `distinct`.
+			{ distinct: ['status'] },
+			M,
+		).catch(() => undefined)
 		type Keys = NonNullable<Parameters<typeof Line.findMany>[0]>['distinct']
 		expectTypeOf<NonNullable<Keys>[number]>().toEqualTypeOf<
 			'order' | 'id' | 'createdAt' | 'updatedAt'

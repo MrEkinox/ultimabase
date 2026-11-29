@@ -200,6 +200,13 @@ order:
 	../examples/models-and-queries/src/queries.test.ts#distinct-rows
 </include>
 
+`count` takes the same `distinct` and counts the rows it keeps; the rows with no
+value in its fields count as one:
+
+<include cwd meta='title="src/queries.test.ts"'>
+	../examples/models-and-queries/src/queries.test.ts#distinct-count
+</include>
+
 - `exists`, `aggregate` and `groupBy` are for server code: the transports do
   not expose them.
 - A field with its own read rule is aggregated by Master only.
@@ -288,7 +295,7 @@ levels deep.`
 | `findMany`                        | `where`, `orderBy`, `skip`, `take`, `cursor`, `distinct`           | rows                |
 | `findFirst`, `findFirstOrThrow`   | `where`, `orderBy`, `skip`, `take`, `cursor`                       | a row, or `null`    |
 | `findUnique`, `findUniqueOrThrow` | `where` (unique)                                                   | a row, or `null`    |
-| `count`                           | `where`                                                            | `number`            |
+| `count`                           | `where`, `distinct`                                                | `number`            |
 | `aggregate`                       | `where`, `_count`, `_sum`, `_avg`, `_min`, `_max`                  | the aggregates      |
 | `groupBy`                         | `by`, the aggregates, `where`, `having`, `orderBy`, `skip`, `take` | groups              |
 | `create`                          | `data`                                                             | the row             |
