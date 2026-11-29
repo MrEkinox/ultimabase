@@ -25,6 +25,8 @@ import {
 	resolve,
 	sweep,
 } from './lifecycle.ts'
+import type { CopyArgs } from './copy.ts'
+import { copy } from './copy.ts'
 import { FilesBlob } from './model.ts'
 import type { FileBody, FileStorage } from './storage.ts'
 import type { Refreshed } from './refresh.ts'
@@ -122,11 +124,17 @@ const definition = definePlugin<Files>({
 		}
 		storage.start({ url: plugins.http.url() })
 		const fields = fieldsOf(models)
+		const queries = new Map(
+			models
+				.filter(({ schema }) => fields.has(schema.name))
+				.map((model) => [model.schema.name, model.queries] as const),
+		)
 		useRunning({
 			storage,
 			upload: access?.upload ?? signedIn,
 			maxSize,
 			fields,
+			queries,
 			logger,
 		})
 		swept(logger)
@@ -160,6 +168,11 @@ export const files: {
 		body: Uint8Array | Blob,
 		args: UploadArgs,
 	): Promise<{ readonly id: string }>
+	/**
+	 * Copies a file the caller reads for another field, as an upload of its
+	 * bytes, and gives the new file's id (D-416).
+	 */
+	copy(id: string, args: CopyArgs): Promise<{ readonly id: string }>
 	/** Compares the storage's keys with `FilesBlob`. */
 	check(options?: { readonly delete?: boolean }): Promise<Checked>
 	/**
@@ -177,6 +190,7 @@ export const files: {
 			type,
 		})
 	},
+	copy: (id, args) => copy(id, args),
 	check: (options) => check(options),
 	refresh: (field, options) => refresh(field, options),
 }

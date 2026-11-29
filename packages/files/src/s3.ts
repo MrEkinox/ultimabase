@@ -112,6 +112,28 @@ export function s3(options: S3Options): FileStorage {
 			})
 			await answered(response, `PUT ${key}`)
 		},
+		get: async (key) => {
+			const response = await fetch(signed('GET', objectUrl(key), 900))
+			if (response.status === 404) return undefined
+			await answered(response, `GET ${key}`)
+			return response.body ?? new Uint8Array()
+		},
+		// `CopyObject`: the bytes stay in the storage, with their type and
+		// disposition; an ACL is not copied, so a public copy sends its own.
+		copy: async (from, to) => {
+			const source = `/${encodeURIComponent(configured().bucket)}/${from}`
+			const headers: Record<string, string> = { 'x-amz-copy-source': source }
+			if (isPublic(to) && options.publicAcl === true) {
+				headers['x-amz-acl'] = 'public-read'
+			}
+			const url = signed('PUT', objectUrl(to), 900, headers)
+			const response = await fetch(url, { method: 'PUT', headers })
+			const text = await (await answered(response, `COPY ${from}`)).text()
+			// A copy that fails once begun answers 200 with an error.
+			if (text.includes('<Error>')) {
+				throw new Error(`s3: COPY ${from} failed: ${text}`)
+			}
+		},
 		delete: async (key) => {
 			const url = signed('DELETE', objectUrl(key), 900)
 			const response = await fetch(url, { method: 'DELETE' })

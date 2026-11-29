@@ -162,7 +162,7 @@ export function memory(): Adapter {
 		},
 		begin: async (): Promise<Transaction> => {
 			const release = await acquire()
-			const next = layer(store)
+			let next = layer(store)
 			const changed: Changed[] = []
 			let open = true
 			const active = (): Draft => {
@@ -182,6 +182,23 @@ export function memory(): Adapter {
 					const rows = writing.write(write)
 					for (const each of writing.changed) changed.push(each)
 					return rows
+				},
+				// A layer over the transaction's tables, kept or dropped (D-417).
+				savepoint: async (run) => {
+					active()
+					const saved = next
+					const mark = changed.length
+					next = layer(saved)
+					try {
+						const result = await run()
+						const copied = [...(saved.copied ?? []), ...(next.copied ?? [])]
+						next = { ...next, copied: new Set(copied) }
+						return result
+					} catch (error) {
+						next = saved
+						changed.length = mark
+						throw error
+					}
 				},
 				commit: async () => {
 					active()

@@ -30,6 +30,7 @@ The full example, with its tests: [`examples/files`](https://github.com/MrEkinox
 | serve a file from a CDN, or privately | [`public`](#public-and-private-files)                |
 | upload from server code               | [`files.upload`, `files.check`](#from-server-code)   |
 | fill a key added to `inline` later    | [`files.refresh`](#from-server-code)                 |
+| copy a file for another field         | [`files.copy`](#from-server-code)                    |
 | choose S3, a directory or memory      | [`s3()`, `diskFiles()`, `memoryFiles()`](#storage)   |
 
 A client uploads a file first, then writes its id in a row, as any other
@@ -252,6 +253,22 @@ with the database:
   It sees only the keys files writes, `public/<uuid>` and `private/<uuid>`,
   so a bucket can hold other objects.
 
+`files.copy(id, { for, as })` stores a new file for a field from a stored
+file, as an upload of the same bytes would, and gives its id to write in a
+row:
+
+<include cwd meta='title="src/app.test.ts"'>
+	../examples/files/src/app.test.ts#copy
+</include>
+
+- The copy runs the field's rules: `maxSize`, `accept`, `check` with the
+  caller, `inline` and `variants`, and it is public or private as the field
+  is. To a field without `check`, `inline` or `variants`, the storage copies
+  the object itself, and the bytes never pass through the server.
+- Master copies any file; another caller copies a file it reads in its row,
+  or one it uploaded that no row holds yet. Any other id is `NOT_FOUND`.
+- A storage of your own implements `get(key)` and `copy(from, to)`.
+
 A key added to `inline` or `variants` reads `null` for the files stored before
 it. `files.refresh(field, { as: master })` fills it after the deploy that adds
 it:
@@ -448,6 +465,7 @@ A failed upload rejects with a `FileError`, whose `code`, `message` and
 | --------------------------------------- | ----------------------- | ------------------------------------------------------------------------------------------------------ |
 | `files.upload(body, { for, name, as })` | `{ id }`                | Uploads a `Uint8Array` or a `Blob`, as a visitor without `as`.                                         |
 | `files.check({ delete })`               | `{ objects, rows }`     | The objects without a row, and the rows without an object; `delete: true` deletes the first.           |
+| `files.copy(id, { for, as })`           | `{ id }`                | Copies a stored file the caller reads for the field `for`, pending until a row holds it.               |
 | `files.refresh(field, { as })`          | `{ refreshed, failed }` | Makes the inline values and variants a field's files lack, and writes them in their rows; Master only. |
 
 ### Errors in a write

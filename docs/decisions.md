@@ -7648,7 +7648,7 @@ const running = testApplication(app, { database: 'declared' })
 
 ## D-138: Nested `set`, `update`, `delete` and `connectOrCreate`
 
-Amended by D-227 and D-347.
+Amended by D-227, D-347 and D-417.
 
 Choice: a relation write takes Prisma's `set`, `update` and `delete` in
 `update`, and `connectOrCreate` in `create` and `update` (D-20). It amends
@@ -7684,7 +7684,8 @@ D-20, D-86 and D-128.
    target, looked up as stored, without rules. A row found becomes a
    `connect`, which the `connect` check then holds to the caller's rules
    (D-86); none becomes a nested `create` (D-128). Two concurrent writes that
-   create the same row: the second gets `UNIQUE_VIOLATION`, without a retry.
+   create the same row: the second's write is undone and runs once more, so
+   it connects the row (amended 2026-11-29, D-417).
    The row rules are skipped, not the field rules: a `where` on a field the
    caller may not read is refused, as a find's is (amended 2026-11-09,
    D-347).
@@ -8009,7 +8010,7 @@ create index "book_title_trgm" on "book" using gin (("title" collate "default") 
 
 ## D-142: `upsert`
 
-Amended by D-227 and D-341.
+Amended by D-227, D-341 and D-417.
 
 Choice: amends D-20 and D-129.
 
@@ -8027,9 +8028,10 @@ Choice: amends D-20 and D-129.
    `afterCreateCommit`; when it is there, the update rule on the record,
    `beforeUpdate`, `afterUpdate` and `afterUpdateCommit`. Nothing runs for
    the branch that does not.
-4. Two upserts that both find no row both create: the second fails with
-   `UNIQUE_VIOLATION`, as two creates do. No adapter change, no
-   `on conflict`. An absent row that a rule hides fails the same way.
+4. Two upserts that both find no row both create: the second's create is
+   undone and the upsert runs once more, so it updates the row the first
+   created (amended 2026-11-29, D-417). No `on conflict`. An absent row
+   that a rule hides still fails with `UNIQUE_VIOLATION`.
 5. GraphQL: `upsertTag(where: TagWhereUniqueInput!, create: TagCreateInput!, update: TagUpdateInput!): Tag!`.
 6. REST: `PUT /api/tags` with the body `{ where, create, update }`, and
    `select` or `include` in the query. It answers `201 Created` when it
@@ -8050,7 +8052,8 @@ Rejected:
   row, so neither the update rule on the record nor `beforeUpdate` can run.
 - Retrying the update after a `UNIQUE_VIOLATION`: it hides a conflict the
   caller may not have the right to see, and runs the create's hooks for a
-  row never kept.
+  row never kept. D-417 runs the whole upsert once more instead, after
+  undoing the create and its hooks' writes.
 - An upsert's own rule or hook: a third write to guard, which every rule
   already written would miss.
 - `POST /api/tags?upsert=true`: a create that sometimes updates; `PUT` on
@@ -9235,7 +9238,7 @@ type Stage {
 
 ## D-152: Files
 
-Amended by D-200, D-202, D-250, D-351, D-366, D-400 and D-402.
+Amended by D-200, D-202, D-250, D-351, D-366, D-400, D-402 and D-416.
 
 Choice: completes D-32 and D-122; amends D-32 (no `local()`), D-89 (a
 plugin model knows its name) and D-122 points 2 and 5.
@@ -22449,6 +22452,8 @@ await syncAccount.enqueue({ accountId })
 
 ## D-366: `files.refresh` computes a field's missing inline values and variants
 
+Amended by D-416.
+
 Choice: amends D-152 point 4; adds a function to `ultimabase/internal`
 (D-130).
 
@@ -24432,7 +24437,7 @@ const response = await fetch(`${url}/api/posts`)
 
 ## D-397: 1.0.0, the first version for production
 
-Amended by D-414.
+Amended by D-414 and D-416.
 
 Choice: amends D-60 and D-158 point 1, and applies D-345 point 3; every
 package moves to 1.0.0.
@@ -25539,6 +25544,161 @@ for (const id of await subscriptionIdsOf(user)) {
 
 // From 1.1: the rows say it at once
 await stripe.cancelAtPeriodEnd(user)
+```
+
+## D-416: `files.copy` copies a stored file for another field
+
+Choice: amends D-152 points 1 and 5, D-366 point 5, and, as an exception,
+D-397 point 2. `files.copy(id, { for, as })` stores a new file for the
+field `for` from the stored file `id`, and gives its `{ id }`. The copy is
+pending, as an upload is, until a write of that field takes it; the sweep
+deletes it otherwise.
+
+1. The copy is what an upload of the same bytes, name and type would be:
+   the target's `access.upload`, `maxSize`, `accept`, `check` with the
+   caller, `inline` and `variants` run, and it takes the target's
+   visibility, so a public file copied to a private field is private.
+2. To a field with no `check`, `inline` or `variants`, the storage copies
+   the object itself, the bytes never passing through the server: S3's
+   `CopyObject`, a file copy on disk, an entry in memory. `maxSize` is
+   checked against the source's size first; a field with `accept` reads
+   only the first bytes, to type them as an upload does. To any other
+   field, the server reads the bytes with `storage.get` and runs them
+   through the field as an upload.
+3. Master copies any file. Another caller copies a file it reads: a
+   pending file it may attach (its uploader, unexpired), or an attached
+   file it reads in the row that holds it, by that model's and that
+   field's read rules. A file it does not read is `NOT_FOUND`, as a missing
+   one, so a copy does not tell that a file exists. A variant is not
+   copied: its main file is.
+4. `FileStorage` gains two methods, both required: `get(key)`, the body or
+   `undefined`, and `copy(from, to)`, the body, its type and its
+   disposition. `s3()`, `diskFiles()` and `memoryFiles()` implement them;
+   an S3 copy sends its own ACL, since `CopyObject` copies none.
+5. `files.refresh` reads a body with `storage.get`, no longer through
+   `serve` or the file's URL.
+6. Point 4 breaks a custom storage, and ships in a minor version: the
+   changeset says that a custom storage now implements `copy` and `get`,
+   without a `Breaking:` paragraph.
+
+Why: an application that keeps evidence, a report holding its own copy of
+a message's attachment, read the bytes back from the file's URL: it parsed
+the key out of the route, fetched a signed URL that may expire, and
+carried through its memory bytes the bucket could copy on its side. Point
+6: the storages shipped with the package cover the applications known; a
+custom one is written against the interface and fails to compile, not at
+run time, so its author sees what to add.
+
+Implicit choices:
+
+- The caller who copies must also pass the target's `access.upload`: a
+  copy stores a new file.
+- A pending source is copied only by a caller who could attach it, and
+  not once it expired.
+- `copy` is not limited to Master: a file knows its row through
+  `attachedTo`, so its read rules apply.
+- No `files.read` for now: no application needs the bytes on the server
+  besides copying them.
+
+Rejected:
+
+- A Master-only `copy`: the rule of the row that holds the file answers
+  who may read it.
+- Optional `get` and `copy`, with a fallback through `serve` or the URL:
+  the fallback is the code this removes, kept for storages no one wrote.
+- Holding point 4 for 2.0: the application would keep its workaround
+  until then.
+- Running the target's chain for every copy: a bucket would send back to
+  the server bytes it can copy itself.
+
+Example:
+
+```ts
+// Before: the application read the bytes back from the file's URL
+const address = new URL(value.url)
+const [, key] = address.pathname.split('/files/')
+const response =
+	storage.serve !== undefined && key !== undefined
+		? await storage.serve(decodeURIComponent(key), address)
+		: await fetch(address, { signal: AbortSignal.timeout(30_000) })
+const body = new Uint8Array(await response.arrayBuffer())
+const { id } = await files.upload(body, {
+	for: 'Report.messageFile',
+	name: value.name,
+	as: master,
+})
+
+// From 1.1: the storage copies it
+const { id } = await files.copy(value.id, {
+	for: 'Report.messageFile',
+	as: master,
+})
+```
+
+## D-417: A create that races on its `where` runs once more
+
+Choice: amends D-142 and D-138. When an `upsert` or a `connectOrCreate`
+finds no row, creates it, and the create fails with `UNIQUE_VIOLATION` on
+the unique index its `where` names, because another write created the row
+meanwhile, the kernel undoes the write and runs it once more. The second
+run finds the row: the upsert updates it, the `connectOrCreate` connects
+it, as if the write had come second.
+
+1. Undone means as if never run: its rows, its hooks' writes, its
+   `*Commit` hooks and its change-feed entries are gone. In a caller's
+   `transaction`, the write runs in a savepoint and only it rolls back; the
+   writes before it stay. A write outside one rolls back its own
+   transaction and runs again whole, without a savepoint.
+2. A serializable transaction (D-179) runs again whole instead, as on a
+   conflict: its snapshot never sees the other's row. The attempt after it
+   keeps the violation.
+3. The violation stays `UNIQUE_VIOLATION` when:
+   - the second run fails again, as when a rule hides an upsert's row from
+     the caller (D-142);
+   - the create fails on another unique index, which the `where` does not
+     name;
+   - a query of the same transaction ran beside the write
+     (`Promise.all`), as a rollback to the savepoint would undo it too;
+   - the adapter has no savepoints;
+   - the transaction already took 64 savepoints: PostgreSQL caches 64
+     subtransactions per transaction, and past them every snapshot of the
+     database slows while it runs.
+4. Adapters: `Transaction.savepoint(run)` is optional. The PostgreSQL and
+   memory adapters implement it.
+
+Why: two requests that upsert the same row at once are the reason `upsert`
+exists; making the second fail asked every caller to catch and retry, and
+a `connectOrCreate` could not be retried without writing the whole parent
+again. Running the write again keeps every rule and hook of D-142: the
+update rule on the record and `beforeUpdate` run on the second run.
+
+Rejected:
+
+- `insert … on conflict do update` and `on conflict do nothing`: rejected
+  by D-142, as they skip the update rule and `beforeUpdate`.
+- A savepoint around every write: two round trips more for each, and
+  subtransactions for creates that cannot race.
+- More than one retry: a row the caller cannot see would loop.
+
+Example:
+
+```ts
+// Before: the second of two concurrent upserts failed
+const tag = await Tag.upsert(
+	{ where: { slug }, create: { slug }, update: { uses: { increment: 1 } } },
+	as,
+).catch(async (error: unknown) => {
+	if (!(error instanceof PublicError) || error.code !== 'UNIQUE_VIOLATION') {
+		throw error
+	}
+	return Tag.update({ where: { slug }, data: { uses: { increment: 1 } } }, as)
+})
+
+// From 1.1: it updates the row the other created
+const tag = await Tag.upsert(
+	{ where: { slug }, create: { slug }, update: { uses: { increment: 1 } } },
+	as,
+)
 ```
 
 ## D-418: A read locks the rows it finds with `lock: 'update'`

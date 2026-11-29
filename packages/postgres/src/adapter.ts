@@ -35,6 +35,7 @@ import { BeginSent } from './begin.ts'
 import { pooled, poolOf } from './pool.ts'
 import { compileCount, compileFind } from './read.ts'
 import { schemaOf } from './server.ts'
+import { savepoint } from './savepoint.ts'
 import {
 	connecting,
 	dropped,
@@ -349,6 +350,7 @@ export function createAdapter(options: Options): Postgres {
 				aggregate: async (read) =>
 					translated(catalog, aggregate(catalog, trx, read)),
 				write: async (given) => write(catalog, trx, given, channel),
+				savepoint: async (inside) => savepoint(trx, inside),
 				commit: async () => {
 					try {
 						await end(true)
