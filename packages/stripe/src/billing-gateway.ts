@@ -147,11 +147,16 @@ export interface BillingGateway {
 	readonly deleteCustomer: (id: string) => Promise<void>
 	/**
 	 * What a customer holds; if asked, of the last 400 days, its paid
-	 * invoices and its Checkouts a full discount made free.
+	 * invoices and its Checkouts a full discount made free. `payments: false`
+	 * leaves its payments out, for a caller that needs its subscriptions.
 	 */
 	readonly readCustomer: (
 		id: string,
-		options?: { readonly invoices?: boolean; readonly free?: boolean },
+		options?: {
+			readonly invoices?: boolean
+			readonly free?: boolean
+			readonly payments?: boolean
+		},
 	) => Promise<CustomerState>
 	/** The customer an event's object belongs to, if any. */
 	readonly customerOf: (type: string, id: string) => Promise<string | null>

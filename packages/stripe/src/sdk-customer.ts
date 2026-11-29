@@ -128,11 +128,14 @@ export const gone: CustomerState = {
 
 const day = 24 * 60 * 60
 
-/** What a customer holds; its invoices and free Checkouts, if asked. */
+/**
+ * What a customer holds; its invoices and free Checkouts, if asked; its
+ * payments, unless asked not to.
+ */
 export async function stateOf(
 	client: Stripe,
 	id: string,
-	asked: { readonly invoices: boolean; readonly free: boolean },
+	asked: Readonly<Record<'invoices' | 'free' | 'payments', boolean>>,
 ): Promise<CustomerState> {
 	const customer = await client.customers.retrieve(id)
 	if (customer.deleted === true) return gone
@@ -148,14 +151,16 @@ export async function stateOf(
 				expand: ['data.schedule'],
 			}),
 		),
-		all(
-			client.paymentIntents.list({
-				customer: id,
-				created,
-				limit: 100,
-				expand: ['data.latest_charge'],
-			}),
-		),
+		asked.payments
+			? all(
+					client.paymentIntents.list({
+						customer: id,
+						created,
+						limit: 100,
+						expand: ['data.latest_charge'],
+					}),
+				)
+			: [],
 		asked.invoices
 			? all(
 					client.invoices.list({

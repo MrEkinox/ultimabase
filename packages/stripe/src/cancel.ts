@@ -57,7 +57,9 @@ export async function cancelAtPeriodEnd(
 	const where = { model: model.payer.name, payer: payer.id }
 	const customer = await StripeCustomer.findUnique({ where }, M)
 	if (customer?.stripeId == null) return
-	const { subscriptions } = await gateway.readCustomer(customer.stripeId)
+	const { subscriptions } = await gateway.readCustomer(customer.stripeId, {
+		payments: false,
+	})
 	const renewing = subscriptions.filter(
 		(one) =>
 			liveStatuses.includes(one.status) &&
