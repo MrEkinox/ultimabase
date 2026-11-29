@@ -25865,7 +25865,11 @@ Implicit choices:
 
 Rejected:
 
-- Limits on the stored file: the uploader knows only the file it sent.
+- Limits on the stored file: the uploader knows only the file it sent. A
+  limit would refuse a file the transform made larger, as a WebP of a small
+  PNG, with a server error the uploader cannot avoid; `maxSize` bounds what
+  the uploader sends, not what the application's code makes (audit since
+  1.0.0).
 - Trusting the returned type: a mistaken transform would store a type its
   field refuses.
 - Running it in `files.refresh`, opt-in: it rewrites the original, and no
