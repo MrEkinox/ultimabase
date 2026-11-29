@@ -329,6 +329,40 @@ describe('a pass', () => {
 			await running.stop()
 		}
 	})
+
+	it('runs the due rows whose places kicks took while it waited for one', async () => {
+		const database = failing()
+		const runs = quietRuns(
+			defineApp({
+				database,
+				models: [],
+				plugins: [jobsPlugin({ jobs })],
+				logger,
+			}),
+		)
+		if (runs === undefined) throw new Error('No runs.')
+		const running = runs.on(database)
+		await running.start()
+		try {
+			await Promise.all(
+				Array.from({ length: 25 }, async () =>
+					quickly.enqueue({ after: hour }),
+				),
+			)
+			vi.setSystemTime(Date.now() + hour)
+			const app = runningOf('the test')
+			const rows = await JobsRun.findMany({ orderBy: [{ dueAt: 'asc' }] }, M)
+			const poll = passes(app)
+			// 20 commits kick a run between the pass's wait and its read.
+			for (const row of rows.slice(0, 20)) void start(app, row)
+			await poll
+			await settled()
+			expect(quick).toBe(25)
+			expect(await JobsRun.count({}, M)).toBe(0)
+		} finally {
+			await running.stop()
+		}
+	})
 })
 
 describe('an instance that stops', () => {
