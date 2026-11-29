@@ -10,7 +10,7 @@ import { quietRuns } from 'ultimabase/internal'
 import { defineJob, jobsPlugin } from './index.ts'
 import { JobsRun, M } from './model.ts'
 import { lease } from './lease.ts'
-import { drain, passes, start } from './runner.ts'
+import { close, drain, passes, settled, start } from './runner.ts'
 import { runningOf } from './state.ts'
 import { kept } from './test/kept.ts'
 
@@ -332,6 +332,41 @@ describe('a pass', () => {
 })
 
 describe('an instance that stops', () => {
+	it('runs no row its pass read as it stopped: they stay due, unclaimed', async () => {
+		const database = failing()
+		const runs = quietRuns(
+			defineApp({
+				database,
+				models: [],
+				plugins: [jobsPlugin({ jobs })],
+				logger,
+			}),
+		)
+		if (runs === undefined) throw new Error('No runs.')
+		const running = runs.on(database)
+		await running.start()
+		try {
+			await Promise.all(
+				Array.from({ length: 3 }, async () => quickly.enqueue({ after: hour })),
+			)
+			vi.setSystemTime(Date.now() + hour)
+			meanwhile = async () => {
+				close()
+			}
+			await passes(runningOf('the test'))
+			await settled()
+			expect(quick).toBe(0)
+			const rows = await JobsRun.findMany({}, M)
+			expect(rows.map((row) => [row.attempts, row.lockedUntil])).toEqual([
+				[0, null],
+				[0, null],
+				[0, null],
+			])
+		} finally {
+			await running.stop()
+		}
+	})
+
 	it('drops the runs waiting for a place: their rows stay due', async () => {
 		const database = kept()
 		const runs = quietRuns(

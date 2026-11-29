@@ -282,6 +282,8 @@ async function pass(app: Running): Promise<boolean> {
 			},
 			M,
 		)
+		// The instance stopped while it read: its rows stay due (D-302).
+		if (closed) return false
 		const claimed = await claimAll(app, rows, Date.now()).catch(
 			(error: unknown) => broke(app, error, rows[0]?.id ?? ''),
 		)
