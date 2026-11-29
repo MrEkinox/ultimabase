@@ -26114,7 +26114,7 @@ Rejected:
 
 ## D-426: A row is stale only after a write that may change it
 
-Amended by D-429.
+Amended by D-429 and D-430.
 
 Choice: internal; amends D-329 and D-423 point 3.
 
@@ -26231,3 +26231,28 @@ Rejected:
   with nobody, and a `createMany` of 1000 rows would copy each.
 - Copying the caller's result: a hook changes the row before the caller
   gets it, so the copy would hold the hook's change.
+
+## D-430: A row is stale only after a write to its model
+
+Choice: internal; amends D-426 point 2.
+
+1. A row read in the open transaction is stale after a write to its model
+   or an own statement (`database.sql`, D-137). A write to the model its
+   `one` keys point to leaves it as read.
+
+Why: D-426 point 2 followed the `one` keys, since a database cascade may
+delete or re-key the row. None does: the PostgreSQL adapter creates a
+model's foreign keys without `on delete` or `on update`, and only a join
+table's follow its rows (D-236), which no hook reads. The kernel writes each
+cascade of `onDelete` itself, as changes that name the model they change,
+so the row goes stale by its own model. A setNull through a `one` read
+before the delete is still read again on PostgreSQL. Following the keys
+cost one more read in the usual hook that updates its row's parent, a count
+or a date: `Tag.create` whose `afterCreate` updates its `Note` goes from one
+read of the tag after the hook to none, and a `createMany` with that hook
+no longer reads its rows one at a time.
+
+Rejected:
+
+- Following the keys for adapters to come: an adapter whose database
+  cascades would name the models it changes, as the kernel's do.
