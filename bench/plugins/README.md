@@ -46,6 +46,15 @@ node bench/plugins/bench.ts [--runs 200] [--url postgres://…]
 
 ## Runs
 
+### 2026-11-29: a pass claims its unkeyed rows with one update (D-427), 200 runs
+
+After D-426, the same PostgreSQL and Node. The other cases send the same
+statements.
+
+| Plugin | Case                            | Before: statements | Before: median | After: statements | After: median |
+| ------ | ------------------------------- | -----------------: | -------------: | ----------------: | ------------: |
+| jobs   | runJobs(), 20 due runs, per run |                2.1 |           0.71 |           1.1–1.2 |          0.48 |
+
 ### 2026-11-29: a row is stale only after a write that may change it (D-426), 200 runs
 
 `e8ea1f47b` before, the same PostgreSQL and Node. A hook that writes another

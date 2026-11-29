@@ -60,15 +60,37 @@ const quickly = defineJob({
 	},
 })
 
+const once = defineJob({
+	name: 'once',
+	key: () => 'one',
+	run: () => {
+		quick += 1
+	},
+})
+
 const hour = 60 * 60 * 1000
 
-// `memory()`, whose writes fail while `down` is set, as a database that is down.
+// `memory()`, whose writes fail while `down` is set, as a database that is
+// down, which counts its writes, and runs `meanwhile` once after a read of
+// the due rows, as another instance would.
 let down = false
+let writes = 0
+let meanwhile: (() => Promise<void>) | undefined
 function failing(): Adapter {
 	const base = memory()
 	return {
 		...base,
+		find: async (read) => {
+			const found = await base.find(read)
+			const then = meanwhile
+			if (then !== undefined && read.model === 'JobsRun') {
+				meanwhile = undefined
+				await then()
+			}
+			return found
+		},
 		write: async (write) => {
+			writes += 1
 			if (down) throw new Error('Down.')
 			return base.write(write)
 		},
@@ -85,6 +107,7 @@ beforeEach(() => {
 	quick = 0
 	down = false
 	late = false
+	meanwhile = undefined
 })
 afterEach(() => {
 	release()
@@ -237,6 +260,72 @@ describe('an instance whose database is down', () => {
 			expect(quick).toBe(30)
 		} finally {
 			down = false
+			await running.stop()
+		}
+	})
+})
+
+describe('a pass', () => {
+	it('claims the unkeyed rows it reads with one write, a keyed one as it starts (D-427)', async () => {
+		const database = failing()
+		const runs = quietRuns(
+			defineApp({
+				database,
+				models: [],
+				plugins: [jobsPlugin({ jobs: [...jobs, once] })],
+				logger,
+			}),
+		)
+		if (runs === undefined) throw new Error('No runs.')
+		const running = runs.on(database)
+		await running.start()
+		try {
+			await Promise.all(
+				Array.from({ length: 25 }, async () =>
+					quickly.enqueue({ after: hour }),
+				),
+			)
+			await once.enqueue({ after: hour })
+			vi.setSystemTime(Date.now() + hour)
+			writes = 0
+			await drain(runningOf('the test'))
+			expect(quick).toBe(26)
+			// Two passes of 20 and 6 rows: a claim each, and 26 deletes; the
+			// keyed row's claim and the release of its key.
+			expect(writes).toBe(30)
+		} finally {
+			await running.stop()
+		}
+	})
+
+	it('runs no row another instance claimed once the pass read it', async () => {
+		const database = failing()
+		const runs = quietRuns(
+			defineApp({
+				database,
+				models: [],
+				plugins: [jobsPlugin({ jobs })],
+				logger,
+			}),
+		)
+		if (runs === undefined) throw new Error('No runs.')
+		const running = runs.on(database)
+		await running.start()
+		try {
+			await Promise.all(
+				Array.from({ length: 5 }, async () => quickly.enqueue({ after: hour })),
+			)
+			vi.setSystemTime(Date.now() + hour)
+			meanwhile = async () => {
+				const [row] = await JobsRun.findMany({ take: 1 }, M)
+				const lockedUntil = new Date(Date.now() + lease)
+				const where = { id: row?.id ?? '' }
+				await JobsRun.update({ where, data: { lockedUntil } }, M)
+			}
+			await drain(runningOf('the test'))
+			expect(quick).toBe(4)
+			expect(await JobsRun.count({}, M)).toBe(1)
+		} finally {
 			await running.stop()
 		}
 	})
