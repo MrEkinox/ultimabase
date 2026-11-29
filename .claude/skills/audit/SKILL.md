@@ -401,3 +401,10 @@ a step that cost more than it found. The skill improves one audit at a time.
   tests broke a plugin: `structuredClone` made new objects of the files a
   plugin knows by identity, and 22 files tests failed. Run every package's
   unit tests after a kernel change, not only the kernel's.
+- Small packages and the benchmarks since 1.0.0 (2026-11-29): a regression
+  test that sent 600 sign-ins passed alone and timed out under the load
+  of `yarn validate`: run it before closing a unit, not once at the end.
+  A kernel micro-benchmark's gap of 1 µs in 25 moved by as much between
+  two runs of one commit: bisect only with runs interleaved across commits,
+  and compare the reference with `origin/main` as well as the audit branch,
+  so that a cost the release made is not charged to the audit.
