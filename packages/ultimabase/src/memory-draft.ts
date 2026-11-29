@@ -18,7 +18,7 @@ import { CheckFailed, OutOfRange, UniqueViolation } from './adapter.ts'
 import type { Fields, Store, StoredRow } from './memory-read.ts'
 import { Reader } from './memory-read.ts'
 import { Journal } from './memory-journal.ts'
-import { distinct, grouped, keyCount } from './memory-aggregate.ts'
+import { distinct, grouped } from './memory-aggregate.ts'
 import { copy } from './memory-values.ts'
 import { listed } from './list-update.ts'
 import { computed } from './number-update.ts'
@@ -67,8 +67,10 @@ export class Draft {
 
 	count(read: CountRead): number {
 		const rows = this.selected(read)
-		const { model, distinct: by } = read
-		return by ? keyCount(this.reader, model, rows, by) : rows.length
+		// The rows of different keys, `null` one of them (D-421).
+		return read.distinct
+			? distinct(this.reader, read, rows).length
+			: rows.length
 	}
 
 	aggregate(read: AggregateRead): unknown[][] {
