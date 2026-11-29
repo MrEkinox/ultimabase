@@ -294,6 +294,8 @@ export type FindFirstArgs<F, X = never> = Shaping<F> & {
 	readonly take?: number | undefined
 	readonly skip?: number | undefined
 	readonly cursor?: UniqueWhere<F, X> | undefined
+	/** Locks the rows it finds until the transaction ends; server code only (D-418). */
+	readonly lock?: 'update' | undefined
 }
 
 /** `findMany`: `distinct` keeps one row per key, without `cursor` (D-147). */
@@ -303,6 +305,8 @@ export type FindManyArgs<F, X = never> = FindFirstArgs<F, X> & {
 
 export type FindUniqueArgs<F, X = never> = Shaping<F> & {
 	readonly where: UniqueWhere<F, X>
+	/** Locks the row it finds until the transaction ends; server code only (D-418). */
+	readonly lock?: 'update' | undefined
 }
 
 export type CreateArgs<F, N = never> = Shaping<F> & {

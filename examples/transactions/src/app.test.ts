@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto'
 import { master, transaction } from 'ultimabase'
 import { beforeEach, expect, it } from 'vitest'
 import { app } from './app.ts'
+import { Board, Piece } from './board.ts'
 import { closeAccount } from './close.ts'
 import { like, transfer } from './functions.ts'
 import { Account, Like } from './models.ts'
@@ -113,5 +114,21 @@ it('matches two users liking each other at once', async () => {
 	expect(results.filter((result) => result.matched)).toHaveLength(1)
 	const matched = await Like.count({ where: { matchedAt: { not: null } } }, as)
 	expect(matched).toBe(2)
+	//#endregion
+})
+
+it('keeps a piece hidden under the mask of its board', async () => {
+	//#region derived
+	const board = await Board.create({ data: { mask: 0b100 } }, as)
+	const data = { boardId: board.id, cell: 2 }
+	const piece = await Piece.create({ data }, as)
+	expect(piece.visible).toBe(false)
+	const where = { id: piece.id }
+	const moved = await Piece.update({ where, data: { cell: 1 } }, as)
+	expect(moved.visible).toBe(true)
+	await Board.update({ where: { id: board.id }, data: { mask: 0b10 } }, as)
+	expect(await Piece.findUniqueOrThrow({ where }, as)).toMatchObject({
+		visible: false,
+	})
 	//#endregion
 })
