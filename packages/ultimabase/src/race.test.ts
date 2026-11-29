@@ -44,6 +44,57 @@ const Note = defineModel({
 	fields: (f) => ({ text: f.string(), tag: f.one(() => Tag) }),
 })
 
+/** A post's `afterCreate` upserts the tag `h`. */
+const Post = defineModel({
+	name: 'Post',
+	fields: (f) => ({ text: f.string() }),
+}).with({
+	hooks: {
+		afterCreate: async () => {
+			await Tag.upsert(upserted('h'), M)
+		},
+	},
+})
+
+/** Its upsert reads its row first, for `beforeUpdate`: the read begins the transaction. */
+const Slot = defineModel({
+	name: 'Slot',
+	fields: (f) => ({ slug: f.string({ unique: true }) }),
+}).with({
+	hooks: {
+		beforeCreate: async () => {
+			const run = collide
+			collide = undefined
+			await run?.()
+		},
+		beforeUpdate: () => undefined,
+	},
+})
+
+/** A shelf holds two books at most (D-242). */
+const Shelf = defineModel({
+	name: 'Shelf',
+	fields: (f) => ({
+		books: f.many(() => Book, { inverse: 'shelf', size: { max: 2 } }),
+	}),
+})
+
+const Book = defineModel({
+	name: 'Book',
+	fields: (f) => ({
+		slug: f.string({ unique: true }),
+		shelf: f.one(() => Shelf),
+	}),
+}).with({
+	hooks: {
+		beforeCreate: async () => {
+			const run = collide
+			collide = undefined
+			await run?.()
+		},
+	},
+})
+
 /** The ids of the tags the change feed gave as inserted. */
 const inserted: string[] = []
 const feed = definePlugin({
@@ -84,7 +135,7 @@ describe('a create that races on its unique index (D-417)', () => {
 		inserted.length = 0
 		collide = undefined
 		const plugins = [feed.plugin()]
-		app = defineApp({ database: memory(), models: [Tag, Note], plugins })
+		app = defineApp({ database: memory(), models: [Tag, Note, Post], plugins })
 		await app.start()
 	})
 	afterEach(async () => app.stop())
@@ -117,6 +168,47 @@ describe('a create that races on its unique index (D-417)', () => {
 		expect(note.tag).toStrictEqual({ code: 'n' })
 		expect(await codes()).toStrictEqual(['n'])
 		expect(log).toStrictEqual(['created n'])
+	})
+
+	it("keeps the write whose hook's upsert raced, and runs only the upsert once more (D-428)", async () => {
+		collide = taken('h')
+		const post = await Post.create({ data: { text: 'kept' } }, M)
+		const posts = await Post.findMany({}, M)
+		expect(posts.map((each) => each.id)).toStrictEqual([post.id])
+		expect(await codes()).toStrictEqual(['h'])
+		expect(log).toStrictEqual(['created h'])
+	})
+
+	it("takes a savepoint for a hook's raced upsert, none for a statement's own", async () => {
+		await app.stop()
+		const base = memory()
+		let savepoints = 0
+		const database = {
+			...base,
+			begin: async (options?: BeginOptions) => {
+				const tx = await base.begin(options)
+				return {
+					...tx,
+					savepoint: async <R>(run: () => Promise<R>) => {
+						savepoints += 1
+						return tx.savepoint?.(run) ?? run()
+					},
+				}
+			},
+		}
+		app = defineApp({ database, models: [Tag, Note, Post, Slot] })
+		await app.start()
+		collide = async () => {
+			await Slot.create({ data: { slug: 'b' } }, M)
+			await Slot.create({ data: { slug: 'b' } }, M)
+		}
+		const slot = { where: { slug: 'b' }, create: { slug: 'b' }, update: {} }
+		await Slot.upsert(slot, M)
+		expect(await Slot.count({}, M)).toBe(1)
+		expect(savepoints).toBe(0)
+		collide = taken('h')
+		await Post.create({ data: { text: 'kept' } }, M)
+		expect(savepoints).toBe(1)
 	})
 
 	it('runs a serializable transaction again when its create raced', async () => {
@@ -209,5 +301,64 @@ describe('a create that races on its unique index (D-417)', () => {
 			),
 		).rejects.toMatchObject({ code: 'UNIQUE_VIOLATION' })
 		expect(await codes()).toStrictEqual([])
+	})
+	it('locks the bounded parent again in the run that comes again', async () => {
+		await app.stop()
+		const base = memory()
+		/** The shelf locks of each transaction that committed. */
+		const committed: number[] = []
+		const database = {
+			...base,
+			begin: async (options?: BeginOptions) => {
+				const tx = await base.begin(options)
+				let locks = 0
+				return {
+					...tx,
+					find: async (read: Parameters<typeof tx.find>[0]) => {
+						if (read.model === 'Shelf' && read.lock === 'update') locks += 1
+						return tx.find(read)
+					},
+					commit: async () => {
+						committed.push(locks)
+						return tx.commit()
+					},
+				}
+			},
+		}
+		app = defineApp({ database, models: [Tag, Note, Shelf, Book] })
+		await app.start()
+		const { id } = await Shelf.create({ data: {} }, M)
+		const book = { slug: 'b', shelf: { connect: { id } } }
+		const race = async () => {
+			collide = async () => {
+				await Book.create({ data: book }, M)
+				await Book.create({ data: book }, M)
+			}
+			await Book.upsert({ where: { slug: 'b' }, create: book, update: {} }, M)
+		}
+		committed.length = 0
+		// The statement's own transaction rolls back whole: its rerun locks.
+		await race()
+		expect(committed).toStrictEqual([1])
+		await Book.delete({ where: { slug: 'b' } }, M)
+		committed.length = 0
+		// The savepoint's lock goes with it: the rerun locks once more.
+		await transaction(race)
+		expect(committed).toStrictEqual([2])
+		await Book.delete({ where: { slug: 'b' } }, M)
+		// A parent a write touched before the race is still checked at commit.
+		const full = await Shelf.create({ data: {} }, M)
+		const into = { shelf: { connect: { id: full.id } } }
+		for (const slug of ['c1', 'c2']) {
+			await Book.create({ data: { slug, ...into } }, M)
+		}
+		const over = transaction(async () => {
+			await Book.create({ data: { slug: 'c3', ...into } }, M)
+			await race()
+		})
+		await expect(over).rejects.toMatchObject({
+			code: 'RELATION_SIZE',
+			details: { id: full.id, size: 3 },
+		})
 	})
 })

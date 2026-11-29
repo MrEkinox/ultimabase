@@ -8,6 +8,7 @@ import {
 	bearer,
 	changeQuery,
 	graphqlOf,
+	M,
 	signInQuery,
 	signUpQuery,
 	started,
@@ -21,8 +22,17 @@ afterEach(async () => {
 	stop = undefined
 })
 
+/** The emails the server sent. */
+const sent: string[] = []
+
 async function server(onSignIn: (signIn: SignIn) => Promise<void>) {
-	const options = { signUp: ['name', 'born', 'tags'] } as const
+	sent.length = 0
+	const options = {
+		signUp: ['name', 'born', 'tags'],
+		sendEmail: async ({ to }: { readonly to: string }) => {
+			sent.push(to)
+		},
+	} as const
 	const running = await started(options, memory(), false, { onSignIn })
 	stop = async () => running.app.stop()
 	return running
@@ -84,5 +94,20 @@ describe('onSignIn with password', () => {
 		).toMatchObject({
 			errors: [{ extensions: { code: 'INVALID_CREDENTIALS' } }],
 		})
+	})
+
+	it('leaves no user and sends no email when it refuses a sign-up', async () => {
+		const { url } = await server(async () => {
+			throw new PublicError('CLOSED', 'Sign-ups are closed.')
+		})
+		const input = { ...ada, name: 'Ada' }
+		for (let attempt = 0; attempt < 2; attempt += 1) {
+			const refused = await graphqlOf(url, signUpQuery, { input })
+			expect(refused.body).toMatchObject({
+				errors: [{ extensions: { code: 'CLOSED' } }],
+			})
+		}
+		expect(await User.findMany({}, M)).toStrictEqual([])
+		expect(sent).toStrictEqual([])
 	})
 })

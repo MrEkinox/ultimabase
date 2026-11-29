@@ -13,6 +13,7 @@ for (const [network, prefix] of [
 	['172.16.0.0', 12],
 	['192.168.0.0', 16],
 	['100.64.0.0', 10],
+	['169.254.0.0', 16],
 ] as const) {
 	nearby.addSubnet(network, prefix, 'ipv4')
 }
@@ -103,7 +104,6 @@ export function addresses(
 			// The platform writes it over the client's: one address, or none.
 			const entry = (incoming.headersDistinct[header] ?? [])
 				.join(',')
-				.trim()
 				.replace(withPort, '$1$2')
 			if (isIP(entry) !== 0) return entry
 			if (!warned) {

@@ -7,15 +7,15 @@
 	"http": 2060,
 	"graphql": 5872,
 	"auth": 1150,
-	"password": 2324,
+	"password": 2325,
 	"roles": 373,
 	"acl": 353,
 	"rest": 3904,
 	"create-ultimabase": 227,
-	"files": 3030,
+	"files": 3050,
 	"realtime": 4770,
 	"live": 974,
-	"jobs": 1075,
+	"jobs": 1079,
 	"sentry": 265,
 	"stripe": 6450
 }

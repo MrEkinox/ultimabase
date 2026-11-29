@@ -49,8 +49,10 @@
 		"@ultimabase/graphql": "workspace:*",
 		"@ultimabase/http": "workspace:*",
 		"@ultimabase/jobs": "workspace:*",
+		"@ultimabase/postgres": "workspace:*",
 		"@ultimabase/rest": "workspace:*",
 		"@ultimabase/testing": "workspace:*",
+		"pg": "8.23.1",
 		"ultimabase": "workspace:*",
 		"vite": "8.3.4",
 		"vitest": "5.0.5"

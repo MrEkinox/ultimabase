@@ -155,6 +155,7 @@ export const sdkBilling = (client: Stripe): BillingGateway => ({
 			const asked = {
 				invoices: options?.invoices ?? false,
 				free: options?.free ?? false,
+				payments: options?.payments ?? true,
 			}
 			return await guarded(id, async () => stateOf(client, id, asked))
 		} catch (error) {

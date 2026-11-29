@@ -213,7 +213,9 @@ export async function checkout<const P extends Product>(
 			const trial =
 				args.trialDays ?? (await firstTrial(model, args.payer, product, key))
 			if (subscribing && running.oneSubscription) {
-				const { subscriptions } = await gateway.readCustomer(customerId)
+				const { subscriptions } = await gateway.readCustomer(customerId, {
+					payments: false,
+				})
 				if (subscriptions.some(({ status }) => liveStatuses.includes(status))) {
 					throw new PublicError(
 						'ALREADY_SUBSCRIBED',

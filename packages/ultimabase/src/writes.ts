@@ -99,13 +99,15 @@ async function written(
 	// Nothing follows a write without hooks or checks after it: it may need
 	// no transaction.
 	const alone = !settles(events) && !ruled.after
+	const sent = writesSoFar()
 	const rows = await guarded(
 		alone ? store.last(write) : store.write(write),
 		checks,
 	)
-	const stamp = writesSoFar()
+	// The count this write took: its rows stand while no write follows (D-429).
+	const stamp = seeds && sent !== undefined ? sent + 1 : undefined
 	await ruled.verify(store)
-	await settle(store, scope.caller, events, commits, seeds ? rows : undefined)
+	await settle(store, scope.caller, events, commits, { rows, stamp })
 	// An `after*` hook may have changed the rows: read them again (D-88), as
 	// the write returned no relation or count (D-426).
 	const { include, count } = at.read

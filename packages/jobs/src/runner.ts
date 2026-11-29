@@ -270,6 +270,8 @@ async function pass(app: Running): Promise<boolean> {
 	await room()
 	if (closed || failure !== undefined) return false
 	const places = atOnce - active
+	// Kicks took the places while it waited: it waits for another.
+	if (places === 0) return true
 	active += places
 	let started = 0
 	try {
@@ -282,6 +284,8 @@ async function pass(app: Running): Promise<boolean> {
 			},
 			M,
 		)
+		// The instance stopped while it read: its rows stay due (D-302).
+		if (closed) return false
 		const claimed = await claimAll(app, rows, Date.now()).catch(
 			(error: unknown) => broke(app, error, rows[0]?.id ?? ''),
 		)

@@ -86,4 +86,14 @@ describe('a file field with rules of the caller', () => {
 			files.upload(png, { for: 'Avatar.noTypes', name: 'a', as: bob }),
 		).rejects.toThrow("Avatar.noTypes's accept gave no list of MIME types.")
 	})
+
+	it("computes a field's size and types at once, as each may read the database", async () => {
+		await start()
+		const sent = await files.upload(png, {
+			for: 'Avatar.paired',
+			name: 'a',
+			as: bob,
+		})
+		expect(sent.id).toBeTypeOf('string')
+	})
 })

@@ -106,6 +106,43 @@ describe('files.copy', () => {
 		)
 	})
 
+	it('copies a pending file uploaded anonymously, as anyone may attach it', async () => {
+		running = await started({ access: { upload: () => true } })
+		const anonymous = { kind: 'anonymous' } as const
+		const upload = { for: 'Post.attachments', name: 'a.png', as: anonymous }
+		const { id } = await files.upload(png, upload)
+		expect((await copied(id, bob)).id).toBeTypeOf('string')
+	})
+
+	it('cancels the body it reads only the first bytes of', async () => {
+		const { storage } = await start()
+		const upload = { for: 'Post.doc', name: 'a.pdf', as: alice }
+		const { id } = await files.upload(pdf, upload)
+		let cancelled = false
+		const body = new ReadableStream<Uint8Array>({
+			start: (controller) => {
+				controller.enqueue(pdf)
+				controller.enqueue(new Uint8Array(5000))
+			},
+			cancel: () => {
+				cancelled = true
+			},
+		})
+		vi.spyOn(storage, 'get').mockResolvedValueOnce(body)
+		await files.copy(id, { for: 'Post.doc', as: alice })
+		expect(cancelled).toBe(true)
+	})
+
+	it('keeps the type the file was sent with, which its bytes do not tell', async () => {
+		await start()
+		const sent = new Blob([text], { type: 'text/csv' })
+		const upload = { for: 'Post.doc', name: 'renamed', as: alice }
+		const { id } = await files.upload(sent, upload)
+		// A field that reads the body, and accepts text/csv by its type only.
+		const copy = await files.copy(id, { for: 'Scan.mistaken', as: alice })
+		expect((await blobOf(copy.id)).type).toBe('image/png')
+	})
+
 	it("refuses a type the field's accept refuses, by the file's first bytes", async () => {
 		await start()
 		const csv = await attachment(text)
@@ -175,9 +212,12 @@ describe('files.copy', () => {
 		)
 		if (variant === undefined) throw new Error('No variant.')
 		const unknown = '00000000-0000-4000-8000-000000000000'
-		// Another author's report, a field only Master reads, another
-		// caller's pending upload, an expired one, a variant and an unknown id.
+		const carol: Identity = { kind: 'user', user: { id: 'carol' } }
+		// Another author's report, one a rule refuses with its own error, a
+		// field only Master reads, another caller's pending upload, an expired
+		// one, a variant and an unknown id: each as a missing file.
 		for (const [id, as] of [
+			[picture.id, carol],
 			[picture.id, bob],
 			[note.id, alice],
 			[pending, bob],
@@ -200,6 +240,37 @@ describe('files.copy', () => {
 		await expect(
 			copied(picture.id, { kind: 'anonymous' }),
 		).rejects.toMatchObject({ code: 'ACCESS_DENIED' })
+	})
+
+	it('answers a source purged while it copies as a missing file', async () => {
+		const { storage } = await start()
+		const copy = storage.copy.bind(storage)
+		const get = storage.get.bind(storage)
+		/** What the sweep of another process does: it releases the file,
+		 * deletes its object, then its row once `done`. */
+		const purged = async (id: string, done: boolean) => {
+			const where = { id }
+			const blob = await blobOf(id)
+			await FilesBlob.update({ where, data: { state: 'released' } }, M)
+			await storage.delete(blob.key)
+			if (done) await FilesBlob.delete({ where }, M)
+		}
+		const missing = { code: 'NOT_FOUND' }
+		// To a field that reads no body, the storage copies it, its row gone.
+		const unread = await posted()
+		vi.spyOn(storage, 'copy').mockImplementationOnce(async (from, to) => {
+			await purged(unread, true)
+			return copy(from, to)
+		})
+		await expect(copied(unread, alice)).rejects.toMatchObject(missing)
+		// To one that reads it, the body is read, its row still released.
+		const read = await posted()
+		vi.spyOn(storage, 'get').mockImplementationOnce(async (key) => {
+			await purged(read, false)
+			return get(key)
+		})
+		const cover = { for: 'Post.cover', as: alice }
+		await expect(files.copy(read, cover)).rejects.toMatchObject(missing)
 	})
 
 	it('deletes its row when the storage fails to copy', async () => {

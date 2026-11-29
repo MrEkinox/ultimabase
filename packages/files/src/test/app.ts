@@ -111,6 +111,9 @@ const pays = (caller: Caller): boolean =>
 // Upload rules of the caller (D-402): 1 KB, a PNG or a PDF for Alice; 100
 // bytes and a PNG for the others, and no PNG that moves, which the test
 // marks with an `acTL` it appends: the application's own check.
+/** Whether the types of `Avatar.paired` were asked for. */
+let asked = false
+
 export const Avatar = defineModel({
 	name: 'Avatar',
 	fields: () => ({
@@ -131,11 +134,25 @@ export const Avatar = defineModel({
 		// Rules that give no size or no types: the application's error.
 		noSize: file({ optional: true, maxSize: () => 0 }),
 		noTypes: file({ optional: true, accept: () => ['image'] }),
+		// Rules run at once: its size is given only once its types were asked.
+		paired: file({
+			optional: true,
+			maxSize: async () => {
+				await Promise.resolve()
+				const both = asked
+				asked = false
+				return both ? 1024 : 0
+			},
+			accept: () => {
+				asked = true
+				return ['image/png']
+			},
+		}),
 	}),
 })
 
-// Read by its author only, its note by Master only: `files.copy` reads a
-// source by these rules (D-416).
+// Read by its author only, its note by Master only, and refused to Bob with
+// a rule's own error: `files.copy` reads a source by these rules (D-416).
 export const Report = defineModel({
 	name: 'Report',
 	fields: (f) => ({
@@ -145,8 +162,12 @@ export const Report = defineModel({
 	}),
 }).with({
 	access: {
-		read: ({ caller, where }) =>
-			where({ author: caller.kind === 'user' ? caller.user.id : '' }),
+		read: ({ caller, where }) => {
+			if (caller.kind === 'user' && caller.user.id === 'bob') {
+				throw new PublicError('PLAN_REQUIRED', 'Reports need a plan.')
+			}
+			return where({ author: caller.kind === 'user' ? caller.user.id : '' })
+		},
 		create: allow.public,
 	},
 })

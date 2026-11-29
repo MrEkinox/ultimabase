@@ -72,8 +72,8 @@ const mark = defineFunction({
 		to: Address.optional(),
 		items: z.array(z.object({ sku: z.string().optional() })).optional(),
 	}),
-	output: z.object({ seen: z.unknown() }),
-	run: ({ input }) => ({ seen: input }),
+	output: z.object({ seen: z.unknown(), keys: z.array(z.string()) }),
+	run: ({ input }) => ({ seen: input, keys: Object.keys(input) }),
 }).with({ access: allow.public })
 // The same, in an input that is no object, so one argument.
 const tags = defineFunction({
@@ -434,6 +434,9 @@ describe('calls', () => {
 				tags: { seen: [{}] },
 			},
 		})
+		// An argument left out is no key of the input, as a null read so.
+		const keys = await send('mutation { mark(note: "n", at: null) { keys } }')
+		expect(keys).toEqual({ data: { mark: { keys: ['times', 'note'] } } })
 	})
 
 	it('takes any other input as one argument, and returns true without an output', async () => {

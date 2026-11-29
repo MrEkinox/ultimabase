@@ -74,10 +74,12 @@ describe("a read with lock: 'update' (D-418)", () => {
 	})
 
 	it('takes only update, and no distinct', async () => {
-		await expect(refused({ lock: 'delete' })).rejects.toMatchObject({
-			code: 'INVALID_QUERY',
-			message: "lock must be 'update'.",
-		})
+		for (const lock of ['delete', null]) {
+			await expect(refused({ lock })).rejects.toMatchObject({
+				code: 'INVALID_QUERY',
+				message: "lock must be 'update'.",
+			})
+		}
 		await expect(
 			refused({ lock: 'update', distinct: ['mask'] }),
 		).rejects.toMatchObject({

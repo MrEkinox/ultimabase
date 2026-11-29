@@ -25,12 +25,14 @@ import {
 	signIn,
 	socket,
 	started,
+	trashed,
 	User,
 } from './test/app.ts'
 
 let stop: (() => Promise<void>) | undefined
 afterEach(async () => {
 	vi.restoreAllMocks()
+	trashed.clear()
 	await stop?.()
 	stop = undefined
 })
@@ -185,10 +187,40 @@ describe('the caller’s session (D-407)', () => {
 		expect(byCookie).toMatchObject({ kind: 'user', session: ids[1] })
 	})
 
+	it('keeps the callers it completed when a session opens or renews', async () => {
+		let completions = 0
+		interface Badge extends PluginTypes {
+			readonly name: 'badge'
+		}
+		const badge = definePlugin<Badge>({
+			name: 'badge',
+			manifest: { name: 'badge', version: '1.0.0' },
+			caller: () => {
+				completions += 1
+				return { badge: 'gold' }
+			},
+		})
+		const running = await started(memory(), [badge.plugin()])
+		stop = async () => running.app.stop()
+		const { url, ada } = running
+		const { token } = await signIn(url, ada.id)
+		const bob = await User.create({ data: { email: 'bob@example.com' } }, M)
+		const first = await callerOf(url, bearer(token))
+		await signIn(url, bob.id)
+		// Bob's session renews: its expiry moves.
+		const where = { user: { is: { id: bob.id } } }
+		const expiresAt = new Date(Date.now() + day)
+		await AuthSession.updateMany({ where, data: { expiresAt } }, M)
+		await new Promise((resolve) => setImmediate(resolve))
+		expect(await callerOf(url, bearer(token))).toStrictEqual(first)
+		expect(completions).toBe(1)
+	})
+
 	it('is undefined for a user caller no token built', async () => {
 		const { ada } = await server()
 		const caller = await completedCaller({ kind: 'user', user: ada })
-		expect(caller).toMatchObject({ kind: 'user', session: undefined })
+		expect(caller.kind).toBe('user')
+		expect(Reflect.get(caller, 'session')).toBeUndefined()
 	})
 
 	it('is live until it is revoked or expires', async () => {
@@ -202,7 +234,9 @@ describe('the caller’s session (D-407)', () => {
 		)
 		const ids = sessions.map(({ id }) => id)
 		const adas = sessions.filter(({ user }) => user?.id === ada.id)
-		expect(await live([])).toStrictEqual(new Set())
+		// An empty list reads nothing.
+		const empty = await recording(async () => live([]))
+		expect(empty).toStrictEqual({ result: new Set(), reads: [] })
 		expect(await live([...ids, 'unknown'])).toStrictEqual(new Set(ids))
 		await fetch(`${url}/revoke`, {
 			method: 'POST',
@@ -211,6 +245,19 @@ describe('the caller’s session (D-407)', () => {
 		expect(await live(ids)).toStrictEqual(new Set(adas.map(({ id }) => id)))
 		vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 30 * day + 1)
 		expect(await live(ids)).toStrictEqual(new Set())
+	})
+
+	it('is not live while its user is in the trash', async () => {
+		const { url, ada } = await server()
+		const { token } = await signIn(url, ada.id)
+		const ids = (await AuthSession.findMany({}, M)).map(({ id }) => id)
+		expect(await live(ids)).toStrictEqual(new Set(ids))
+		trashed.add(ada.id)
+		expect(await live(ids)).toStrictEqual(new Set())
+		expect((await callerOf(url, bearer(token))).status).toBe(401)
+		// Restored, the user has its session back (D-333).
+		trashed.clear()
+		expect(await live(ids)).toStrictEqual(new Set(ids))
 	})
 })
 

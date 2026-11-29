@@ -51,9 +51,18 @@ async function readable(
 	const queries = runningOf().queries.get(model)
 	const where = { id }
 	const select = { [field]: true }
-	const row = await queries?.findUnique({ where, select }, { as: identity })
-	return holds(row?.[field], blob.id)
+	try {
+		const row = await queries?.findUnique({ where, select }, { as: identity })
+		return holds(row?.[field], blob.id)
+	} catch (error) {
+		// A rule's own refusal would tell that the file exists (D-416).
+		if (error instanceof PublicError) return false
+		throw error
+	}
 }
+
+const notFound = (id: string) =>
+	new PublicError('NOT_FOUND', `No file ${id} to copy.`)
 
 /** The file `id`, or `NOT_FOUND` when it is none the caller reads. */
 async function sourceOf(
@@ -69,7 +78,14 @@ async function sourceOf(
 	) {
 		return blob
 	}
-	throw new PublicError('NOT_FOUND', `No file ${id} to copy.`)
+	throw notFound(id)
+}
+
+/** A copy whose source another process purged meanwhile fails as missing. */
+async function failed(source: Blob, error: unknown): Promise<never> {
+	const now = await FilesBlob.findUnique({ where: { id: source.id } }, M)
+	if (now === null || now.state === 'released') throw notFound(source.id)
+	throw error
 }
 
 async function bodyOf(key: string): Promise<FileBody> {
@@ -121,9 +137,13 @@ export async function copy(
 		const { name, type, size } = source
 		const options = { for: args.for, name, type, as: identity }
 		const ready = await admitted(caller, size, options)
-		if (!buffers(ready.field)) {
-			return copiedAs(source, ready, args.for, identity)
+		try {
+			if (!buffers(ready.field)) {
+				return await copiedAs(source, ready, args.for, identity)
+			}
+			return await written(ready, await bodyOf(source.key), size, options)
+		} catch (error) {
+			return failed(source, error)
 		}
-		return written(ready, await bodyOf(source.key), size, options)
 	})
 }

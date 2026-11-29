@@ -58,6 +58,17 @@ const place = defineFieldType({
 	}),
 })
 
+/** Stops a field type keeps as a list of its own, stored as JSON (D-404). */
+const route = defineFieldType({
+	plugin: 'tags',
+	options: ['list'],
+	stored: (f, _options: { readonly list?: boolean }) => f.json({ default: [] }),
+	decode: (stored): string[] => z.array(z.string()).parse(stored),
+	encode: (value) => value,
+	schema: (_options: { readonly list?: boolean }) => z.array(z.string()),
+	toJSON: (value) => value,
+})
+
 const Note = defineModel({
 	name: 'Note',
 	use: [graphql()],
@@ -65,6 +76,7 @@ const Note = defineModel({
 		body: f.string(),
 		labels: tagSet({ default: ['draft'] }),
 		where: place(),
+		stops: route({ list: true, default: [] }),
 	}),
 }).with({ access: allow.readOnly })
 
@@ -113,6 +125,7 @@ it('reads and writes JSON, and leaves a list out of filters and sorts', () => {
 	expect(typeOf('Note')).toContain('  labels: JSON!\n')
 	expect(typeOf('NoteCreateInput')).toContain('  labels: JSON\n')
 	expect(typeOf('NoteWhereInput')).not.toContain('labels')
+	expect(typeOf('NoteWhereInput')).not.toContain('stops')
 	expect(typeOf('NoteOrderByInput')).not.toContain('labels')
 	expect(typeOf('NoteOrderByInput')).not.toContain('where')
 })

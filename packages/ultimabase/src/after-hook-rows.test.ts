@@ -212,11 +212,11 @@ it('keeps the rows read when a hook writes another model (D-426)', async () => {
 	expect(await Trace.count({}, M)).toBe(8)
 })
 
-it('reads a row again after a write to a model its key follows, or an own statement', async () => {
+it('keeps a row after a write to a model its key follows, not after an own statement (D-430)', async () => {
 	const note = await Note.create({ data: { title: 'n' } }, M)
 	reads.length = 0
 	await Tag.create({ data: { note: { connect: { id: note.id } } } }, M)
-	expect(reads.filter(({ model }) => model === 'Tag')).toHaveLength(1)
+	expect(reads.filter(({ model }) => model === 'Tag')).toHaveLength(0)
 	reads.length = 0
 	own = 'sql'
 	await Log.create({ data: { text: 'y' } }, M)

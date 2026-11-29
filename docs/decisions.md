@@ -25023,6 +25023,8 @@ After:
 
 ## D-407: A user caller carries its session
 
+Amended by D-433.
+
 Choice: auth completes a user caller with its session (D-121).
 
 1. auth's `caller` part adds `session?: { readonly id: string }`, typed on
@@ -25262,6 +25264,8 @@ Rejected: a `status` option on `PublicError`, refused by D-72; a body limit
 per mounted route, parked until a second route needs it (#360).
 
 ## D-410: auth's `onSignIn`, run before a session opens
+
+Amended by D-432.
 
 Choice: `authPlugin({ onSignIn })` runs the application's function each time
 a session is about to open, by any sign-in method. A throw refuses the
@@ -25645,6 +25649,8 @@ const { id } = await files.copy(value.id, {
 
 ## D-417: A create that races on its `where` runs once more
 
+Amended by D-428 and D-431.
+
 Choice: amends D-142 and D-138. When an `upsert` or a `connectOrCreate`
 finds no row, creates it, and the create fails with `UNIQUE_VIOLATION` on
 the unique index its `where` names, because another write created the row
@@ -25863,7 +25869,11 @@ Implicit choices:
 
 Rejected:
 
-- Limits on the stored file: the uploader knows only the file it sent.
+- Limits on the stored file: the uploader knows only the file it sent. A
+  limit would refuse a file the transform made larger, as a WebP of a small
+  PNG, with a server error the uploader cannot avoid; `maxSize` bounds what
+  the uploader sends, not what the application's code makes (audit since
+  1.0.0).
 - Trusting the returned type: a mistaken transform would store a type its
   field refuses.
 - Running it in `files.refresh`, opt-in: it rewrites the original, and no
@@ -25978,7 +25988,7 @@ Rejected:
 
 ## D-423: A write returns the row its `after*` hook gets
 
-Amended by D-426.
+Amended by D-426 and D-429.
 
 Choice: internal; amends how D-329 reads the row of one `after*` hook.
 
@@ -26112,6 +26122,8 @@ Rejected:
 
 ## D-426: A row is stale only after a write that may change it
 
+Amended by D-429 and D-430.
+
 Choice: internal; amends D-329 and D-423 point 3.
 
 1. The open transaction notes, for each model, its last write that
@@ -26176,3 +26188,157 @@ Rejected:
   runs end apart, and a delete held for others would hold the lease longer.
 - Claiming without the read, an update of the due rows: an update takes no
   `take`, so it would claim every due row.
+
+## D-428: A hook's raced create rolls back to a savepoint
+
+Choice: internal; amends D-417 point 1.
+
+1. Only the statement that opened its own transaction runs again whole,
+   without a savepoint: an `upsert` or a write holding a `connectOrCreate`
+   called outside `transaction()`.
+2. A write that joins an open transaction, as a hook's write joins the
+   transaction of the statement that runs the hook, runs in a savepoint as
+   in a caller's `transaction()`: only it rolls back and runs once more.
+
+Why: D-417 told the statement's own transaction from a caller's, and a
+hook's write runs in the statement's. A `Post.create` whose `afterCreate`
+upserts a tag that another request created meanwhile rolled back the
+post's insert with the tag's, then ran only the upsert again: the caller
+got a post with an id, and no such row was stored.
+
+Rejected:
+
+- A savepoint for every write in a statement's transaction: an upsert that
+  reads its row first, for a `beforeUpdate` or a rule, begins the
+  transaction before its create, and would pay two round trips more.
+
+## D-429: A hook gets a copy of the row its write returned
+
+Choice: internal; amends D-423 point 2 and D-426 point 4.
+
+1. An `after*` or `*Commit` hook that gets the row its write returned gets
+   a copy of it: a list, a json value or a date it changes in place is not
+   the caller's, and the caller's changes to its result are not the hook's.
+2. That row stands for the hook while no write counted after the write
+   itself, the count it took when it was sent, not when it came back: a
+   write beside it in the transaction (D-208) that lands while the write's
+   answer travels makes the hook read the row again.
+3. The copy copies dates, lists and plain objects, a json value's, all the
+   way down. A frozen value or one of a class, as a plugin's field type
+   makes (a file of `@ultimabase/files`), stays the same object: the plugin
+   may know its values by identity.
+
+Why: D-426 point 4 gave the caller the row object the hooks got, and D-423
+point 4 gave a commit hook the row the caller got; the record a hook gets
+copies the row's fields, not their values. A hook that set a date in place
+changed what the caller got, never what was stored, and a caller that did
+so inside `transaction()` changed what the commit hook sent on. The count
+taken when the write came back missed a write to the same row that landed
+in between, and the hook decided from the row without it. The copy costs
+about 4.5 µs for a row of ten fields, against the 0.6 ms the reuse saves.
+
+Rejected:
+
+- Copying the record of every hook: rows read for the hooks are shared
+  with nobody, and a `createMany` of 1000 rows would copy each.
+- Copying the caller's result: a hook changes the row before the caller
+  gets it, so the copy would hold the hook's change.
+- `structuredClone`: it makes a plain object of a class's value and a new
+  object of a frozen one. The files plugin knows the files a write may
+  attach by identity, so that a forged `{ id }` cannot name another user's
+  file; with the clone, a file stayed pending, an update deleted the file it
+  kept, and one file was accepted in two rows.
+
+## D-430: A row is stale only after a write to its model
+
+Choice: internal; amends D-426 point 2.
+
+1. A row read in the open transaction is stale after a write to its model
+   or an own statement (`database.sql`, D-137). A write to the model its
+   `one` keys point to leaves it as read.
+
+Why: D-426 point 2 followed the `one` keys, since a database cascade may
+delete or re-key the row. None does: the PostgreSQL adapter creates a
+model's foreign keys without `on delete` or `on update`, and only a join
+table's follow its rows (D-236), which no hook reads. The kernel writes each
+cascade of `onDelete` itself, as changes that name the model they change,
+so the row goes stale by its own model. A setNull through a `one` read
+before the delete is still read again on PostgreSQL. Following the keys
+cost one more read in the usual hook that updates its row's parent, a count
+or a date: `Tag.create` whose `afterCreate` updates its `Note` goes from one
+read of the tag after the hook to none, and a `createMany` with that hook
+no longer reads its rows one at a time.
+
+Rejected:
+
+- Following the keys for adapters to come: an adapter whose database
+  cascades would name the models it changes, as the kernel's do.
+
+## D-431: A write with a `connectOrCreate` takes its savepoint before it runs
+
+Choice: internal; amends D-417 point 1.
+
+1. In a caller's `transaction`, a write that holds a `connectOrCreate`, at
+   any depth, runs in a savepoint, whether it then connects or creates: two
+   round trips more, and one of the transaction's 64 savepoints.
+
+Why: the undo covers the whole write, its parent row and its other nested
+writes included, and whether the `connectOrCreate` creates is known only
+once its find ran, inside the write. A savepoint taken then would leave the
+statements before it in place.
+
+Rejected:
+
+- A savepoint around the nested create alone: a rerun of the whole write
+  would write its parent twice.
+- Telling a json value with a `connectOrCreate` key from a nested write:
+  such a value is rare, and costs only the savepoint.
+
+## D-432: A refused sign-up leaves no user
+
+Choice: internal; amends D-410 point 3.
+
+1. password's `signUp` creates the user and opens its session in one
+   `transaction()`: a throw from `onSignIn` rolls back the user, its
+   password and its account, and sends no verification email. The same
+   email can sign up again once the application stops refusing it.
+2. `changePassword` keeps two steps: the new password is set and the
+   user's sessions end, then the session opens. A throw from `onSignIn`
+   keeps the new password, and the user is signed out everywhere.
+
+Why: the audit since 1.0.0 found that a refused `signUp` kept the user it
+had created, so the email was taken and a second try failed with
+`UNIQUE_VIOLATION`, while the verification email still went out. In one
+transaction with `changePassword`, the commit that ends the sessions of
+the old password (D-212 point 3) also ended the session the change had
+just opened, and the change answered a token that no longer worked.
+
+Rejected:
+
+- Sparing the change's own session at the commit: auth's `revokeSessions`
+  would need an option to keep one session, a public API for a case where
+  the refused user is signed out, which `onSignIn` asks for anyway.
+
+## D-433: auth puts the session on the identity it builds
+
+Choice: internal; amends D-407 point 1.
+
+1. auth's Identify builds the user caller with its `session` already on
+   it, and auth has no `caller` part. The kernel's completion keeps the
+   keys of the identity it is given (D-121), so the completed caller still
+   carries `session`.
+2. A user caller that no token built has no `session` key, rather than
+   `session: undefined`. Reading it still gives `undefined`, and its type
+   stays `{ readonly id: string } | undefined`.
+
+Why: the audit since 1.0.0 found that the `caller` part made the kernel
+watch the models auth's plugin owns: `AuthSession`, `AuthAccount` and the
+user model. Each sign-in, sign-out and renewal, of any user, then forgot
+every completed caller in every process, and the next request of each
+caller ran the completion of every plugin again. The session was already
+known where the token was read; the part only handed it back.
+
+Rejected:
+
+- Keeping the part and telling the kernel which models it reads: a new
+  option on `caller` for one plugin, while the part reads no model.

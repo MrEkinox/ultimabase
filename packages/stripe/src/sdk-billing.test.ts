@@ -424,6 +424,28 @@ describe('readCustomer', () => {
 		)
 	})
 
+	it('reads only the subscriptions of a customer when told to leave its payments out', async () => {
+		const { gateway, requests } = gatewayOn(({ path }) => {
+			switch (path) {
+				case '/v1/customers/cus_1':
+					return { id: 'cus_1', object: 'customer' }
+				case '/v1/subscriptions':
+					return stripeList([subscription({})])
+				case '/v1/payment_intents':
+					return stripeList([intent('pi_1', {})])
+				default:
+					throw new Error(path)
+			}
+		})
+		const state = await gateway.readCustomer('cus_1', { payments: false })
+		expect(state.subscriptions.map(({ id }) => id)).toStrictEqual(['sub_1'])
+		expect(state.payments).toStrictEqual([])
+		expect(requests.map(({ path }) => path)).toStrictEqual([
+			'/v1/customers/cus_1',
+			'/v1/subscriptions',
+		])
+	})
+
 	it('reads a customer deleted or unknown at Stripe as deleted', async () => {
 		const gone = {
 			deleted: true,

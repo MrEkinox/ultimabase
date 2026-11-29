@@ -109,6 +109,10 @@ describe('stripeSandbox', () => {
 			'stripeSandbox runs on a sandbox only: secret is a test key, sk_test_… or rk_test_….',
 		],
 		[
+			{ secret: 'pk_test_1', webhook: 'whsec_1' },
+			'stripeSandbox runs on a sandbox only: secret is a test key, sk_test_… or rk_test_….',
+		],
+		[
 			{ secret: 'sk_test_1', webhook: '' },
 			"stripeSandbox: webhook is the webhook secret of the application's stripePlugin.",
 		],

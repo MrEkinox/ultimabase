@@ -2,7 +2,7 @@
 // taking one named input and returning `SignedIn`.
 import type { ExposedModel, FunctionShape, OutputSpec } from 'ultimabase'
 import { signedInRun } from '@ultimabase/auth'
-import { allow, defineFunction, defineType } from 'ultimabase'
+import { allow, defineFunction, defineType, transaction } from 'ultimabase'
 import type { State } from './core.ts'
 import {
 	attemptOf,
@@ -61,16 +61,17 @@ export function passwordFunctions(
 			state.auth.needsCookies(client)
 			if (client !== undefined) await requestLimited('signUp', client.address)
 			const { email, password, ...data } = input
-			const { user, stamp } = await createUser(state, email, password, data, [
-				'input',
-				'password',
-			])
-			if (mailer !== undefined) {
-				later(state, async () => {
-					await mailer('verify', user.id, email)
-				})
-			}
-			return signedIn(state, { userId: user.id, stamp }, client)
+			// A sign-in `onSignIn` refuses leaves no user (D-432).
+			const { user, signed } = await transaction(async () => {
+				const path = ['input', 'password']
+				const made = await createUser(state, email, password, data, path)
+				const checked = { userId: made.user.id, stamp: made.stamp }
+				return { ...made, signed: await signedIn(state, checked, client) }
+			})
+			later(state, async () => {
+				await mailer?.('verify', user.id, email)
+			})
+			return signed
 		},
 	}).with({ access: allow.public })
 	const signIn = defineFunction({

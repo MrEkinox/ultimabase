@@ -144,12 +144,14 @@ async function rulesOf(
 	readonly accept: readonly string[] | undefined
 }> {
 	const { maxSize = appMaxSize, accept } = field
-	const size =
-		typeof maxSize === 'function' ? await maxSize({ caller }) : maxSize
+	// Each rule may read the database: they run at once.
+	const [size, types] = await Promise.all([
+		typeof maxSize === 'function' ? maxSize({ caller }) : maxSize,
+		typeof accept === 'function' ? accept({ caller }) : accept,
+	])
 	if (!isByteCount(size)) {
 		throw new TypeError(`${target}'s maxSize gave no number of bytes.`)
 	}
-	const types = typeof accept === 'function' ? await accept({ caller }) : accept
 	if (types !== undefined && !isAccept(types)) {
 		throw new TypeError(`${target}'s accept gave no list of MIME types.`)
 	}

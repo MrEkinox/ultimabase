@@ -51,10 +51,36 @@ const loose = defineFieldType({
 	toJSON: ([lat, lng]) => ({ lat, lng }),
 })
 
+/** Tags stored as a list of the kernel's. */
+const tags = defineFieldType({
+	plugin: 'places',
+	stored: (f) => f.string({ list: true }),
+	decode: (stored) => stored,
+	encode: (value) => value,
+	schema: z.array(z.string()),
+	toJSON: (value) => value,
+})
+
+/** Stops a field type keeps as a list of its own, stored as JSON. */
+const route = defineFieldType({
+	plugin: 'places',
+	options: ['list'],
+	stored: (f, _options: { readonly list?: boolean }) => f.json({ default: [] }),
+	decode: (stored): string[] => z.array(z.string()).parse(stored),
+	encode: (value) => value,
+	schema: (_options: { readonly list?: boolean }) => z.array(z.string()),
+	toJSON: (value) => value,
+})
+
 const Spot = defineModel({
 	name: 'Spot',
 	use: [rest()],
-	fields: () => ({ here: place(), there: loose() }),
+	fields: () => ({
+		here: place(),
+		there: loose(),
+		tags: tags(),
+		stops: route({ list: true, default: [] }),
+	}),
 }).with({ access: allow.readOnly })
 
 const lines: unknown[] = []
@@ -111,6 +137,10 @@ it('is filtered on its presence alone (D-404)', async () => {
 	expect(at(schema('SpotWhereInput'), 'properties', 'there')).toStrictEqual({
 		$ref: '#/components/schemas/PresenceFilter',
 	})
+	// A list is never null: no filter shows it.
+	const filters = at(schema('SpotWhereInput'), 'properties')
+	expect(filters).not.toHaveProperty('tags')
+	expect(filters).not.toHaveProperty('stops')
 	expect(schema('PresenceFilter')).toStrictEqual({
 		description: 'A plugin field: null, or { not: null }.',
 		anyOf: [
