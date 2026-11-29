@@ -1,6 +1,6 @@
 // A payer's Stripe customer (D-373 point 3): one row per payer in
-// `StripeCustomer`, whose update is the lock every write about the payer
-// takes, and one customer at Stripe, created once.
+// `StripeCustomer`, whose locked read (D-418) is the lock every write about
+// the payer takes, and one customer at Stripe, created once.
 import { hash } from 'node:crypto'
 import type { RecordOf } from 'ultimabase'
 import { PublicError, transaction } from 'ultimabase'
@@ -52,12 +52,9 @@ export async function locked<R>(
 	run: (row: Customer) => Promise<R>,
 ): Promise<R | undefined> {
 	return transaction(async () => {
-		const data = { lockedAt: new Date() }
-		const [row] = await StripeCustomer.updateManyAndReturn(
-			{ where: { id }, data },
-			M,
-		)
-		return row === undefined ? undefined : run(row)
+		const where = { id }
+		const row = await StripeCustomer.findUnique({ where, lock: 'update' }, M)
+		return row === null ? undefined : run(row)
 	})
 }
 
