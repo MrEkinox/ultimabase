@@ -1,7 +1,7 @@
 // A file field's values (D-152): the copy of each file's metadata the row
 // stores, the value code reads, and the ids a write takes until the plugin's
 // hooks resolve them.
-import type { CallerRule, JsonValue, Logger } from 'ultimabase'
+import type { CallerRule, JsonValue, Logger, ModelQueries } from 'ultimabase'
 import type { FileOptions } from './field.ts'
 import type { FileStorage } from './storage.ts'
 
@@ -73,6 +73,8 @@ export interface Running {
 	readonly maxSize: number
 	/** Each model's file fields, with their options. */
 	readonly fields: ReadonlyMap<string, ReadonlyMap<string, FileOptions>>
+	/** The queries of each model with a file field, which `files.copy` reads. */
+	readonly queries: ReadonlyMap<string, ModelQueries>
 	readonly logger: Logger
 }
 

@@ -10,7 +10,7 @@ import { apart, completedCaller } from 'ultimabase/internal'
 import type { FileInput, FileOptions, Inline } from './field.ts'
 import { isAccept, isByteCount, keysOf } from './field.ts'
 import { bytesOf } from './memory.ts'
-import { FilesBlob, hour, M } from './model.ts'
+import { discarded, FilesBlob, M, pendingOf } from './model.ts'
 import type { FileBody } from './storage.ts'
 import { settled } from './storage.ts'
 import type { Keys } from './values.ts'
@@ -59,7 +59,7 @@ function concat(chunks: readonly Uint8Array[], length: number): Uint8Array {
 }
 
 /** The first bytes of a body, and the body to store, whole again. */
-async function sampled(
+export async function sampled(
 	body: FileBody,
 ): Promise<{ readonly sample: Uint8Array; readonly body: FileBody }> {
 	if (body instanceof Uint8Array) return { sample: body, body }
@@ -110,7 +110,7 @@ export const shown = (type: string): boolean =>
 const mediaType = /^[a-z\d][\w!#$&^.+-]{0,126}\/[a-z\d][\w!#$&^.+-]{0,126}$/u
 
 /** The type a file is stored with, and whether it is served as a download. */
-async function typeOf(
+export async function typeOf(
 	sample: Uint8Array,
 	declared: string | undefined,
 	accept: readonly string[] | undefined,
@@ -174,7 +174,7 @@ async function inlineValue(
  * Refuses a caller `access.upload` refuses before a byte is read, and before
  * its field is checked, so a refusal names no model or field (D-351).
  */
-async function allowed(identity: Identity): Promise<Caller> {
+export async function allowed(identity: Identity): Promise<Caller> {
 	const caller = await completedCaller(identity)
 	if (isMaster(caller)) return caller
 	const { upload: rule, logger } = runningOf()
@@ -183,9 +183,6 @@ async function allowed(identity: Identity): Promise<Caller> {
 	logger.warn({ callerId }, 'An upload was refused.')
 	throw new PublicError('ACCESS_DENIED', 'The upload is refused.')
 }
-
-const uploaderOf = (caller: Identity): string | null =>
-	isMaster(caller) ? 'master' : caller.kind === 'user' ? caller.user.id : null
 
 /**
  * The field's size and types for this caller, computed before a byte of the
@@ -263,11 +260,26 @@ async function stored(
 	size: number,
 	options: UploadOptions,
 ): Promise<{ readonly id: string }> {
-	const { name, as: identity = { kind: 'anonymous' } } = options
-	const caller = await allowed(identity)
+	const caller = await allowed(options.as ?? { kind: 'anonymous' })
+	return written(await admitted(caller, size, options), body, size, options)
+}
+
+/** An upload its caller and its size passed, before a byte is read. */
+export interface Admitted {
+	readonly caller: Caller
+	readonly field: FileOptions
+	readonly accept: readonly string[] | undefined
+}
+
+/** The field's rules of an allowed caller, the size checked against them. */
+export async function admitted(
+	caller: Caller,
+	size: number,
+	options: UploadOptions,
+): Promise<Admitted> {
 	const field = fieldOf(options.for)
-	if (name === '') throw invalid('name', 'Expected a file name.')
-	const { storage, logger, maxSize: appMaxSize } = runningOf()
+	if (options.name === '') throw invalid('name', 'Expected a file name.')
+	const { maxSize: appMaxSize } = runningOf()
 	const rules = await rulesOf(options.for, field, caller, appMaxSize)
 	const { maxSize } = rules
 	if (size > maxSize) {
@@ -276,15 +288,31 @@ async function stored(
 			`The file is over ${maxSize} bytes.`,
 		)
 	}
-	const buffered =
-		field.inline !== undefined ||
-		field.variants !== undefined ||
-		field.check !== undefined
+	return { caller, field, accept: rules.accept }
+}
+
+/** Whether a field reads a file's whole body before storing it. */
+export const buffers = (field: FileOptions): boolean =>
+	field.inline !== undefined ||
+	field.variants !== undefined ||
+	field.check !== undefined
+
+/** Stores an admitted file: its type checked, its values made, its rows. */
+export async function written(
+	ready: Admitted,
+	body: FileBody,
+	size: number,
+	options: UploadOptions,
+): Promise<{ readonly id: string }> {
+	const { caller, field } = ready
+	const { name, as: identity = { kind: 'anonymous' } } = options
+	const { storage } = runningOf()
+	const buffered = buffers(field)
 	const read = buffered
 		? { sample: await bytesOf(body), body: undefined }
 		: await sampled(body)
 	const bytes = read.sample
-	const { type, attachment } = await typeOf(bytes, options.type, rules.accept)
+	const { type, attachment } = await typeOf(bytes, options.type, ready.accept)
 	if (buffered && bytes.length !== size) {
 		throw invalid('size', `The file has ${bytes.length} bytes, not ${size}.`)
 	}
@@ -295,9 +323,7 @@ async function stored(
 		: undefined
 	const prefix = field.public === true ? 'public' : 'private'
 	const keyOf = () => `${prefix}/${randomUUID()}`
-	const uploadedBy = uploaderOf(identity)
-	const deleteAfter = new Date(Date.now() + hour)
-	const blob = { field: options.for, uploadedBy, state: 'pending', deleteAfter }
+	const blob = pendingOf(options.for, identity)
 	const main = await FilesBlob.create(
 		{
 			data: {
@@ -342,15 +368,7 @@ async function stored(
 		])
 		return { id: main.id }
 	} catch (error) {
-		// The sweep deletes what this cannot: the rows expire within the hour.
-		try {
-			const keys = [main.key, ...variants.map(({ row }) => row.key)]
-			await Promise.all(keys.map((key) => storage.delete(key)))
-			const where = { OR: [{ id: main.id }, { variantOf: main.id }] }
-			await FilesBlob.deleteMany({ where }, M)
-		} catch (cleanup) {
-			logger.warn({ err: cleanup }, 'A failed upload was not cleaned up.')
-		}
+		await discarded(main.id, [main.key, ...variants.map(({ row }) => row.key)])
 		throw error
 	}
 }

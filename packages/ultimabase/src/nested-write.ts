@@ -23,6 +23,7 @@ import type { Draft } from './write-data.ts'
 import { invalid, readData } from './write-data.ts'
 import type { Reads } from './write-plan.ts'
 import { required } from './write-context.ts'
+import { mayRace } from './section.ts'
 import type { At, Many, One } from './nested-value.ts'
 import { manyValue, oneValue, origins, rows } from './nested-value.ts'
 
@@ -105,6 +106,7 @@ export async function resolveOne(
 		if (id !== undefined) return { kind: 'connect', id }
 		const at = [...r.at, name, 'connectOrCreate', 'create']
 		origins.set(write.create, at)
+		mayRace(target.name, write.where)
 		return { kind: 'create', data: write.create, at }
 	}
 	if (write.kind === 'update') {
@@ -293,6 +295,7 @@ export async function resolveMany(
 		}
 		const origin = [...r.at, field.name, 'connectOrCreate', index, 'create']
 		origins.set(item.create, origin)
+		mayRace(target.name, item.where)
 		create.push({ data: item.create, at: origin })
 	}
 	const many = { connect, disconnect, create, update, delete: deleted }

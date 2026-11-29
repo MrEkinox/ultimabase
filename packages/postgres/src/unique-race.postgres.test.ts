@@ -1,11 +1,18 @@
 // A write racing another transaction that inserts the same unique value: it
 // waits on that row, then fails as the kernel's UNIQUE_VIOLATION once the
-// other commits, never as PostgreSQL's raw error; an upsert's create too.
+// other commits, never as PostgreSQL's raw error. An upsert's create and a
+// connectOrCreate's run once more, and find the row (D-417).
 import { randomUUID } from 'node:crypto'
 import { Client } from 'pg'
-import type { Logger } from 'ultimabase'
-import { defineApp, defineModel, master, transaction } from 'ultimabase'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import type { Changed, Logger } from 'ultimabase'
+import {
+	defineApp,
+	defineModel,
+	definePlugin,
+	master,
+	transaction,
+} from 'ultimabase'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createAdapter } from './adapter.ts'
 
 const servers =
@@ -42,11 +49,71 @@ const taken = {
 	details: { model: 'Member', fields: ['code'] },
 }
 
+/** The commit hooks that ran, and the changes the feed gave. */
+const log: string[] = []
+const seen: Changed[] = []
+
 const Club = defineModel({ name: 'Club', fields: () => ({}) })
 const Member = defineModel({
 	name: 'Member',
-	fields: (f) => ({ code: f.string({ unique: true }) }),
+	fields: (f) => ({
+		code: f.string({ unique: true }),
+	}),
+}).with({
+	hooks: {
+		afterCreateCommit: () => {
+			log.push('member created')
+		},
+		afterUpdateCommit: () => {
+			log.push('member updated')
+		},
+	},
 })
+const Badge = defineModel({
+	name: 'Badge',
+	fields: (f) => ({ member: f.one(() => Member) }),
+}).with({
+	hooks: {
+		afterCreateCommit: () => {
+			log.push('badge created')
+		},
+	},
+})
+
+const feed = definePlugin({
+	name: 'feed',
+	manifest: {
+		name: 'feed',
+		version: '1.0.0',
+		peerDependencies: { ultimabase: '*' },
+	},
+	changed: (changes) => {
+		seen.push(...changes)
+	},
+})
+
+const club = (change: Changed) =>
+	change.model === 'Club' && change.kind === 'insert'
+
+/** The feed's changes, once those before a club's insert all came. */
+async function fed(): Promise<string[]> {
+	const { id } = await Club.create({ data: {} }, M)
+	await vi.waitFor(() => {
+		const ids = seen
+			.filter(club)
+			.flatMap((change) => ('ids' in change ? (change.ids ?? []) : []))
+		expect(ids).toContain(id)
+	})
+	return seen
+		.filter((change) => !club(change))
+		.map((change) => `${change.kind} ${change.model}`)
+}
+
+const coded = {
+	where: { code: 'c' },
+	create: { code: 'c' },
+	update: { code: 'e' },
+}
 
 async function waitingOnLock(watcher: Client, table: string): Promise<void> {
 	for (let tries = 0; tries < 300; tries += 1) {
@@ -71,7 +138,11 @@ for (const url of urls) {
 			schema = `t_${randomUUID().replaceAll('-', '')}`
 			await run(url, `create schema "${schema}"`)
 			const database = createAdapter({ url: inSchema(url, schema) })
-			app = defineApp({ database, models: [Club, Member], logger: quiet })
+			log.length = 0
+			seen.length = 0
+			const models = [Club, Member, Badge]
+			const plugins = [feed.plugin()]
+			app = defineApp({ database, models, plugins, logger: quiet })
 			await app.start()
 			other = new Client({ connectionString: inSchema(url, schema) })
 			await other.connect()
@@ -115,19 +186,58 @@ for (const url of urls) {
 			expect(await Member.count({ where: { code: 'd' } }, M)).toBe(1)
 		})
 
-		it('upsert: its create fails as a unique violation (D-142)', async () => {
+		it('upsert: its create runs once more, as the update of the row (D-417)', async () => {
+			const outcome = await raced(async () => Member.upsert(coded, M))
+			expect(outcome).toMatchObject({ code: 'e' })
+			expect(await Member.count({}, M)).toBe(1)
+			expect(log).toStrictEqual(['member updated'])
+			// The undone insert's notification never comes.
+			expect(await fed()).toStrictEqual(['update Member'])
+		})
+
+		it('upsert in a transaction: undone to a savepoint, the writes around kept', async () => {
 			const outcome = await raced(async () =>
-				Member.upsert(
-					{
-						where: { code: 'c' },
-						create: { code: 'c' },
-						update: { code: 'e' },
-					},
+				transaction(async () => {
+					await Club.create({ data: {} }, M)
+					const member = await Member.upsert(coded, M)
+					// Its savepoint released, its row kept.
+					await Member.upsert(
+						{ ...coded, where: { code: 'd' }, create: { code: 'd' } },
+						M,
+					)
+					return member
+				}),
+			)
+			expect(outcome).toMatchObject({ code: 'e' })
+			expect(await Club.count({}, M)).toBe(1)
+			expect(await Member.count({ where: { code: 'd' } }, M)).toBe(1)
+		})
+
+		it('upsert in a serializable transaction: the transaction runs again (D-179)', async () => {
+			const serializable = { isolation: 'serializable' } as const
+			const outcome = await raced(async () =>
+				transaction(async () => {
+					await Club.create({ data: {} }, M)
+					return Member.upsert(coded, M)
+				}, serializable),
+			)
+			expect(outcome).toMatchObject({ code: 'e' })
+			expect(await Club.count({}, M)).toBe(1)
+		})
+
+		it('connectOrCreate: its create runs once more and connects the row (D-417)', async () => {
+			const connectOrCreate = { where: { code: 'c' }, create: { code: 'c' } }
+			const outcome = await raced(async () =>
+				Badge.create(
+					{ data: { member: { connectOrCreate } }, include: { member: true } },
 					M,
 				),
 			)
-			expect(outcome).toMatchObject(taken)
-			expect(await Member.count({ where: { code: 'e' } }, M)).toBe(0)
+			const [member] = await Member.findMany({}, M)
+			expect(outcome).toMatchObject({ member: { id: member?.id, code: 'c' } })
+			expect(await Member.count({}, M)).toBe(1)
+			expect(log).toStrictEqual(['badge created'])
+			expect(await fed()).toStrictEqual(['insert Badge'])
 		})
 
 		it('a create in a transaction: fails as a unique violation', async () => {

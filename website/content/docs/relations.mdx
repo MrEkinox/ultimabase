@@ -926,7 +926,7 @@ kind.
 | `NOT_FOUND`           | A `connect` names a row that does not exist or that the caller cannot read; an `update` or `delete` names a row not linked to this one.             | `A connected Publisher does not exist.`, `No Book matches data.books.update.0.where.`                    |
 | `INVALID_QUERY`       | A write names the same row twice, writes the relation back to its parent, uses `set` where it is refused, or names two kinds of a `oneOf`, or none. | `A Book cannot be left without its author.`, `data.books.set cannot be used with connect or disconnect.` |
 | `VALIDATION_FAILED`   | A nested row's data is invalid, or a one-to-one would leave a row without its required side. The path names it.                                     | path `['books', 'create', 0, 'title']`                                                                   |
-| `UNIQUE_VIOLATION`    | Two `connectOrCreate` create the same unique value at once.                                                                                         |                                                                                                          |
+| `UNIQUE_VIOLATION`    | A `connectOrCreate` creates a row whose other unique field another row holds. Two at once link the same row.                                        |                                                                                                          |
 
 `RELATION_RESTRICTED` carries `details: { model, field }`, the relation that
 refused. `RELATION_SIZE` carries `details: { model, field, id, min, max,

@@ -14,6 +14,7 @@ export type {
 	Variant,
 } from './field.ts'
 export type { Checked } from './lifecycle.ts'
+export type { CopyArgs } from './copy.ts'
 export type { DiskOptions } from './disk.ts'
 export type { MemoryFiles, MemoryObject, MemoryOptions } from './memory.ts'
 export type { Files, FilesOptions, UploadArgs } from './plugin.ts'
