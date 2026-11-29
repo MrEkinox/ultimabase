@@ -25645,7 +25645,7 @@ const { id } = await files.copy(value.id, {
 
 ## D-417: A create that races on its `where` runs once more
 
-Amended by D-428.
+Amended by D-428 and D-431.
 
 Choice: amends D-142 and D-138. When an `upsert` or a `connectOrCreate`
 finds no row, creates it, and the create fails with `UNIQUE_VIOLATION` on
@@ -26256,3 +26256,23 @@ Rejected:
 
 - Following the keys for adapters to come: an adapter whose database
   cascades would name the models it changes, as the kernel's do.
+
+## D-431: A write with a `connectOrCreate` takes its savepoint before it runs
+
+Choice: internal; amends D-417 point 1.
+
+1. In a caller's `transaction`, a write that holds a `connectOrCreate`, at
+   any depth, runs in a savepoint, whether it then connects or creates: two
+   round trips more, and one of the transaction's 64 savepoints.
+
+Why: the undo covers the whole write, its parent row and its other nested
+writes included, and whether the `connectOrCreate` creates is known only
+once its find ran, inside the write. A savepoint taken then would leave the
+statements before it in place.
+
+Rejected:
+
+- A savepoint around the nested create alone: a rerun of the whole write
+  would write its parent twice.
+- Telling a json value with a `connectOrCreate` key from a nested write:
+  such a value is rare, and costs only the savepoint.
