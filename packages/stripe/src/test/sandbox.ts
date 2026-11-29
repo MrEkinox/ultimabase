@@ -132,11 +132,11 @@ export const portal: PortalOptions = {
 export const Subscription = defineSubscription({
 	name: 'Subscription',
 	payer: () => User,
-}).with({ access: allow.public })
+}).with({ access: { read: allow.public } })
 export const Purchase = definePurchase({
 	name: 'Purchase',
 	payer: () => User,
-}).with({ access: allow.public })
+}).with({ access: { read: allow.public } })
 
 /** An application that sells this run's catalog on the sandbox. */
 export const sandboxApp = (options: Partial<StripeOptions> = {}): object =>

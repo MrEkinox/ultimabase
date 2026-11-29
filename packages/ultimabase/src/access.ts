@@ -66,6 +66,17 @@ function decide(rule: unknown, facts: object): boolean {
 	return result
 }
 
+/** The writes the model's rules decide for a caller other than Master (D-04, D-425). */
+export function writeRules(
+	model: ModelInfo,
+): ('create' | 'update' | 'delete')[] {
+	const access = accessOf(model.definition.rules)
+	return (['create', 'update', 'delete'] as const).filter((operation) => {
+		const rule = ruleOf(access, operation)
+		return ![undefined, allow.readOnly, allow.private].some((c) => c === rule)
+	})
+}
+
 /**
  * Each field with a read rule: `private` when only Master reads it, which a
  * transport leaves out, `rule` when it may be hidden (D-44, D-107).
@@ -83,14 +94,9 @@ export function readRules(model: ModelInfo): {
 	// A virtual is hidden by its own rule and by its needs' (D-151).
 	for (const { name, needs } of model.virtuals.values()) {
 		const own = fieldRule(model, name, 'read')
-		const found = [
-			...needs.map((need) => rules[need]),
-			own === undefined
-				? undefined
-				: own === allow.private
-					? 'private'
-					: 'rule',
-		]
+		const found = needs.map((need) => rules[need])
+		if (own !== undefined)
+			found.push(own === allow.private ? 'private' : 'rule')
 		if (found.includes('private')) rules[name] = 'private'
 		else if (found.includes('rule')) rules[name] = 'rule'
 	}

@@ -144,10 +144,13 @@ error does; the catalog compared at start only warns.
 ## The billing models
 
 Four functions declare the models the plugin writes, each with its fields;
-the application adds its own. Only the plugin writes them: a client's or
-the server's write is refused. Reads follow the application's rules: here,
-with `isOwner` from `@ultimabase/auth`, each user reads their own rows.
-Deleting a payer, under its own rules, takes its rows with it.
+the application adds its own. Only the plugin creates and updates them:
+their `access` gives no `create`, `update` or `write` rule, or the
+application does not start, so a client's or the server's write is refused.
+
+Reads follow the application's rules: here, with `isOwner` from
+`@ultimabase/auth`, each user reads their own rows. Deleting a payer, under
+its own rules, takes its rows with it.
 
 The payer's model lists `stripePayer()` in its `use`: an update that
 changes what `customer` gives sends the new profile to Stripe, and the

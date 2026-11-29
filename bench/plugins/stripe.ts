@@ -37,15 +37,15 @@ const Subscription = defineSubscription({
 	payer: () => User,
 	product: Plan,
 	price: Period,
-}).with({ access: allow.public })
+}).with({ access: { read: allow.public } })
 const Balance = defineBalance({
 	name: 'Balance',
 	owner: () => User,
-}).with({ access: allow.public })
+}).with({ access: { read: allow.public } })
 const CreditHistory = defineCreditHistory({
 	name: 'CreditHistory',
 	owner: () => User,
-}).with({ access: allow.public })
+}).with({ access: { read: allow.public } })
 
 const gems = defineCredit({ key: 'gems' })
 const pro = defineProduct({

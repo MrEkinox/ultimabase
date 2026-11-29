@@ -14,7 +14,7 @@ import type {
 import { defineModel, Refused } from 'ultimabase'
 import { knownKeys } from 'ultimabase/internal'
 import type { FieldBuilders } from 'ultimabase'
-import { billingModels, type Kind } from './kinds.ts'
+import { billingModels, build, type Kind } from './kinds.ts'
 import type { Stripe } from './plugin.ts'
 import { stripeUse } from './plugin.ts'
 import type {
@@ -162,32 +162,31 @@ function billingModel(kind: Kind, definition: Loose): object {
 		}
 		typed[option] = value
 	}
-	const model: object = defineModel<
-		string,
-		FieldShapes,
-		Uses,
-		readonly IndexShape[]
-	>({
-		name,
-		...(definition.dbName === undefined ? {} : { dbName: definition.dbName }),
-		use: [stripeUse(), ...(definition.use ?? [])],
-		fields: (f) => {
-			const own: unknown =
-				fields === undefined ? {} : Reflect.apply(fields, undefined, [f])
-			if (typeof own !== 'object' || own === null) {
-				throw new Refused(`${entry}(${name}): fields returns an object.`)
-			}
-			const adds = added(f, kind, target, typed)
-			const taken = Object.keys(adds).find((field) => Object.hasOwn(own, field))
-			if (taken !== undefined) {
-				throw new Refused(
-					`${entry}(${name}): ${taken} is a field ${entry} adds.`,
+	const model: object = build(kind, () =>
+		defineModel<string, FieldShapes, Uses, readonly IndexShape[]>({
+			name,
+			...(definition.dbName === undefined ? {} : { dbName: definition.dbName }),
+			use: [stripeUse(), ...(definition.use ?? [])],
+			fields: (f) => {
+				const own: unknown =
+					fields === undefined ? {} : Reflect.apply(fields, undefined, [f])
+				if (typeof own !== 'object' || own === null) {
+					throw new Refused(`${entry}(${name}): fields returns an object.`)
+				}
+				const adds = added(f, kind, target, typed)
+				const taken = Object.keys(adds).find((field) =>
+					Object.hasOwn(own, field),
 				)
-			}
-			return { ...own, ...adds }
-		},
-		indexes: [...indexesOf(kind), ...(definition.indexes ?? [])],
-	})
+				if (taken !== undefined) {
+					throw new Refused(
+						`${entry}(${name}): ${taken} is a field ${entry} adds.`,
+					)
+				}
+				return { ...own, ...adds }
+			},
+			indexes: [...indexesOf(kind), ...(definition.indexes ?? [])],
+		}),
+	)
 	billingModels.set(model, { kind, payer: target, enums: typed })
 	return model
 }

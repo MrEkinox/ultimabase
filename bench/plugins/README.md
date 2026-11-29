@@ -69,8 +69,8 @@ its own before the timed call, so its range is wide.
 | files            | create, a file field set to an uploaded file           |          9 |   6.18 |  6.91 |                   1 |            0.81 |         1.17 |
 | files            | findMany, 25 rows each with a file, as a user          |          1 |   1.19 |  1.65 |                   1 |            0.87 |         1.04 |
 | files, s3() URLs | findMany, 25 rows each with a file, as a user          |          1 |   2.78 |  3.31 |                   1 |            0.89 |         1.36 |
-| stripe           | stripe.grant, 10 gems                                  |          7 |   4.57 |  5.54 |                   4 |            2.51 |         2.92 |
-| stripe           | stripe.spend, 1 gem                                    |         11 |   7.45 |  8.16 |                   5 |            3.26 |         3.99 |
+| stripe           | stripe.grant, 10 gems                                  |          4 |   2.56 |  3.29 |                   4 |            2.50 |         2.92 |
+| stripe           | stripe.spend, 1 gem                                    |          5 |   3.30 |  4.06 |                   5 |            3.22 |         3.86 |
 | stripe           | webhook, a subscription updated, until its job ran     |      28–55 |  19.96 | 21.85 |                   — |               — |            — |
 | sentry           | findMany, 25 rows, in a request span                   |          1 |   0.98 |  1.62 |                   1 |            0.89 |         1.06 |
 | sentry           | create, in a request span                              |          1 |   0.91 |  1.11 |                   1 |            0.86 |         1.06 |

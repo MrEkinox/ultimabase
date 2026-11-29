@@ -26,14 +26,14 @@ import { stripeClient } from './gateway.ts'
 import { closeJob, stripeJobs } from './jobs.ts'
 import { checkSecret, isLive, ownKeys } from './keys.ts'
 import type { Kind } from './kinds.ts'
-import { billingModels } from './kinds.ts'
+import { billingModels, buildingKind } from './kinds.ts'
 import { catalogFunctions } from './catalog-query.ts'
 import { M, StripeCustomer, StripeEvent, StripeScan } from './models.ts'
 import type { PortalOptions } from './portal.ts'
 import type { Product } from './product.ts'
 import { profileChanged } from './profile.ts'
 import type { Billing, Running } from './running.ts'
-import { isBilling, rowsOf, runningOf, useRunning } from './running.ts'
+import { rowsOf, runningOf, useRunning } from './running.ts'
 import { webhookRoutes } from './webhook.ts'
 import type { RiskOptions } from './risk.ts'
 import { riskOptionsOf } from './risk.ts'
@@ -125,6 +125,12 @@ function billingOf(
 		)
 	}
 	if (first === undefined) return undefined
+	const { schema, writeRules } = first.model
+	if (writeRules.some((operation) => operation !== 'delete')) {
+		throw new Refused(
+			`${schema.name}: only the Stripe plugin creates and updates it, so its access has no create, update or write rule, as { read: … }.`,
+		)
+	}
 	const target = first.declared.payer()
 	const payer = models.find(({ queries }) => queries === target)
 	const name = first.model.schema.name
@@ -223,17 +229,6 @@ function refuse(caller: Caller, name: string, operation: string): never {
 type Facts = { readonly caller: Caller; readonly name: string }
 
 /**
- * Only Master, so the plugin, creates or updates a billing model; a payer
- * model, which uses the plugin too, is the application's to write.
- */
-const masterOnly =
-	(operation: 'create' | 'update') =>
-	({ caller, name }: Facts): void => {
-		if (isMaster(caller) || !isBilling(runningOf(entry), name)) return
-		refuse(caller, name, operation)
-	}
-
-/**
  * A billing row goes with its payer, whoever deletes the payer (D-373 point
  * 3), and alone only by Master; then its customer is closed. The hook runs
  * in the delete's transaction after its one write: a payer still stored
@@ -273,12 +268,12 @@ const definition = definePlugin<Stripe>({
 		plugins.jobs.add(stripeJobs)
 	},
 	functions: ({ options, models }) => catalogFunctions(options.catalog, models),
-	hooks: {
-		beforeCreate: masterOnly('create'),
-		beforeUpdate: masterOnly('update'),
-		afterUpdate: profileChanged,
-		afterDelete: deleted,
-	},
+	// A billing model's writes are the plugin's, closed to others by its rules
+	// (D-425); without an update hook its updates load no row (D-424).
+	hooks: () =>
+		buildingKind() === undefined
+			? { afterUpdate: profileChanged }
+			: { afterDelete: deleted },
 	start: async ({ options, models, logger }) => {
 		ownKeys(entry, options, optionKeys)
 		const keys = keysOf(options.keys)
