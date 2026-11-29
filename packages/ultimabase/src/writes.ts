@@ -40,6 +40,8 @@ import { writingOf } from './writing.ts'
 import { withinChecks } from './within.ts'
 import { rowChecks } from './write-filter.ts'
 import { byId } from './query-where.ts'
+import { changedSince } from './stale.ts'
+import { writesSoFar } from './transaction.ts'
 
 /** The shape a single-row write returns, and each row of a bulk one's (D-149). */
 export async function returned(
@@ -101,10 +103,14 @@ async function written(
 		alone ? store.last(write) : store.write(write),
 		checks,
 	)
+	const stamp = writesSoFar()
 	await ruled.verify(store)
 	await settle(store, scope.caller, events, commits, seeds ? rows : undefined)
-	// An `after*` hook may have changed the rows: read them again (D-88).
-	const result = again ? await store.find(read) : rows
+	// An `after*` hook may have changed the rows: read them again (D-88), as
+	// the write returned no relation or count (D-426).
+	const { include, count } = at.read
+	const stale = include || count || changedSince(stamp, model)
+	const result = again && stale ? await store.find(read) : rows
 	return first(context, store, result, at.shape, scope.access)
 }
 

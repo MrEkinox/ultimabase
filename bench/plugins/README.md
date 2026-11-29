@@ -46,6 +46,18 @@ node bench/plugins/bench.ts [--runs 200] [--url postgres://…]
 
 ## Runs
 
+### 2026-11-29: a row is stale only after a write that may change it (D-426), 200 runs
+
+`e8ea1f47b` before, the same PostgreSQL and Node. A hook that writes another
+model, as a job's enqueue or a file's attachment, leaves its row as read. The
+other cases send the same statements.
+
+| Plugin | Case                                                   | Before: statements | Before: median | After: statements | After: median | Without, after: statements |
+| ------ | ------------------------------------------------------ | -----------------: | -------------: | ----------------: | ------------: | -------------------------: |
+| jobs   | create, its hook enqueuing a run in an hour            |                5–6 |           3.08 |               4–5 |          2.45 |                          3 |
+| jobs   | create, its hook enqueuing a run due now, until it ran |                  8 |           5.71 |                 7 |          5.02 |                          3 |
+| files  | create, a file field set to an uploaded file           |                  6 |           4.14 |                 5 |          3.39 |                          1 |
+
 ### 2026-11-29: the reference, 200 runs
 
 `a3cccfd67`, PostgreSQL 18.6 next door, Node 24.20. The first run: nothing to

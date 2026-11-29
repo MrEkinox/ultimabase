@@ -33,6 +33,21 @@ node bench/writes/bench.ts [--runs 200] [--url postgres://…]
 
 ## Runs
 
+### 2026-11-29: a row is stale only after a write that may change it (D-426), 200 runs
+
+PostgreSQL, before (`e8ea1f47b`) and after. The other cases send the same
+statements, their medians within 0.05 ms. The hook of `create, an afterCreate
+hook` writes nothing: the read after it goes.
+
+| Case                        | Statements, before | Median, before | Statements, after | Median, after |
+| --------------------------- | -----------------: | -------------: | ----------------: | ------------: |
+| create, an afterCreate hook |                  4 |           2.15 |                 3 |          1.49 |
+
+A `createMany` of 1000 rows whose `afterCreate` hook creates a row of another
+model, a script outside the benchmark, median of 15 runs: 2003 statements and
+1474 ms before, 1013 and 838 ms after. Its hooks read the rows a few at a time
+again.
+
 ### 2026-11-07: a `memory()` write changes the rows in place (D-305), 200 runs
 
 `memory()` medians in ms, two runs of each, interleaved. The rows add up
