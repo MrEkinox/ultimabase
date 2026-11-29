@@ -22,6 +22,7 @@ import { removeMany } from './delete-many.ts'
 import { updateMany, updateManyAndReturn } from './update-many.ts'
 import { createMany, createManyAndReturn } from './create-many.ts'
 import { upsert } from './upsert.ts'
+import { connects, raceable } from './race.ts'
 import { operations, traced } from './traced.ts'
 import { create, remove, update } from './writes.ts'
 
@@ -262,9 +263,11 @@ export async function query(
 					return reading(app, async (store) => read(context, store, args))
 				}
 				const write = writes[operation]
-				return writing(app, async (store, commits) =>
-					write(context, store, commits, args),
-				)
+				return writing(app, async (store, commits) => {
+					const once = async () => write(context, store, commits, args)
+					// Its create may race another (D-417).
+					return connects(args) ? raceable(once, once) : once()
+				})
 			}),
 		),
 	)
