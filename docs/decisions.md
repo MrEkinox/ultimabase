@@ -25815,6 +25815,79 @@ await StripeCustomer.updateManyAndReturn(
 await StripeCustomer.findUnique({ where: { id }, lock: 'update' }, M)
 ```
 
+## D-420: A file field's `transform` stores another file than the one sent
+
+Choice: amends D-152, D-402 and D-416 points 1 and 2. `file({ transform })`
+takes `({ body, type, name }) => { body, type, name }`, sync or async, for a
+single file or a list. What it returns is the file stored instead of the one
+sent: its body, its type and its name.
+
+1. It runs once the upload passed `maxSize`, `accept` and `check`, which see
+   the file sent, and before `inline` and `variants`, which receive the file
+   it returns. The stored row's `size` is the returned body's length.
+2. The returned type is detected again from the returned bytes, as an upload
+   types them, against the field's `accept` for that caller. A type `accept`
+   refuses, or one other than the type the transform gave, is a server
+   error, not the uploader's.
+3. A `PublicError` it throws refuses the upload, as `check`'s does; any
+   other error is a server error. Nothing is stored either way.
+4. A field with `transform` holds the file in memory during the upload, as
+   one with `check`, `inline` or `variants`.
+5. `files.copy` runs it toward a field that has one; such a field is never a
+   copy within the storage.
+6. The files stored before a field had its `transform` stay as they are:
+   `files.refresh` does not run it.
+
+Why: an application stores every image of its image fields as WebP, about
+a third lighter than PNG or JPEG and half an animated GIF. A WebP variant
+kept the original beside it, so storage grew; converting in the browser
+keeps the first frame only of an animated image, and a client may skip it;
+a route of the application doubled the upload path the plugin owns.
+
+Implicit choices:
+
+- `transform` receives no caller: a transform by plan is not asked for, and
+  `check` already decides by the caller.
+- A returned type with parameters, as `text/csv; charset=utf-8`, is a
+  mismatch: a stored type has none.
+- A returned name that is empty, or a value that is not
+  `{ body, type, name }`, is a server error.
+- The type detection moves from `upload.ts` to its own module, `media.ts`,
+  to keep the upload under the line limit.
+
+Rejected:
+
+- Limits on the stored file: the uploader knows only the file it sent.
+- Trusting the returned type: a mistaken transform would store a type its
+  field refuses.
+- Running it in `files.refresh`, opt-in: it rewrites the original, and no
+  application has asked to convert the files it stored already.
+
+Example:
+
+```ts
+// Before: a WebP variant, the original kept beside it
+avatar: file({
+	accept: ['image/png', 'image/jpeg', 'image/gif', 'image/webp'],
+	variants: { webp: toWebp },
+}),
+// and every reader picks `avatar.variants.webp?.url ?? avatar.url`
+
+// From 1.1: the WebP is the file stored
+const toWebp: Transform = async ({ body, type, name }) => {
+	if (type === 'image/webp') return { body, type, name }
+	const webp = await sharp(body, { animated: true }).webp().toBuffer()
+	const base = name.replace(/\.[^./]+$/u, '')
+	return { body: new Uint8Array(webp), type: 'image/webp', name: `${base}.webp` }
+}
+
+avatar: file({
+	accept: ['image/png', 'image/jpeg', 'image/gif', 'image/webp'],
+	transform: toWebp,
+}),
+// and every reader reads `avatar.url`
+```
+
 ## D-421: `count` counts the keys of `distinct`
 
 Choice: amends D-147 point 3, which kept `distinct` off `count`.
