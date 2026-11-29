@@ -71,6 +71,30 @@ const Slot = defineModel({
 	},
 })
 
+/** A shelf holds two books at most (D-242). */
+const Shelf = defineModel({
+	name: 'Shelf',
+	fields: (f) => ({
+		books: f.many(() => Book, { inverse: 'shelf', size: { max: 2 } }),
+	}),
+})
+
+const Book = defineModel({
+	name: 'Book',
+	fields: (f) => ({
+		slug: f.string({ unique: true }),
+		shelf: f.one(() => Shelf),
+	}),
+}).with({
+	hooks: {
+		beforeCreate: async () => {
+			const run = collide
+			collide = undefined
+			await run?.()
+		},
+	},
+})
+
 /** The ids of the tags the change feed gave as inserted. */
 const inserted: string[] = []
 const feed = definePlugin({
@@ -277,5 +301,64 @@ describe('a create that races on its unique index (D-417)', () => {
 			),
 		).rejects.toMatchObject({ code: 'UNIQUE_VIOLATION' })
 		expect(await codes()).toStrictEqual([])
+	})
+	it('locks the bounded parent again in the run that comes again', async () => {
+		await app.stop()
+		const base = memory()
+		/** The shelf locks of each transaction that committed. */
+		const committed: number[] = []
+		const database = {
+			...base,
+			begin: async (options?: BeginOptions) => {
+				const tx = await base.begin(options)
+				let locks = 0
+				return {
+					...tx,
+					find: async (read: Parameters<typeof tx.find>[0]) => {
+						if (read.model === 'Shelf' && read.lock === 'update') locks += 1
+						return tx.find(read)
+					},
+					commit: async () => {
+						committed.push(locks)
+						return tx.commit()
+					},
+				}
+			},
+		}
+		app = defineApp({ database, models: [Tag, Note, Shelf, Book] })
+		await app.start()
+		const { id } = await Shelf.create({ data: {} }, M)
+		const book = { slug: 'b', shelf: { connect: { id } } }
+		const race = async () => {
+			collide = async () => {
+				await Book.create({ data: book }, M)
+				await Book.create({ data: book }, M)
+			}
+			await Book.upsert({ where: { slug: 'b' }, create: book, update: {} }, M)
+		}
+		committed.length = 0
+		// The statement's own transaction rolls back whole: its rerun locks.
+		await race()
+		expect(committed).toStrictEqual([1])
+		await Book.delete({ where: { slug: 'b' } }, M)
+		committed.length = 0
+		// The savepoint's lock goes with it: the rerun locks once more.
+		await transaction(race)
+		expect(committed).toStrictEqual([2])
+		await Book.delete({ where: { slug: 'b' } }, M)
+		// A parent a write touched before the race is still checked at commit.
+		const full = await Shelf.create({ data: {} }, M)
+		const into = { shelf: { connect: { id: full.id } } }
+		for (const slug of ['c1', 'c2']) {
+			await Book.create({ data: { slug, ...into } }, M)
+		}
+		const over = transaction(async () => {
+			await Book.create({ data: { slug: 'c3', ...into } }, M)
+			await race()
+		})
+		await expect(over).rejects.toMatchObject({
+			code: 'RELATION_SIZE',
+			details: { id: full.id, size: 3 },
+		})
 	})
 })
