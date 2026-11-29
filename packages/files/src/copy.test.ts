@@ -106,6 +106,43 @@ describe('files.copy', () => {
 		)
 	})
 
+	it('copies a pending file uploaded anonymously, as anyone may attach it', async () => {
+		running = await started({ access: { upload: () => true } })
+		const anonymous = { kind: 'anonymous' } as const
+		const upload = { for: 'Post.attachments', name: 'a.png', as: anonymous }
+		const { id } = await files.upload(png, upload)
+		expect((await copied(id, bob)).id).toBeTypeOf('string')
+	})
+
+	it('cancels the body it reads only the first bytes of', async () => {
+		const { storage } = await start()
+		const upload = { for: 'Post.doc', name: 'a.pdf', as: alice }
+		const { id } = await files.upload(pdf, upload)
+		let cancelled = false
+		const body = new ReadableStream<Uint8Array>({
+			start: (controller) => {
+				controller.enqueue(pdf)
+				controller.enqueue(new Uint8Array(5000))
+			},
+			cancel: () => {
+				cancelled = true
+			},
+		})
+		vi.spyOn(storage, 'get').mockResolvedValueOnce(body)
+		await files.copy(id, { for: 'Post.doc', as: alice })
+		expect(cancelled).toBe(true)
+	})
+
+	it('keeps the type the file was sent with, which its bytes do not tell', async () => {
+		await start()
+		const sent = new Blob([text], { type: 'text/csv' })
+		const upload = { for: 'Post.doc', name: 'renamed', as: alice }
+		const { id } = await files.upload(sent, upload)
+		// A field that reads the body, and accepts text/csv by its type only.
+		const copy = await files.copy(id, { for: 'Scan.mistaken', as: alice })
+		expect((await blobOf(copy.id)).type).toBe('image/png')
+	})
+
 	it("refuses a type the field's accept refuses, by the file's first bytes", async () => {
 		await start()
 		const csv = await attachment(text)
