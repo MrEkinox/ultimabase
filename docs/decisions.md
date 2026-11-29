@@ -26215,6 +26215,10 @@ Choice: internal; amends D-423 point 2 and D-426 point 4.
    itself, the count it took when it was sent, not when it came back: a
    write beside it in the transaction (D-208) that lands while the write's
    answer travels makes the hook read the row again.
+3. The copy copies dates, lists and plain objects, a json value's, all the
+   way down. A frozen value or one of a class, as a plugin's field type
+   makes (a file of `@ultimabase/files`), stays the same object: the plugin
+   may know its values by identity.
 
 Why: D-426 point 4 gave the caller the row object the hooks got, and D-423
 point 4 gave a commit hook the row the caller got; the record a hook gets
@@ -26231,6 +26235,11 @@ Rejected:
   with nobody, and a `createMany` of 1000 rows would copy each.
 - Copying the caller's result: a hook changes the row before the caller
   gets it, so the copy would hold the hook's change.
+- `structuredClone`: it makes a plain object of a class's value and a new
+  object of a frozen one. The files plugin knows the files a write may
+  attach by identity, so that a forged `{ id }` cannot name another user's
+  file; with the clone, a file stayed pending, an update deleted the file it
+  kept, and one file was accepted in two rows.
 
 ## D-430: A row is stale only after a write to its model
 

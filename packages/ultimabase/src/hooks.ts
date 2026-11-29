@@ -185,6 +185,24 @@ type RowOf = (event: Event, at: number) => Promise<Row | undefined>
 /** The rows a write returned, and the count of writes they stand for. */
 type Seed = { readonly rows: readonly Row[]; stamp: number | undefined }
 
+/**
+ * A copy of what a hook may change in place: a date, a list, a json object.
+ * A frozen value or a class's, as a plugin's, stays the plugin's (D-429).
+ */
+function copied(value: unknown): unknown {
+	if (typeof value !== 'object' || value === null) return value
+	if (Object.isFrozen(value)) return value
+	if (value instanceof Date) return new Date(value)
+	if (Array.isArray(value)) return value.map(copied)
+	if (Object.getPrototypeOf(value) !== Object.prototype) return value
+	return entriesCopied(value)
+}
+
+const entriesCopied = (value: object): { [key: string]: unknown } =>
+	Object.fromEntries(
+		Object.entries(value).map(([k, v]): [string, unknown] => [k, copied(v)]),
+	)
+
 /** The most rows read at once for the `after*` hooks (D-329). */
 const most = 1000
 
@@ -204,7 +222,8 @@ function rowsOf(store: Store, events: readonly Event[], seed?: Seed): RowOf {
 		if (fresh && model === event.model && rows.has(event.id)) {
 			const row = rows.get(event.id)
 			// The caller gets the rows written: a hook gets copies (D-429).
-			return row && seed?.rows.includes(row) ? structuredClone(row) : row
+			if (!row || !seed?.rows.includes(row)) return row
+			return { ...entriesCopied(row), id: row.id }
 		}
 		if (!fresh) size = 1
 		const ids = new Set([event.id])

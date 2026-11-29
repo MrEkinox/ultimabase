@@ -397,3 +397,7 @@ a step that cost more than it found. The skill improves one audit at a time.
   real schema: D-426 followed `one` keys for a database cascade that no
   model's foreign key has. The maintainer decides only decisions that change
   the public API; plumbing is decided, recorded and reported.
+- `files` since 1.0.0 (2026-11-29): a kernel fix that passed the kernel's
+  tests broke a plugin: `structuredClone` made new objects of the files a
+  plugin knows by identity, and 22 files tests failed. Run every package's
+  unit tests after a kernel change, not only the kernel's.
