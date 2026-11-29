@@ -18,6 +18,9 @@ import { authPlugin, defineUser, signedIn } from '../index.ts'
 export const M = { as: master }
 export const day = 24 * 60 * 60 * 1000
 
+/** The ids of the users a test moves to the trash, as soft-delete does (D-96). */
+export const trashed = new Set<string>()
+
 // Each user reads their own row, but never its note.
 export const User = defineUser({
 	name: 'User',
@@ -30,6 +33,9 @@ export const User = defineUser({
 	}),
 }).with({
 	access: { read: signedIn(({ user, where }) => where({ id: user.id })) },
+	hooks: {
+		beforeFind: ({ where }) => where({ id: { notIn: [...trashed] } }),
+	},
 })
 
 const manifest = {

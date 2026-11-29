@@ -25,12 +25,14 @@ import {
 	signIn,
 	socket,
 	started,
+	trashed,
 	User,
 } from './test/app.ts'
 
 let stop: (() => Promise<void>) | undefined
 afterEach(async () => {
 	vi.restoreAllMocks()
+	trashed.clear()
 	await stop?.()
 	stop = undefined
 })
@@ -232,7 +234,9 @@ describe('the caller’s session (D-407)', () => {
 		)
 		const ids = sessions.map(({ id }) => id)
 		const adas = sessions.filter(({ user }) => user?.id === ada.id)
-		expect(await live([])).toStrictEqual(new Set())
+		// An empty list reads nothing.
+		const empty = await recording(async () => live([]))
+		expect(empty).toStrictEqual({ result: new Set(), reads: [] })
 		expect(await live([...ids, 'unknown'])).toStrictEqual(new Set(ids))
 		await fetch(`${url}/revoke`, {
 			method: 'POST',
@@ -241,6 +245,19 @@ describe('the caller’s session (D-407)', () => {
 		expect(await live(ids)).toStrictEqual(new Set(adas.map(({ id }) => id)))
 		vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 30 * day + 1)
 		expect(await live(ids)).toStrictEqual(new Set())
+	})
+
+	it('is not live while its user is in the trash', async () => {
+		const { url, ada } = await server()
+		const { token } = await signIn(url, ada.id)
+		const ids = (await AuthSession.findMany({}, M)).map(({ id }) => id)
+		expect(await live(ids)).toStrictEqual(new Set(ids))
+		trashed.add(ada.id)
+		expect(await live(ids)).toStrictEqual(new Set())
+		expect((await callerOf(url, bearer(token))).status).toBe(401)
+		// Restored, the user has its session back (D-333).
+		trashed.clear()
+		expect(await live(ids)).toStrictEqual(new Set(ids))
 	})
 })
 
