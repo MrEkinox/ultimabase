@@ -25969,3 +25969,31 @@ Rejected:
   exist for no gain, and one benchmark often measures several packages.
 - A benchmark for every package, generators and test helpers included: no
   server runs them, so no release makes them slower for anyone.
+
+## D-423: A write returns the row its `after*` hook gets
+
+Choice: internal; amends how D-329 reads the row of one `after*` hook.
+
+1. A create or an update of one row whose model has an `after*` hook (not a
+   `*Commit` one) reads the row as stored in the same statement as the
+   write, through the adapter contract's `Write.read`, instead of a separate
+   read before the hook.
+2. That row stands for the hook's first read while nothing wrote since: the
+   count of writes in the transaction is the same as when the write
+   returned. After a hook that writes, the next one reads the row again,
+   as D-329 says.
+3. The read for the caller after the hooks stays (D-88): a hook may change
+   the row, through the API or raw SQL, and the caller gets it as stored.
+4. `createMany`, `updateMany` and the `*Commit` hooks keep their separate
+   read.
+
+Why: every create or update with an `after*` hook, in jobs, stripe and
+files among others, saved one statement and about 0.6 ms on the plugin
+bench: a job created to run in an hour went from 4.45 to 3.83 ms, a Stripe
+grant from 4.56 to 3.96 ms.
+
+Rejected:
+
+- Skipping the read for the caller too, giving it the row the write
+  returned: a hook that writes through raw SQL would leave the caller a
+  stale row.

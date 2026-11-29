@@ -181,6 +181,7 @@ export function settles(events: readonly Event[]): boolean {
 
 /** The row of an event, as written, `undefined` once deleted. */
 type RowOf = (event: Event, at: number) => Promise<Row | undefined>
+type Rows = readonly Row[]
 
 /** The most rows read at once for the `after*` hooks (D-329). */
 const most = 1000
@@ -188,12 +189,12 @@ const most = 1000
 /**
  * The rows the hooks of `events` get, read a few at a time and twice as many
  * each time while no hook writes; after a write, which may change them, the
- * next row is read alone (D-329).
+ * next row is read alone (D-329). Those the write returned come first (D-423).
  */
-function rowsOf(store: Store, events: readonly Event[]): RowOf {
-	let model: ModelInfo | undefined
-	let rows = new Map<string, Row | undefined>()
-	let stamp: number | undefined
+function rowsOf(store: Store, events: readonly Event[], seed?: Rows): RowOf {
+	let model = seed && events[0]?.model
+	let rows = new Map<string, Row | undefined>(seed?.map((r) => [r.id, r]))
+	let stamp = seed && writesSoFar()
 	let size = 1
 	return async (event, at) => {
 		const now = writesSoFar()
@@ -248,8 +249,9 @@ export async function settle(
 	caller: Caller,
 	events: readonly Event[],
 	commits: Commit[],
+	written?: Rows,
 ): Promise<void> {
-	const rowOf = rowsOf(store, events)
+	const rowOf = rowsOf(store, events, written)
 	for (const [at, event] of events.entries()) {
 		const [now, later] = names[event.operation]
 		const afters = hooksOf(event.model, now)

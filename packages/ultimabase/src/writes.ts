@@ -76,10 +76,11 @@ async function written(
 	checks.push(...ruled.before, ...within)
 	const read = { model: model.name, ...at.read, where: at.where }
 	const again = rereads(events)
+	// An `after*` hook gets the row as stored: the write returns it (D-423).
 	const write = {
 		checks: checks.map(({ check }) => check),
 		changes,
-		...(again ? {} : { read }),
+		read: again ? { model: model.name, where: at.where } : read,
 	}
 	// Nothing follows a write without hooks or checks after it: it may need
 	// no transaction.
@@ -89,7 +90,7 @@ async function written(
 		checks,
 	)
 	await ruled.verify(store)
-	await settle(store, scope.caller, events, commits)
+	await settle(store, scope.caller, events, commits, again ? rows : undefined)
 	// An `after*` hook may have changed the rows: read them again (D-88).
 	const result = again ? await store.find(read) : rows
 	return first(context, store, result, at.shape, scope.access)

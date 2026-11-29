@@ -373,9 +373,9 @@ export function roundTrips(create: () => Adapter, counted: () => number): void {
 		})
 
 		it('runs a write with an after hook in a transaction', async () => {
-			// BEGIN, the write, the row the hook gets, the row read again, since
-			// the hook may change it, COMMIT.
-			const note = await trips(5, async () =>
+			// BEGIN, the write and the row the hook gets (D-423), the row read
+			// again, since the hook may change it, COMMIT.
+			const note = await trips(4, async () =>
 				Note.create({ data: { text: 'hi' } }, M),
 			)
 			// BEGIN, the write and its row, the row the hook gets, COMMIT.
