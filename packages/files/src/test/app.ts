@@ -111,6 +111,9 @@ const pays = (caller: Caller): boolean =>
 // Upload rules of the caller (D-402): 1 KB, a PNG or a PDF for Alice; 100
 // bytes and a PNG for the others, and no PNG that moves, which the test
 // marks with an `acTL` it appends: the application's own check.
+/** Whether the types of `Avatar.paired` were asked for. */
+let asked = false
+
 export const Avatar = defineModel({
 	name: 'Avatar',
 	fields: () => ({
@@ -131,6 +134,20 @@ export const Avatar = defineModel({
 		// Rules that give no size or no types: the application's error.
 		noSize: file({ optional: true, maxSize: () => 0 }),
 		noTypes: file({ optional: true, accept: () => ['image'] }),
+		// Rules run at once: its size is given only once its types were asked.
+		paired: file({
+			optional: true,
+			maxSize: async () => {
+				await Promise.resolve()
+				const both = asked
+				asked = false
+				return both ? 1024 : 0
+			},
+			accept: () => {
+				asked = true
+				return ['image/png']
+			},
+		}),
 	}),
 })
 
