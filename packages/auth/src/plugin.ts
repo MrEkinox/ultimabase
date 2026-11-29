@@ -150,8 +150,6 @@ interface State {
 const states = new WeakMap<object, State>()
 /** The contexts whose insecure cookie was warned about (D-115). */
 const warned = new WeakSet<object>()
-/** The session each user row read from a token belongs to (D-407). */
-const rowSessions = new WeakMap<object, CallerSession>()
 
 const M = { as: master }
 
@@ -217,12 +215,19 @@ async function readCaller(
 	if (user === null || typeof user !== 'object') return undefined
 	// Every request the cache gives it to reads the same row (D-332).
 	Object.freeze(user)
-	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the user model is the one the application registers (D-62, D-80).
-	const caller: Identity = { kind: 'user', user: user as UserOf<Register> }
-	// The completed caller keeps this row (D-121).
-	callerTokens.set(caller.user, token)
 	const { id, userId, expiresAt, renewAt } = session
-	rowSessions.set(caller.user, Object.freeze({ id }))
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the user model is the one the application registers (D-62, D-80).
+	const row = user as UserOf<Register>
+	// The identity carries the session, which the kernel's completion keeps:
+	// a key no row gives watches no model (D-407, D-433).
+	const kept = {
+		kind: 'user' as const,
+		user: row,
+		session: Object.freeze({ id }),
+	}
+	const caller: Identity = Object.freeze(kept)
+	// The completed caller keeps this row (D-121).
+	callerTokens.set(user, token)
 	return { caller, sessionId: id, userId, expiresAt, renewAt }
 }
 
@@ -261,8 +266,6 @@ const auth = definePlugin<Auth>({
 			droppedUser(record.id)
 		},
 	},
-	// The row Identify read keeps its session; any other row has none.
-	caller: ({ user }) => ({ session: rowSessions.get(user) }),
 	commands: () => ({
 		revokeSessions: async ({ id }, options) => {
 			selfOrMaster(options?.as, id, 'revokeSessions')

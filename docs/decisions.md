@@ -25023,6 +25023,8 @@ After:
 
 ## D-407: A user caller carries its session
 
+Amended by D-433.
+
 Choice: auth completes a user caller with its session (D-121).
 
 1. auth's `caller` part adds `session?: { readonly id: string }`, typed on
@@ -26316,3 +26318,27 @@ Rejected:
 - Sparing the change's own session at the commit: auth's `revokeSessions`
   would need an option to keep one session, a public API for a case where
   the refused user is signed out, which `onSignIn` asks for anyway.
+
+## D-433: auth puts the session on the identity it builds
+
+Choice: internal; amends D-407 point 1.
+
+1. auth's Identify builds the user caller with its `session` already on
+   it, and auth has no `caller` part. The kernel's completion keeps the
+   keys of the identity it is given (D-121), so the completed caller still
+   carries `session`.
+2. A user caller that no token built has no `session` key, rather than
+   `session: undefined`. Reading it still gives `undefined`, and its type
+   stays `{ readonly id: string } | undefined`.
+
+Why: the audit since 1.0.0 found that the `caller` part made the kernel
+watch the models auth's plugin owns: `AuthSession`, `AuthAccount` and the
+user model. Each sign-in, sign-out and renewal, of any user, then forgot
+every completed caller in every process, and the next request of each
+caller ran the completion of every plugin again. The session was already
+known where the token was read; the part only handed it back.
+
+Rejected:
+
+- Keeping the part and telling the kernel which models it reads: a new
+  option on `caller` for one plugin, while the part reads no model.

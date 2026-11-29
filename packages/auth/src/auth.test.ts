@@ -185,10 +185,40 @@ describe('the caller’s session (D-407)', () => {
 		expect(byCookie).toMatchObject({ kind: 'user', session: ids[1] })
 	})
 
+	it('keeps the callers it completed when a session opens or renews', async () => {
+		let completions = 0
+		interface Badge extends PluginTypes {
+			readonly name: 'badge'
+		}
+		const badge = definePlugin<Badge>({
+			name: 'badge',
+			manifest: { name: 'badge', version: '1.0.0' },
+			caller: () => {
+				completions += 1
+				return { badge: 'gold' }
+			},
+		})
+		const running = await started(memory(), [badge.plugin()])
+		stop = async () => running.app.stop()
+		const { url, ada } = running
+		const { token } = await signIn(url, ada.id)
+		const bob = await User.create({ data: { email: 'bob@example.com' } }, M)
+		const first = await callerOf(url, bearer(token))
+		await signIn(url, bob.id)
+		// Bob's session renews: its expiry moves.
+		const where = { user: { is: { id: bob.id } } }
+		const expiresAt = new Date(Date.now() + day)
+		await AuthSession.updateMany({ where, data: { expiresAt } }, M)
+		await new Promise((resolve) => setImmediate(resolve))
+		expect(await callerOf(url, bearer(token))).toStrictEqual(first)
+		expect(completions).toBe(1)
+	})
+
 	it('is undefined for a user caller no token built', async () => {
 		const { ada } = await server()
 		const caller = await completedCaller({ kind: 'user', user: ada })
-		expect(caller).toMatchObject({ kind: 'user', session: undefined })
+		expect(caller.kind).toBe('user')
+		expect(Reflect.get(caller, 'session')).toBeUndefined()
 	})
 
 	it('is live until it is revoked or expires', async () => {
