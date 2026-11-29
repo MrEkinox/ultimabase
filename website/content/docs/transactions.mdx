@@ -26,6 +26,7 @@ The full example, with its tests: [`examples/transactions`](https://github.com/M
 | undo them                                | [throw in the callback](#commit-or-roll-back)             |
 | call a function that has its own         | [a nested `transaction`](#nested-transactions)            |
 | keep going after a query fails           | [run it outside](#a-failed-query)                         |
+| read a row another write may change      | [`lock: 'update'`](#lock-a-row-you-read)                  |
 | two calls decide from rows not there yet | [`isolation: 'serializable'`](#serializable-transactions) |
 | send an email once, after the commit     | [a `*Commit` hook](#after-the-commit)                     |
 
@@ -113,6 +114,46 @@ balance, so the check in `transfer` never sees a stale balance.
   the same rows wait for each other instead of deadlocking.
 - PostgreSQL runs transactions at its default isolation, `READ COMMITTED`.
 - `memory()` runs one transaction at a time.
+
+## Lock a row you read
+
+A hook that reads another row reads it as it was before a write beside it.
+Here each piece stores whether its board's mask hides it: a board's write
+sets its pieces' flags, a piece's write reads its board.
+
+When a piece moves while the mask changes, each reads the other's old row,
+and the piece stays visible under the new mask. `lock: 'update'` on a read
+locks the rows it finds until the transaction ends, so the other write
+waits.
+
+The board's write locks the pieces it reads:
+
+<include cwd meta='title="src/board.ts"'>
+	../examples/transactions/src/board.ts#board
+</include>
+
+A moved piece holds its own row already, so it reads its board without a
+lock; a new piece holds no row yet, so it locks its board:
+
+<include cwd meta='title="src/board.ts"'>
+	../examples/transactions/src/board.ts#piece
+</include>
+
+<include cwd meta='title="src/app.test.ts"'>
+	../examples/transactions/src/app.test.ts#derived
+</include>
+
+- Every write locks in one order, the board then its pieces. A moved piece
+  that locked its board would hold the piece first while the board's write
+  holds the board first: each waits for the other, and PostgreSQL fails one
+  with a deadlock.
+- The option runs inside `transaction()` or in a write's hook, and in server
+  code only: REST and GraphQL take no `lock`.
+- It locks every row its `where` selects, in `id` order, whatever its `take`
+  or `orderBy`.
+- A create that refers to a locked row does not wait.
+- `memory()` runs one transaction at a time, so the option changes nothing
+  there.
 
 ## Serializable transactions
 
@@ -203,18 +244,27 @@ done. See [Hooks](/docs/next/hooks).
 | `run`               | `() => Promise<R>` | The writes; every query inside runs in the transaction.             |
 | `options.isolation` | `'serializable'`   | Runs serializable, and runs `run` again on a conflict, 10 attempts. |
 
+### `lock` on a read
+
+| Option           | On                                                        | Effect                                                             |
+| ---------------- | --------------------------------------------------------- | ------------------------------------------------------------------ |
+| `lock: 'update'` | `findMany`, `findFirst`, `findUnique` and their `OrThrow` | Locks the rows it finds until the transaction ends, in `id` order. |
+
 It returns `run`'s value once the transaction commits and its `*Commit`
 hooks ran, or rejects with the error that rolled it back.
 
 ### Errors
 
-| Error                                                                                              | When                                                                        |
-| -------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
-| the callback's error                                                                               | The callback threw; nothing was written.                                    |
-| the failed query's error                                                                           | A query failed, caught or not; nothing was written.                         |
-| `A query failed in this transaction, which rolls back: no other query runs in it.`                 | A query ran after one failed.                                               |
-| `transaction runs on a started application.`                                                       | No application is started.                                                  |
-| `RELATION_RESTRICTED`, `NOT_FOUND`                                                                 | PostgreSQL's foreign keys refused at the commit.                            |
-| `RELATION_SIZE`                                                                                    | A parent the transaction touched holds too few or too many rows at its end. |
-| `CONFLICT`                                                                                         | A serializable transaction conflicted 10 times.                             |
-| `A transaction cannot become serializable once it began; open the serializable transaction first.` | The option, inside a transaction that began without it.                     |
+| Error                                                                                                              | When                                                                        |
+| ------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------- |
+| the callback's error                                                                                               | The callback threw; nothing was written.                                    |
+| the failed query's error                                                                                           | A query failed, caught or not; nothing was written.                         |
+| `A query failed in this transaction, which rolls back: no other query runs in it.`                                 | A query ran after one failed.                                               |
+| `transaction runs on a started application.`                                                                       | No application is started.                                                  |
+| `RELATION_RESTRICTED`, `NOT_FOUND`                                                                                 | PostgreSQL's foreign keys refused at the commit.                            |
+| `RELATION_SIZE`                                                                                                    | A parent the transaction touched holds too few or too many rows at its end. |
+| `CONFLICT`                                                                                                         | A serializable transaction conflicted 10 times.                             |
+| `A transaction cannot become serializable once it began; open the serializable transaction first.`                 | The option, inside a transaction that began without it.                     |
+| `A read with lock: 'update' locks its rows until its transaction ends; run it inside transaction(), or in a hook.` | A locked read outside a transaction.                                        |
+| `INVALID_QUERY`, `lock must be 'update'.`                                                                          | Another `lock` value.                                                       |
+| `INVALID_QUERY`, `lock and distinct cannot be used together.`                                                      | `lock` with `distinct`.                                                     |
