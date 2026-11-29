@@ -663,6 +663,20 @@ describe('a write', () => {
 		expect(touched).toStrictEqual([])
 	})
 
+	it('reads a file with its variants, then attaches them, in one round trip each', async () => {
+		const touched: string[] = []
+		await start({}, watched(touched))
+		const { id } = await cover()
+		touched.length = 0
+		await Post.create(
+			{ data: { title: 'a', cover: id, attachments: [] } },
+			{ as: alice },
+		)
+		expect(touched).toStrictEqual(['find', 'write'])
+		const states = (await blobs()).map(({ state }) => state)
+		expect(states).toStrictEqual(['attached', 'attached'])
+	})
+
 	it('keeps the files when the write rolls back', async () => {
 		const { storage } = await start()
 		const { id } = await cover()
