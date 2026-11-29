@@ -36,6 +36,8 @@ Tick a roadmap item in the commit that completes it.
   `line-budgets.json`, checked by `yarn budgets` (D-69). A new package gets its
   budget in the commit that creates it; a budget changes only in a commit that
   says why.
+- Each package a server runs has a benchmark under `bench/`, checked by
+  `yarn benches` (D-422). A new package arrives with its case.
 - Every bug fix gets a regression test.
 - Each package covers at least 90 % of its production code on lines,
   statements, functions and branches, checked by `yarn test` (D-85). No
