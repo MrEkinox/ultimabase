@@ -74,6 +74,9 @@ const spread = 20
 
 const opened = new AsyncLocalStorage<Open>()
 
+/** The transaction a write joined, as a hook's joins its statement's (D-428). */
+export const joinedBy: AsyncLocalStorage<Open> = new AsyncLocalStorage<Open>()
+
 async function begun(open: Open): Promise<Transaction> {
 	stated(open.sections)
 	open.tx ??= open.serializable
@@ -306,7 +309,9 @@ export async function writing<R>(
 ): Promise<R> {
 	const open = opened.getStore()
 	if (open !== undefined) {
-		return joined(open, async () => run(storeOf(open, false), open.commits))
+		return joinedBy.run(open, async () =>
+			joined(open, async () => run(storeOf(open, false), open.commits)),
+		)
 	}
 	return atomic(app, async (own) => run(storeOf(own, true), own.commits), {
 		owner: true,

@@ -25645,6 +25645,8 @@ const { id } = await files.copy(value.id, {
 
 ## D-417: A create that races on its `where` runs once more
 
+Amended by D-428.
+
 Choice: amends D-142 and D-138. When an `upsert` or a `connectOrCreate`
 finds no row, creates it, and the create fails with `UNIQUE_VIOLATION` on
 the unique index its `where` names, because another write created the row
@@ -26176,3 +26178,26 @@ Rejected:
   runs end apart, and a delete held for others would hold the lease longer.
 - Claiming without the read, an update of the due rows: an update takes no
   `take`, so it would claim every due row.
+
+## D-428: A hook's raced create rolls back to a savepoint
+
+Choice: internal; amends D-417 point 1.
+
+1. Only the statement that opened its own transaction runs again whole,
+   without a savepoint: an `upsert` or a write holding a `connectOrCreate`
+   called outside `transaction()`.
+2. A write that joins an open transaction, as a hook's write joins the
+   transaction of the statement that runs the hook, runs in a savepoint as
+   in a caller's `transaction()`: only it rolls back and runs once more.
+
+Why: D-417 told the statement's own transaction from a caller's, and a
+hook's write runs in the statement's. A `Post.create` whose `afterCreate`
+upserts a tag that another request created meanwhile rolled back the
+post's insert with the tag's, then ran only the upsert again: the caller
+got a post with an id, and no such row was stored.
+
+Rejected:
+
+- A savepoint for every write in a statement's transaction: an upsert that
+  reads its row first, for a `beforeUpdate` or a rule, begins the
+  transaction before its create, and would pay two round trips more.

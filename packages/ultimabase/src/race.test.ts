@@ -44,6 +44,33 @@ const Note = defineModel({
 	fields: (f) => ({ text: f.string(), tag: f.one(() => Tag) }),
 })
 
+/** A post's `afterCreate` upserts the tag `h`. */
+const Post = defineModel({
+	name: 'Post',
+	fields: (f) => ({ text: f.string() }),
+}).with({
+	hooks: {
+		afterCreate: async () => {
+			await Tag.upsert(upserted('h'), M)
+		},
+	},
+})
+
+/** Its upsert reads its row first, for `beforeUpdate`: the read begins the transaction. */
+const Slot = defineModel({
+	name: 'Slot',
+	fields: (f) => ({ slug: f.string({ unique: true }) }),
+}).with({
+	hooks: {
+		beforeCreate: async () => {
+			const run = collide
+			collide = undefined
+			await run?.()
+		},
+		beforeUpdate: () => undefined,
+	},
+})
+
 /** The ids of the tags the change feed gave as inserted. */
 const inserted: string[] = []
 const feed = definePlugin({
@@ -84,7 +111,7 @@ describe('a create that races on its unique index (D-417)', () => {
 		inserted.length = 0
 		collide = undefined
 		const plugins = [feed.plugin()]
-		app = defineApp({ database: memory(), models: [Tag, Note], plugins })
+		app = defineApp({ database: memory(), models: [Tag, Note, Post], plugins })
 		await app.start()
 	})
 	afterEach(async () => app.stop())
@@ -117,6 +144,47 @@ describe('a create that races on its unique index (D-417)', () => {
 		expect(note.tag).toStrictEqual({ code: 'n' })
 		expect(await codes()).toStrictEqual(['n'])
 		expect(log).toStrictEqual(['created n'])
+	})
+
+	it("keeps the write whose hook's upsert raced, and runs only the upsert once more (D-428)", async () => {
+		collide = taken('h')
+		const post = await Post.create({ data: { text: 'kept' } }, M)
+		const posts = await Post.findMany({}, M)
+		expect(posts.map((each) => each.id)).toStrictEqual([post.id])
+		expect(await codes()).toStrictEqual(['h'])
+		expect(log).toStrictEqual(['created h'])
+	})
+
+	it("takes a savepoint for a hook's raced upsert, none for a statement's own", async () => {
+		await app.stop()
+		const base = memory()
+		let savepoints = 0
+		const database = {
+			...base,
+			begin: async (options?: BeginOptions) => {
+				const tx = await base.begin(options)
+				return {
+					...tx,
+					savepoint: async <R>(run: () => Promise<R>) => {
+						savepoints += 1
+						return tx.savepoint?.(run) ?? run()
+					},
+				}
+			},
+		}
+		app = defineApp({ database, models: [Tag, Note, Post, Slot] })
+		await app.start()
+		collide = async () => {
+			await Slot.create({ data: { slug: 'b' } }, M)
+			await Slot.create({ data: { slug: 'b' } }, M)
+		}
+		const slot = { where: { slug: 'b' }, create: { slug: 'b' }, update: {} }
+		await Slot.upsert(slot, M)
+		expect(await Slot.count({}, M)).toBe(1)
+		expect(savepoints).toBe(0)
+		collide = taken('h')
+		await Post.create({ data: { text: 'kept' } }, M)
+		expect(savepoints).toBe(1)
 	})
 
 	it('runs a serializable transaction again when its create raced', async () => {

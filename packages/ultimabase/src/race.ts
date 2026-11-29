@@ -9,7 +9,7 @@ import type { Section } from './section.ts'
 import { keyOf, within } from './section.ts'
 import type { Touched } from './sizes.ts'
 import type { Open } from './transaction.ts'
-import { openNow } from './transaction.ts'
+import { joinedBy, openNow } from './transaction.ts'
 
 /**
  * The savepoints a transaction takes at most: PostgreSQL caches 64
@@ -53,8 +53,10 @@ export async function raceable<R>(
 	if (open === undefined || open.raced || again.getStore() === true) {
 		return run()
 	}
-	// One statement's transaction runs again whole, without a savepoint.
-	const tx = open.serializable || open.owner ? undefined : await open.tx
+	// The statement that opened its transaction runs again whole, without a
+	// savepoint; a write that joined it, as a hook's, rolls back to one (D-428).
+	const own = open.owner && joinedBy.getStore() !== open
+	const tx = open.serializable || own ? undefined : await open.tx
 	if (tx !== undefined) {
 		if (tx.savepoint === undefined || open.savepoints === savepoints) {
 			return run()
