@@ -25263,6 +25263,8 @@ per mounted route, parked until a second route needs it (#360).
 
 ## D-410: auth's `onSignIn`, run before a session opens
 
+Amended by D-432.
+
 Choice: `authPlugin({ onSignIn })` runs the application's function each time
 a session is about to open, by any sign-in method. A throw refuses the
 sign-in; otherwise the function can record it.
@@ -26289,3 +26291,28 @@ Rejected:
   would write its parent twice.
 - Telling a json value with a `connectOrCreate` key from a nested write:
   such a value is rare, and costs only the savepoint.
+
+## D-432: A refused sign-up leaves no user
+
+Choice: internal; amends D-410 point 3.
+
+1. password's `signUp` creates the user and opens its session in one
+   `transaction()`: a throw from `onSignIn` rolls back the user, its
+   password and its account, and sends no verification email. The same
+   email can sign up again once the application stops refusing it.
+2. `changePassword` keeps two steps: the new password is set and the
+   user's sessions end, then the session opens. A throw from `onSignIn`
+   keeps the new password, and the user is signed out everywhere.
+
+Why: the audit since 1.0.0 found that a refused `signUp` kept the user it
+had created, so the email was taken and a second try failed with
+`UNIQUE_VIOLATION`, while the verification email still went out. In one
+transaction with `changePassword`, the commit that ends the sessions of
+the old password (D-212 point 3) also ended the session the change had
+just opened, and the change answered a token that no longer worked.
+
+Rejected:
+
+- Sparing the change's own session at the commit: auth's `revokeSessions`
+  would need an option to keep one session, a public API for a case where
+  the refused user is signed out, which `onSignIn` asks for anyway.
