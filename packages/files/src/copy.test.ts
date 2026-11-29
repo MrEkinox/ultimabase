@@ -175,9 +175,12 @@ describe('files.copy', () => {
 		)
 		if (variant === undefined) throw new Error('No variant.')
 		const unknown = '00000000-0000-4000-8000-000000000000'
-		// Another author's report, a field only Master reads, another
-		// caller's pending upload, an expired one, a variant and an unknown id.
+		const carol: Identity = { kind: 'user', user: { id: 'carol' } }
+		// Another author's report, one a rule refuses with its own error, a
+		// field only Master reads, another caller's pending upload, an expired
+		// one, a variant and an unknown id: each as a missing file.
 		for (const [id, as] of [
+			[picture.id, carol],
 			[picture.id, bob],
 			[note.id, alice],
 			[pending, bob],

@@ -134,8 +134,8 @@ export const Avatar = defineModel({
 	}),
 })
 
-// Read by its author only, its note by Master only: `files.copy` reads a
-// source by these rules (D-416).
+// Read by its author only, its note by Master only, and refused to Bob with
+// a rule's own error: `files.copy` reads a source by these rules (D-416).
 export const Report = defineModel({
 	name: 'Report',
 	fields: (f) => ({
@@ -145,8 +145,12 @@ export const Report = defineModel({
 	}),
 }).with({
 	access: {
-		read: ({ caller, where }) =>
-			where({ author: caller.kind === 'user' ? caller.user.id : '' }),
+		read: ({ caller, where }) => {
+			if (caller.kind === 'user' && caller.user.id === 'bob') {
+				throw new PublicError('PLAN_REQUIRED', 'Reports need a plan.')
+			}
+			return where({ author: caller.kind === 'user' ? caller.user.id : '' })
+		},
 		create: allow.public,
 	},
 })

@@ -51,8 +51,14 @@ async function readable(
 	const queries = runningOf().queries.get(model)
 	const where = { id }
 	const select = { [field]: true }
-	const row = await queries?.findUnique({ where, select }, { as: identity })
-	return holds(row?.[field], blob.id)
+	try {
+		const row = await queries?.findUnique({ where, select }, { as: identity })
+		return holds(row?.[field], blob.id)
+	} catch (error) {
+		// A rule's own refusal would tell that the file exists (D-416).
+		if (error instanceof PublicError) return false
+		throw error
+	}
 }
 
 /** The file `id`, or `NOT_FOUND` when it is none the caller reads. */
