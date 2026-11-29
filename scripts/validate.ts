@@ -69,7 +69,13 @@ export async function validate(
 
 if (import.meta.main) {
 	process.exitCode = await validate(
-		['yarn format:check', 'yarn typecheck', 'yarn lint', 'yarn budgets'],
+		[
+			'yarn format:check',
+			'yarn typecheck',
+			'yarn lint',
+			'yarn budgets',
+			'yarn benches',
+		],
 		'yarn test',
 	)
 }

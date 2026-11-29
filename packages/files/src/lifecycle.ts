@@ -85,8 +85,10 @@ async function pendingFiles(
 ): Promise<ReadonlyMap<string, FileValue>> {
 	if (ids.length === 0) return new Map()
 	const field = target.slice(target.indexOf('.') + 1)
-	const where = { id: { in: ids } }
-	const blobs = await FilesBlob.findMany({ where }, M)
+	// The files and their variants, in one read.
+	const where = { OR: [{ id: { in: ids } }, { variantOf: { in: ids } }] }
+	const read = await FilesBlob.findMany({ where }, M)
+	const blobs = read.filter(({ id }) => ids.includes(id))
 	const missing = ids.find(
 		(id) =>
 			!blobs.some((blob) => blob.id === id && usable(blob, target, caller)),
@@ -94,11 +96,10 @@ async function pendingFiles(
 	if (missing !== undefined) {
 		throw invalid(field, `${missing} is not a file uploaded for ${target}.`)
 	}
-	const made = await FilesBlob.findMany({ where: { variantOf: where.id } }, M)
 	const keys = keysOf(options)
 	return new Map(
 		blobs.map(
-			(blob) => [blob.id, fileValue(blobCopy(blob, made), keys)] as const,
+			(blob) => [blob.id, fileValue(blobCopy(blob, read), keys)] as const,
 		),
 	)
 }
@@ -172,18 +173,24 @@ export async function attach(
 		const attachedTo = attached(name, field, record)
 		const data = { state: 'attached', attachedTo, deleteAfter: null }
 		if (gained.length > 0) {
+			// The files and their variants, in one write: a file the sweep
+			// released, or another row attached, since fails the transaction.
 			const ids = { in: gained }
-			const where = {
+			const file = {
 				id: ids,
 				state: 'pending',
 				deleteAfter: { gt: new Date() },
 			}
-			const { count } = await FilesBlob.updateMany({ where, data }, M)
-			// The sweep released it, or another row attached it, since.
+			const where = { OR: [file, { variantOf: ids }] }
+			const select = { variantOf: true }
+			const rows = await FilesBlob.updateManyAndReturn(
+				{ where, data, select },
+				M,
+			)
+			const count = rows.filter(({ variantOf }) => variantOf === null).length
 			if (count !== gained.length) {
 				throw invalid(field, 'A file expired or was attached elsewhere.')
 			}
-			await FilesBlob.updateMany({ where: { variantOf: ids }, data }, M)
 		}
 		if (lost.length > 0) {
 			const where = { OR: [{ id: { in: lost } }, { variantOf: { in: lost } }] }

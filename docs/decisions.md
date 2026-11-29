@@ -25935,6 +25935,41 @@ const authors = (await Post.findMany({ where, distinct: ['author'] }, as))
 const authors = await Post.count({ where, distinct: ['author'] }, as)
 ```
 
+## D-422: Every package a server runs has a benchmark
+
+Choice:
+
+1. Each package whose code runs in a server, in a request, a job or a live
+   list, has at least one case under `bench/`, so that a release compares
+   with the one before it. `yarn benches` checks it, in `yarn validate`: some
+   file under `bench/` imports the package, by its name or by a relative
+   path into `packages/<name>/`.
+2. Exempt: `testing`, a helper for tests, and `create-ultimabase`, a
+   generator that runs once. The list lives in `scripts/check-benches.ts`
+   and grows only in a commit that says why. An exempt package may still be
+   imported, as `testing` is, for its helpers.
+3. `bench/typing` covers nothing: it measures the compiler, not the server.
+4. A new package arrives with its case in the commit that creates it, as it
+   arrives with its line budget (D-69).
+5. `bench/plugins` measures the seven packages no benchmark reached: acl,
+   files, jobs, maintenance, sentry, soft delete and Stripe. Each case sits
+   beside the same operation without the plugin, so that the plugin's cost
+   reads as the difference.
+
+Why: 7 of the 19 packages had no benchmark, so a regression in them showed
+only in an application. The audit compares each package with the last
+release, which needs a figure on both sides.
+
+Rejected:
+
+- A check that each case runs: the benchmarks need PostgreSQL and minutes,
+  which `yarn validate` has neither of (D-06). An import is a weak proof that
+  a bench measures the package; review keeps it honest.
+- One folder of `bench/` per package: it would move the benchmarks that
+  exist for no gain, and one benchmark often measures several packages.
+- A benchmark for every package, generators and test helpers included: no
+  server runs them, so no release makes them slower for anyone.
+
 ## D-423: A write returns the row its `after*` hook gets
 
 Choice: internal; amends how D-329 reads the row of one `after*` hook.
