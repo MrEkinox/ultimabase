@@ -1,5 +1,36 @@
 # @ultimabase/postgres
 
+## 1.1.0
+
+### Minor Changes
+
+- a3cccfd: `Model.count({ where, distinct })` counts the rows `findMany` keeps with the same `distinct`: the
+  different values of its fields, a row with no value as one (D-421). The read rule and `beforeFind`
+  select the rows first, and a field with a read rule is refused to a caller other than Master. The
+  adapter contract's `CountRead` takes `distinct`; postgres counts a `select distinct`, and the
+  contract suite checks it.
+- 782d6e6: Two concurrent `upsert` of one row no longer fail with `UNIQUE_VIOLATION` (D-417): the second's
+  create is undone and the upsert runs once more, so it updates the row the first created. A
+  `connectOrCreate` connects it the same way. Adapters may implement the optional
+  `Transaction.savepoint`; the PostgreSQL and memory adapters do.
+
+### Patch Changes
+
+- Updated dependencies [cdf3467]
+- Updated dependencies [a3cccfd]
+- Updated dependencies [251d2bd]
+- Updated dependencies [251d2bd]
+- Updated dependencies [3a9949f]
+- Updated dependencies [3351dff]
+- Updated dependencies [cbd484c]
+- Updated dependencies [44fd95d]
+- Updated dependencies [cdf3467]
+- Updated dependencies [6d4666a]
+- Updated dependencies [7e2d7d3]
+- Updated dependencies [251d2bd]
+- Updated dependencies [782d6e6]
+  - ultimabase@1.1.0
+
 ## 1.0.0
 
 ### Patch Changes

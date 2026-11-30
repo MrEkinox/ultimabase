@@ -1,5 +1,67 @@
 # ultimabase
 
+## 1.1.0
+
+### Minor Changes
+
+- a3cccfd: `Model.count({ where, distinct })` counts the rows `findMany` keeps with the same `distinct`: the
+  different values of its fields, a row with no value as one (D-421). The read rule and `beforeFind`
+  select the rows first, and a field with a read rule is refused to a caller other than Master. The
+  adapter contract's `CountRead` takes `distinct`; postgres counts a `select distinct`, and the
+  contract suite checks it.
+- 3351dff: A model's `beforeCreate` and `beforeUpdate` hooks type each field's value as validation gave it, as
+  they receive it (D-412): a file reads its `FileOf<O>`, so a hook derives a field from its inline
+  values in the same write; an ACL reads an `ACL`, a `json` field its schema's output.
+
+  Type fix (D-414): the values are unchanged at run time, but a hook written against the old types
+  may no longer compile. A `json` field without a schema reads `unknown`, as its record does, and is
+  narrowed before use; a file field reads its file, not its id.
+
+- 44fd95d: A query's `where` filters a single plugin field, a file field for instance, on its presence:
+  `{ attachment: null }` or `{ attachment: { not: null } }` (D-404). GraphQL types it as
+  `PresenceFilter`, and OpenAPI as the component of the same name.
+- cdf3467: A plugin's `hooks` may be a function of the model that returns its hooks, so a
+  model the plugin gives no update hook updates its rows without reading them
+  first. A plugin reads which writes a model's `access` rules decide in its
+  `writeRules`.
+- 6d4666a: A read in server code locks the rows it finds until its transaction ends with `lock: 'update'`, on
+  `findMany`, `findFirst`, `findUnique` and their `OrThrow` (D-418). A hook that reads another row then
+  reads it as committed: a board's write that locks its pieces waits for a piece that moves meanwhile.
+  The read throws outside a transaction, where nothing would hold the lock; REST and GraphQL take no
+  `lock`.
+- 782d6e6: Two concurrent `upsert` of one row no longer fail with `UNIQUE_VIOLATION` (D-417): the second's
+  create is undone and the upsert runs once more, so it updates the row the first created. A
+  `connectOrCreate` connects it the same way. Adapters may implement the optional
+  `Transaction.savepoint`; the PostgreSQL and memory adapters do.
+
+### Patch Changes
+
+- cdf3467: A create or an update whose model has only a `*Commit` hook gives the hook the row the write
+  returns, when the caller reads the whole row (D-423): one statement fewer for each run a job
+  enqueues. The round-trip contract expects one trip fewer for it.
+- 251d2bd: A hook's `upsert` or `connectOrCreate` that loses a create race no longer undoes the write that
+  ran the hook: it rolls back to a savepoint and runs once more (D-428). Before, a `create` whose
+  `afterCreate` upserted a row that another request created meanwhile returned a row that was never
+  stored.
+- 251d2bd: An `after*` hook that changes its record's list, json or date value in place no longer changes the
+  row its write returns, and a change the caller makes to that row inside `transaction()` no longer
+  reaches the `*Commit` hook (D-429). A hook whose row another write in the same transaction changed
+  while its own write was answered now reads it again.
+- 3a9949f: A create or an update of one row with an `after*` hook gets the row for the hook from the write
+  itself, one statement fewer (D-423). The round-trip contract expects one trip fewer for it.
+- cbd484c: A row read in a transaction is read again only after a write that may change it: one to its
+  model, to a model its keys follow, or an own statement (D-426). An `after*` hook that writes
+  another model, as one that enqueues a job or attaches a file, keeps its row: one statement fewer
+  for each, and a `createMany` with such a hook reads its rows a few at a time again. A create or
+  an update whose hooks left its row gives the caller the row the write returned. The round-trip
+  contract expects one trip fewer for a create with an `afterCreate` hook.
+- 7e2d7d3: Security fix: a rule's or a `beforeFind` hook's `where(...)` throws on a key set to `undefined`, such
+  as a shared filter an import cycle leaves unloaded, rather than match every row (D-413). It refuses
+  what was accepted before, in a patch version (D-397): a condition a rule may skip is left out of the
+  filter, as `where({ ...(team === undefined ? {} : { team }) })`.
+- 251d2bd: A hook that writes the model its row's `one` key points to, as one that updates a parent's count,
+  no longer makes its write read the row again.
+
 ## 1.0.0
 
 ### Major Changes

@@ -1,5 +1,26 @@
 # @ultimabase/realtime
 
+## 1.1.0
+
+### Patch Changes
+
+- 853c4b0: A live read that reaches a model without `realtime()` names the field that reads it and says what
+  to add: `Post.flaggedByMe reads Flag, which is not live: list realtime() in its use.`
+- Updated dependencies [cdf3467]
+- Updated dependencies [a3cccfd]
+- Updated dependencies [251d2bd]
+- Updated dependencies [251d2bd]
+- Updated dependencies [3a9949f]
+- Updated dependencies [3351dff]
+- Updated dependencies [cbd484c]
+- Updated dependencies [44fd95d]
+- Updated dependencies [cdf3467]
+- Updated dependencies [6d4666a]
+- Updated dependencies [7e2d7d3]
+- Updated dependencies [251d2bd]
+- Updated dependencies [782d6e6]
+  - ultimabase@1.1.0
+
 ## 1.0.0
 
 ### Minor Changes

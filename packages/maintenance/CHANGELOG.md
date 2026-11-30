@@ -1,5 +1,27 @@
 # @ultimabase/maintenance
 
+## 1.1.0
+
+### Patch Changes
+
+- Updated dependencies [4357de4]
+- Updated dependencies [cdf3467]
+- Updated dependencies [a3cccfd]
+- Updated dependencies [251d2bd]
+- Updated dependencies [251d2bd]
+- Updated dependencies [3a9949f]
+- Updated dependencies [3351dff]
+- Updated dependencies [cbd484c]
+- Updated dependencies [853c4b0]
+- Updated dependencies [44fd95d]
+- Updated dependencies [cdf3467]
+- Updated dependencies [6d4666a]
+- Updated dependencies [7e2d7d3]
+- Updated dependencies [251d2bd]
+- Updated dependencies [782d6e6]
+  - @ultimabase/http@1.1.0
+  - ultimabase@1.1.0
+
 ## 1.0.0
 
 ### Patch Changes

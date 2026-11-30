@@ -1,5 +1,29 @@
 # @ultimabase/sentry
 
+## 1.1.0
+
+### Patch Changes
+
+- 853c4b0: The spans stay nested whatever the lockfile holds: the plugin reads Sentry's store through the
+  `@sentry/core` the application's `@sentry/node` loads, and no longer depends on `@sentry/core`
+  itself. An upgrade of `@sentry/node` left the plugin's own copy behind and made the spans flat,
+  with a warning asking to deduplicate `@sentry/core` (#387). `yarn dedupe @sentry/core` or a
+  `resolutions` entry added for it can go.
+- Updated dependencies [cdf3467]
+- Updated dependencies [a3cccfd]
+- Updated dependencies [251d2bd]
+- Updated dependencies [251d2bd]
+- Updated dependencies [3a9949f]
+- Updated dependencies [3351dff]
+- Updated dependencies [cbd484c]
+- Updated dependencies [44fd95d]
+- Updated dependencies [cdf3467]
+- Updated dependencies [6d4666a]
+- Updated dependencies [7e2d7d3]
+- Updated dependencies [251d2bd]
+- Updated dependencies [782d6e6]
+  - ultimabase@1.1.0
+
 ## 1.0.0
 
 ### Minor Changes

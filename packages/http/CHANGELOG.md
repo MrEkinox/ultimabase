@@ -1,5 +1,39 @@
 # @ultimabase/http
 
+## 1.1.0
+
+### Minor Changes
+
+- 4357de4: `httpPlugin({ addressHeader })` reads the client's address in the header its platform sets, as
+  `do-connecting-ip` on DigitalOcean App Platform, where `X-Forwarded-For` holds the platform's own
+  address (D-405). password's limit of 100 failed sign-ins per address no longer counts a local or
+  private address, which every client shares behind a proxy the server does not read.
+
+  http reads a link-local IPv4 address (169.254.0.0/16) as nearby, as it did an IPv6 one: its rate limit
+  does not count it, and a request through a proxy from it logs the warning.
+
+- 853c4b0: A `PublicError` with `LENGTH_REQUIRED`, `PAYLOAD_TOO_LARGE` or
+  `UNSUPPORTED_MEDIA_TYPE` answers 411, 413 or 415 from any route, instead of
+  400 (D-409, #360). A route that reads its own body throws them instead of
+  mapping them by hand. The files plugin's upload route answers as before.
+
+### Patch Changes
+
+- Updated dependencies [cdf3467]
+- Updated dependencies [a3cccfd]
+- Updated dependencies [251d2bd]
+- Updated dependencies [251d2bd]
+- Updated dependencies [3a9949f]
+- Updated dependencies [3351dff]
+- Updated dependencies [cbd484c]
+- Updated dependencies [44fd95d]
+- Updated dependencies [cdf3467]
+- Updated dependencies [6d4666a]
+- Updated dependencies [7e2d7d3]
+- Updated dependencies [251d2bd]
+- Updated dependencies [782d6e6]
+  - ultimabase@1.1.0
+
 ## 1.0.0
 
 ### Minor Changes

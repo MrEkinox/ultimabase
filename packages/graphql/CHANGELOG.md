@@ -1,5 +1,63 @@
 # @ultimabase/graphql
 
+## 1.1.0
+
+### Minor Changes
+
+- 44fd95d: A query's `where` filters a single plugin field, a file field for instance, on its presence:
+  `{ attachment: null }` or `{ attachment: { not: null } }` (D-404). GraphQL types it as
+  `PresenceFilter`, and OpenAPI as the component of the same name.
+
+### Patch Changes
+
+- 853c4b0: A function's optional input reads a `null` sent over GraphQL as left out,
+  nested inputs too, instead of refusing it with `VALIDATION_FAILED`: GraphQL
+  prints such an input as nullable, so clients send `null` (#375). An input
+  that takes `null` still receives it, and generated mutations keep `null` as
+  "clear".
+- 853c4b0: The bound on a document's field pairs counts two identical leaves, as the
+  `id` and `__typename` of fragments spread side by side, for a twentieth of a
+  pair, so a page built from colocated fragments is no longer refused (#359).
+  The refusal names the key: `The document repeats "owner" 38 times under one
+name (1,018 field pairs, at most 1,000). Ask for it once, or merge the
+fragments that repeat it.`
+- 853c4b0: A required `oneOf` is nullable in the GraphQL schema and the OpenAPI document, as a `one` is. A
+  target the caller may not read makes it `null`, which the non-null type refused: one hidden target
+  nulled the whole list with an `INTERNAL` error.
+
+  ```graphql
+  # Before
+  type Pin {
+  	target: PinTarget!
+  }
+  # After
+  type Pin {
+  	target: PinTarget
+  }
+  ```
+
+  A generated client reads `target` as `PinTarget | null` and checks it before reading `kind`.
+
+- Updated dependencies [4357de4]
+- Updated dependencies [cdf3467]
+- Updated dependencies [a3cccfd]
+- Updated dependencies [251d2bd]
+- Updated dependencies [251d2bd]
+- Updated dependencies [3a9949f]
+- Updated dependencies [3351dff]
+- Updated dependencies [cbd484c]
+- Updated dependencies [853c4b0]
+- Updated dependencies [44fd95d]
+- Updated dependencies [cdf3467]
+- Updated dependencies [6d4666a]
+- Updated dependencies [853c4b0]
+- Updated dependencies [7e2d7d3]
+- Updated dependencies [251d2bd]
+- Updated dependencies [782d6e6]
+  - @ultimabase/http@1.1.0
+  - ultimabase@1.1.0
+  - @ultimabase/realtime@1.1.0
+
 ## 1.0.0
 
 ### Patch Changes

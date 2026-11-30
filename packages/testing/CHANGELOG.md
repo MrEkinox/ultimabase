@@ -1,5 +1,43 @@
 # @ultimabase/testing
 
+## 1.1.0
+
+### Minor Changes
+
+- a3cccfd: `Model.count({ where, distinct })` counts the rows `findMany` keeps with the same `distinct`: the
+  different values of its fields, a row with no value as one (D-421). The read rule and `beforeFind`
+  select the rows first, and a field with a read rule is refused to a caller other than Master. The
+  adapter contract's `CountRead` takes `distinct`; postgres counts a `select distinct`, and the
+  contract suite checks it.
+
+### Patch Changes
+
+- cdf3467: A create or an update whose model has only a `*Commit` hook gives the hook the row the write
+  returns, when the caller reads the whole row (D-423): one statement fewer for each run a job
+  enqueues. The round-trip contract expects one trip fewer for it.
+- 3a9949f: A create or an update of one row with an `after*` hook gets the row for the hook from the write
+  itself, one statement fewer (D-423). The round-trip contract expects one trip fewer for it.
+- cbd484c: A row read in a transaction is read again only after a write that may change it: one to its
+  model, to a model its keys follow, or an own statement (D-426). An `after*` hook that writes
+  another model, as one that enqueues a job or attaches a file, keeps its row: one statement fewer
+  for each, and a `createMany` with such a hook reads its rows a few at a time again. A create or
+  an update whose hooks left its row gives the caller the row the write returned. The round-trip
+  contract expects one trip fewer for a create with an `afterCreate` hook.
+- Updated dependencies [cdf3467]
+- Updated dependencies [a3cccfd]
+- Updated dependencies [251d2bd]
+- Updated dependencies [251d2bd]
+- Updated dependencies [3a9949f]
+- Updated dependencies [3351dff]
+- Updated dependencies [cbd484c]
+- Updated dependencies [44fd95d]
+- Updated dependencies [cdf3467]
+- Updated dependencies [6d4666a]
+- Updated dependencies [7e2d7d3]
+- Updated dependencies [251d2bd]
+- Updated dependencies [782d6e6]
+  - ultimabase@1.1.0
+
 ## 1.0.0
 
 ### Patch Changes
