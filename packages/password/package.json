@@ -2,6 +2,15 @@
 	"name": "@ultimabase/password",
 	"version": "1.1.0",
 	"description": "Passwords for UltimaBase: sign-up, sign-in and password changes, hashed with Argon2id.",
+	"keywords": [
+		"ultimabase",
+		"ultimabase-plugin",
+		"password",
+		"sign-in",
+		"sign-up",
+		"argon2",
+		"authentication"
+	],
 	"type": "module",
 	"license": "Apache-2.0",
 	"homepage": "https://ultimabase.dev/docs/password",

@@ -347,7 +347,7 @@ it(
 
 const docs = 'https://ultimabase.dev/docs'
 
-it('gives each package a README, without code, linking to its page', () => {
+it('gives each package a README linking to its page', () => {
 	const problems = readdirSync('packages', { withFileTypes: true })
 		.filter((entry) => existsSync(join('packages', entry.name, 'package.json')))
 		.flatMap((entry) => {
@@ -358,7 +358,6 @@ it('gives each package a README, without code, linking to its page', () => {
 				.map((link) => link.groups?.['url'] ?? '')
 				.filter((url) => url.startsWith(docs))
 			return [
-				...(fencesOf(text).length > 0 ? [`${path}: holds code`] : []),
 				...(linked.length === 0 ? [`${path}: links to no page`] : []),
 				...linked
 					// `/docs` is the introduction, `/docs/<page>` another page.
@@ -431,25 +430,53 @@ it('reads the blocks of a Markdown file and the source above each', () => {
 	])
 })
 
-it("copies each of the README's code blocks from a region of an example", () => {
-	// GitHub includes no file (D-158): the comment above a block names the
-	// region or the file it copies, and the copy is checked here.
-	const problems = blocksOf(readFileSync('README.md', 'utf8'))
-		.filter(({ language }) => language !== 'bash')
-		.flatMap(({ code, source }) => {
-			const [file = '', name = ''] = source.split('#')
-			if (!file.startsWith('examples/') || !existsSync(file)) {
-				return [
-					`README.md: a block names no region of an example: ${code.split('\n')[0] ?? ''}`,
-				]
-			}
-			const content = readFileSync(file, 'utf8')
-			// A block that names no region copies its whole file (D-282).
-			return (name === '' ? content.trimEnd() : region(content, name)) === code
-				? []
-				: [`README.md: the block under ${source} differs from its region`]
-		})
+/** The repository's README and each package's. */
+const readmes = [
+	'README.md',
+	...readdirSync('packages')
+		.map((name) => join('packages', name, 'README.md'))
+		.filter((path) => existsSync(path)),
+]
+
+it("copies each README's code blocks from a region of an example", () => {
+	// GitHub and npm include no file (D-158, D-434): the comment above a
+	// block names the region or the file it copies, and the copy is checked
+	// here.
+	const problems = readmes.flatMap((path) =>
+		blocksOf(readFileSync(path, 'utf8'))
+			.filter(({ language }) => language !== 'bash')
+			.flatMap(({ code, source }) => {
+				const [file = '', name = ''] = source.split('#')
+				if (!file.startsWith('examples/') || !existsSync(file)) {
+					return [
+						`${path}: a block names no region of an example: ${code.split('\n')[0] ?? ''}`,
+					]
+				}
+				const content = readFileSync(file, 'utf8')
+				// A block that names no region copies its whole file (D-282).
+				return (name === '' ? content.trimEnd() : region(content, name)) ===
+					code
+					? []
+					: [`${path}: the block under ${source} differs from its region`]
+			}),
+	)
 	expect(problems).toEqual([])
+})
+
+it("gives the kernel's npm page the repository's README, readable there", () => {
+	// npm resolves no path of the repository and prints alerts as text
+	// (D-434).
+	const readme = readFileSync('README.md', 'utf8')
+	expect(readFileSync('packages/ultimabase/README.md', 'utf8')).toBe(readme)
+	const local = [
+		...readme.matchAll(
+			/\]\((?<link>[^)]+)\)|(?:src|href)="(?<attribute>[^"]+)"/gu,
+		),
+	]
+		.map((match) => match.groups?.['link'] ?? match.groups?.['attribute'] ?? '')
+		.filter((link) => !/^(?:https:\/\/|#)/u.test(link))
+	expect(local).toEqual([])
+	expect(readme).not.toMatch(/^> \[!/mu)
 })
 
 /** The paragraphs of a page: what is neither a heading, a list nor a table. */

@@ -2,6 +2,14 @@
 	"name": "@ultimabase/auth",
 	"version": "1.1.0",
 	"description": "Authentication for UltimaBase: the user model, sessions and the caller of each request.",
+	"keywords": [
+		"ultimabase",
+		"ultimabase-plugin",
+		"auth",
+		"authentication",
+		"sessions",
+		"users"
+	],
 	"type": "module",
 	"license": "Apache-2.0",
 	"homepage": "https://ultimabase.dev/docs/auth",

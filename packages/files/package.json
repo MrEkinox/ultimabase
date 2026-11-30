@@ -2,6 +2,16 @@
 	"name": "@ultimabase/files",
 	"version": "1.1.0",
 	"description": "Files for UltimaBase: uploads to S3-compatible storage, file fields, variants, and no orphan ever.",
+	"keywords": [
+		"ultimabase",
+		"ultimabase-plugin",
+		"files",
+		"upload",
+		"s3",
+		"storage",
+		"r2",
+		"minio"
+	],
 	"type": "module",
 	"license": "Apache-2.0",
 	"homepage": "https://ultimabase.dev/docs/files",

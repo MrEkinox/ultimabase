@@ -1,7 +1,16 @@
 {
 	"name": "@ultimabase/postgres",
 	"version": "1.1.0",
-	"description": "The PostgreSQL adapter for UltimaBase.",
+	"description": "PostgreSQL for UltimaBase: tables synced to the models in development, reviewed SQL migrations in production.",
+	"keywords": [
+		"ultimabase",
+		"ultimabase-plugin",
+		"postgres",
+		"postgresql",
+		"migrations",
+		"database",
+		"sql"
+	],
 	"type": "module",
 	"license": "Apache-2.0",
 	"homepage": "https://ultimabase.dev/docs/postgres",

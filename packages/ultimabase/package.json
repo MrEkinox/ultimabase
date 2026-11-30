@@ -1,7 +1,21 @@
 {
 	"name": "ultimabase",
 	"version": "1.1.0",
-	"description": "The UltimaBase kernel and its in-memory adapter.",
+	"description": "Your data model, a working backend: TypeScript models with one access rule each, enforced over GraphQL, REST and your server code, on your own PostgreSQL.",
+	"keywords": [
+		"ultimabase",
+		"backend",
+		"baas",
+		"graphql",
+		"rest",
+		"api",
+		"postgresql",
+		"typescript",
+		"orm",
+		"access-control",
+		"realtime",
+		"parse-server"
+	],
 	"type": "module",
 	"license": "Apache-2.0",
 	"homepage": "https://ultimabase.dev",

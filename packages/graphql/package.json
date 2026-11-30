@@ -2,6 +2,15 @@
 	"name": "@ultimabase/graphql",
 	"version": "1.1.0",
 	"description": "GraphQL for UltimaBase: a Relay schema generated from the models, served by the HTTP plugin.",
+	"keywords": [
+		"ultimabase",
+		"ultimabase-plugin",
+		"graphql",
+		"relay",
+		"api",
+		"schema",
+		"subscriptions"
+	],
 	"type": "module",
 	"license": "Apache-2.0",
 	"homepage": "https://ultimabase.dev/docs/graphql",

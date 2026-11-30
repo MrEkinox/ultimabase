@@ -9974,6 +9974,7 @@ Amended 2026-11-06: a page shows what a developer writes (D-282).
 Amended 2026-11-09: the versions npm deprecates leave the site (D-345).
 Amended 2026-11-09: each page offers its Markdown to copy or to open in an
 AI app.
+Amended 2026-11-30: the READMEs show an example and npm's keywords (D-434).
 
 Choice: completes D-31; the examples stay its source of truth.
 
@@ -10063,8 +10064,10 @@ Choice: completes D-31; the examples stay its source of truth.
    `geist` package; the favicon is the logo's app icon (amended
    2026-10-30).
 7. Each package gets a README of a few lines: what it does and a link to
-   its page on `https://ultimabase.dev/docs`, without code; the repository
-   test checks the page exists (amended 2026-10-30).
+   its page on `https://ultimabase.dev/docs`; the repository test checks
+   the page exists (amended 2026-10-30). Each README also shows a region of
+   an example, and `ultimabase`'s is the repository's (amended 2026-11-30,
+   D-434).
 8. The documentation is versioned by minor version. `/docs` shows the
    latest published one, `/docs/<version>` each one, `/docs/next` the
    pages of `main`, and a menu switches between them. The pages of `main`
@@ -10290,14 +10293,15 @@ npm install ultimabase@canary
 
 ## D-158: The repository's README
 
-Amended by D-397.
+Amended by D-397 and D-434.
 
 Choice: completes D-155.
 
 1. `README.md` is the repository's front page on GitHub, in English, and
    in this order:
-   - the app icon, `website/app/icon.svg`, which reads on GitHub's light
-     and dark themes alike;
+   - the app icon, `website/app/icon.svg` served at
+     `https://ultimabase.dev/icon.svg` (D-434), which reads on GitHub's
+     light and dark themes alike;
    - the name, the landing page's product sentence and its lede;
    - four badges: the npm version, the CI of `main`, the license and the
      Node.js versions;
@@ -10307,7 +10311,7 @@ Choice: completes D-155.
    - `npm create ultimabase@latest`;
    - the introduction's example, from its model to its reads;
    - what UltimaBase does, each line linking to its page;
-   - the packages, each linking to its page;
+   - the packages, each linking to its npm page (D-434);
    - how it compares to Parse Server and Supabase;
    - contributing, and the license.
 2. Its code blocks are regions of the examples, as a page's are (D-155
@@ -10315,7 +10319,8 @@ Choice: completes D-155.
    block names its region, `<!-- examples/introduction/src/models.ts#post -->`.
    A repository test, in `yarn validate`, refuses a block other than
    `bash` without that comment, and a block that differs from its region.
-3. A package's README stays a few lines without code (D-155 point 7).
+3. A package's README stays a few lines, with one region of an example
+   checked as these are (D-155 point 7, amended by D-434).
 
 Why:
 
@@ -26342,3 +26347,63 @@ Rejected:
 
 - Keeping the part and telling the kernel which models it reads: a new
   option on `caller` for one plugin, while the part reads no model.
+
+## D-434: The npm pages show what a developer writes
+
+Choice: amends D-155 point 7 and D-158.
+
+1. The `ultimabase` package's README is the repository's `README.md`,
+   copied byte for byte; a repository test refuses a difference. Its links
+   and images are absolute (`https://ultimabase.dev/icon.svg`, the
+   repository's `blob/main` and `tree/main` addresses), as npm resolves no
+   path of the repository, and it uses no GitHub alert (`> [!NOTE]`),
+   which npm prints as text.
+2. Each other package's README holds its pitch, its install command, one
+   region of an example under the comment that names it, as the
+   repository's README does (D-158), and links to its page and to the
+   example. The repository test checks every README's blocks against their
+   regions, and that each links to its page.
+3. Each package's `package.json` lists `keywords`: `ultimabase`, then what
+   a developer searching npm for it would type. The kernel's
+   `description` is the site's pitch.
+
+Why: npm showed a few lines and "Keywords: none" for each package, so a
+developer arriving from npm saw neither what UltimaBase does nor any code.
+D-155 kept the READMEs without code so that none fell out of sync; D-158's
+checked copies of a region make code safe there, as the repository's
+README already shows.
+
+Rejected:
+
+- Writing the kernel's README at pack time from the repository's: the
+  file in the repository would not be the one npm shows, and a release
+  would depend on a step that no test runs.
+- A README per package as long as its page: the page is the reference,
+  and a second copy of its prose would drift.
+
+Example:
+
+```md
+<!-- Before -->
+
+# @ultimabase/acl
+
+Per-row rights for UltimaBase. …
+
+Documentation: [ACL](https://ultimabase.dev/docs/acl).
+
+<!-- After -->
+
+# @ultimabase/acl
+
+Per-row rights for UltimaBase. …
+
+    npm i @ultimabase/acl
+
+<!-- examples/roles-and-acl/src/notes.ts#note -->
+
+    export const Note = defineModel({ … acl({ default: … }) … })
+
+[Documentation](https://ultimabase.dev/docs/acl) ·
+[The example](https://github.com/MrEkinox/ultimabase/tree/main/examples/roles-and-acl)
+```

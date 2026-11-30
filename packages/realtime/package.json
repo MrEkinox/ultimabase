@@ -2,6 +2,16 @@
 	"name": "@ultimabase/realtime",
 	"version": "1.1.0",
 	"description": "Realtime for UltimaBase: live lists and live rows that follow every write, under the read rules.",
+	"keywords": [
+		"ultimabase",
+		"ultimabase-plugin",
+		"realtime",
+		"live-query",
+		"subscriptions",
+		"sse",
+		"websocket",
+		"graphql"
+	],
 	"type": "module",
 	"license": "Apache-2.0",
 	"homepage": "https://ultimabase.dev/docs/realtime",

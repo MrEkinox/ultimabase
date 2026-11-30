@@ -2,6 +2,15 @@
 	"name": "@ultimabase/acl",
 	"version": "1.1.0",
 	"description": "Per-row rights for UltimaBase: who may read and write each row, as Parse's ACL.",
+	"keywords": [
+		"ultimabase",
+		"ultimabase-plugin",
+		"acl",
+		"access-control",
+		"permissions",
+		"row-level-security",
+		"authorization"
+	],
 	"type": "module",
 	"license": "Apache-2.0",
 	"homepage": "https://ultimabase.dev/docs/acl",
