@@ -2,6 +2,13 @@
 	"name": "@ultimabase/testing",
 	"version": "1.1.0",
 	"description": "Test helpers for UltimaBase applications, plugins and adapters.",
+	"keywords": [
+		"ultimabase",
+		"testing",
+		"vitest",
+		"test-helpers",
+		"in-memory"
+	],
 	"type": "module",
 	"license": "Apache-2.0",
 	"homepage": "https://ultimabase.dev/docs/testing",

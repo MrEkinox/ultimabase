@@ -2,6 +2,15 @@
 	"name": "@ultimabase/http",
 	"version": "1.1.0",
 	"description": "An HTTP server for UltimaBase: Hono routes that read the caller, CORS and a body limit.",
+	"keywords": [
+		"ultimabase",
+		"ultimabase-plugin",
+		"http",
+		"server",
+		"hono",
+		"cors",
+		"routes"
+	],
 	"type": "module",
 	"license": "Apache-2.0",
 	"homepage": "https://ultimabase.dev/docs/http",

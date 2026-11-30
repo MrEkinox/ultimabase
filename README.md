@@ -1,6 +1,6 @@
 <p align="center">
   <a href="https://ultimabase.dev">
-    <img src="website/app/icon.svg" width="88" height="88" alt="UltimaBase">
+    <img src="https://ultimabase.dev/icon.svg" width="88" height="88" alt="UltimaBase">
   </a>
 </p>
 
@@ -18,19 +18,18 @@
 <p align="center">
   <a href="https://www.npmjs.com/package/ultimabase"><img src="https://img.shields.io/npm/v/ultimabase?color=2F5BFF&label=npm" alt="npm version"></a>
   <a href="https://github.com/MrEkinox/ultimabase/actions/workflows/ci.yml?query=branch%3Amain"><img src="https://github.com/MrEkinox/ultimabase/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/npm/l/ultimabase?color=2F5BFF" alt="License"></a>
+  <a href="https://github.com/MrEkinox/ultimabase/blob/main/LICENSE"><img src="https://img.shields.io/npm/l/ultimabase?color=2F5BFF" alt="License"></a>
   <a href="https://nodejs.org"><img src="https://img.shields.io/node/v/ultimabase?color=2F5BFF" alt="Node.js"></a>
 </p>
 
 <p align="center">
   <a href="https://ultimabase.dev/docs"><b>Documentation</b></a> ·
   <a href="https://ultimabase.dev/docs/quickstart"><b>Quickstart</b></a> ·
-  <a href="examples"><b>Examples</b></a> ·
+  <a href="https://github.com/MrEkinox/ultimabase/tree/main/examples"><b>Examples</b></a> ·
   <a href="https://github.com/MrEkinox/ultimabase/releases"><b>Releases</b></a>
 </p>
 
-> [!NOTE]
-> UltimaBase 1.0 is ready for production. A change that breaks your code
+> **UltimaBase 1.0 is ready for production.** A change that breaks your code
 > comes only in a major version, with a page that says what to change:
 > [Upgrading](https://ultimabase.dev/docs/upgrading).
 
@@ -130,7 +129,7 @@ expect(found).toEqual([{ title: 'Hello' }])
 
 `GET /api/posts` answers the same over REST, and a client's `createPost` is
 refused. These snippets are the tests of
-[`examples/introduction`](examples/introduction), run on every commit.
+[`examples/introduction`](https://github.com/MrEkinox/ultimabase/tree/main/examples/introduction), run on every commit.
 
 ## What you get
 
@@ -161,28 +160,31 @@ refused. These snippets are the tests of
 The kernel holds the models, queries, rules, hooks and the plugin contract;
 each capability is a package you add.
 
-| Package                                           | What it adds                                                    |
-| ------------------------------------------------- | --------------------------------------------------------------- |
-| [`ultimabase`](packages/ultimabase)               | The kernel, its command line and the in-memory database         |
-| [`create-ultimabase`](packages/create-ultimabase) | `npm create ultimabase`: a new application, ready to start      |
-| **Serve**                                         |                                                                 |
-| [`@ultimabase/http`](packages/http)               | The HTTP server, with your own routes on Hono                   |
-| [`@ultimabase/graphql`](packages/graphql)         | A GraphQL API generated from the models and functions           |
-| [`@ultimabase/rest`](packages/rest)               | The same API in REST                                            |
-| **Store**                                         |                                                                 |
-| [`@ultimabase/postgres`](packages/postgres)       | PostgreSQL 15 or later, with migrations                         |
-| **Identify and authorize**                        |                                                                 |
-| [`@ultimabase/auth`](packages/auth)               | The user model, sessions and each request's caller              |
-| [`@ultimabase/password`](packages/password)       | Sign-up and sign-in with an email and a password, with Argon2id |
-| [`@ultimabase/roles`](packages/roles)             | Roles, roles that hold roles, and the `hasRole` rule            |
-| [`@ultimabase/acl`](packages/acl)                 | Per-row rights: by user, by role, or for the public             |
-| **Extend**                                        |                                                                 |
-| [`@ultimabase/files`](packages/files)             | Files in S3 or any S3-compatible storage                        |
-| [`@ultimabase/realtime`](packages/realtime)       | Live lists and rows over GraphQL subscriptions or SSE           |
-| [`@ultimabase/live`](packages/live)               | Its client: SSE, an Apollo link and a React hook                |
-| [`@ultimabase/soft-delete`](packages/soft-delete) | A trash: deleted rows leave the reads and can be restored       |
-| [`@ultimabase/maintenance`](packages/maintenance) | Maintenance on every server: 503 for all but Master             |
-| [`@ultimabase/testing`](packages/testing)         | Test helpers for Vitest, and the database adapters' suite       |
+| Package                                                                            | What it adds                                                      |
+| ---------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| [`ultimabase`](https://www.npmjs.com/package/ultimabase)                           | The kernel, its command line and the in-memory database           |
+| [`create-ultimabase`](https://www.npmjs.com/package/create-ultimabase)             | `npm create ultimabase`: a new application, ready to start        |
+| **Serve**                                                                          |                                                                   |
+| [`@ultimabase/http`](https://www.npmjs.com/package/@ultimabase/http)               | The HTTP server, with your own routes on Hono                     |
+| [`@ultimabase/graphql`](https://www.npmjs.com/package/@ultimabase/graphql)         | A GraphQL API generated from the models and functions             |
+| [`@ultimabase/rest`](https://www.npmjs.com/package/@ultimabase/rest)               | The same API in REST                                              |
+| **Store**                                                                          |                                                                   |
+| [`@ultimabase/postgres`](https://www.npmjs.com/package/@ultimabase/postgres)       | PostgreSQL 15 or later, with migrations                           |
+| **Identify and authorize**                                                         |                                                                   |
+| [`@ultimabase/auth`](https://www.npmjs.com/package/@ultimabase/auth)               | The user model, sessions and each request's caller                |
+| [`@ultimabase/password`](https://www.npmjs.com/package/@ultimabase/password)       | Sign-up and sign-in with an email and a password, with Argon2id   |
+| [`@ultimabase/roles`](https://www.npmjs.com/package/@ultimabase/roles)             | Roles, roles that hold roles, and the `hasRole` rule              |
+| [`@ultimabase/acl`](https://www.npmjs.com/package/@ultimabase/acl)                 | Per-row rights: by user, by role, or for the public               |
+| **Extend**                                                                         |                                                                   |
+| [`@ultimabase/files`](https://www.npmjs.com/package/@ultimabase/files)             | Files in S3 or any S3-compatible storage                          |
+| [`@ultimabase/realtime`](https://www.npmjs.com/package/@ultimabase/realtime)       | Live lists and rows over GraphQL subscriptions or SSE             |
+| [`@ultimabase/live`](https://www.npmjs.com/package/@ultimabase/live)               | Its client: SSE, an Apollo link and a React hook                  |
+| [`@ultimabase/jobs`](https://www.npmjs.com/package/@ultimabase/jobs)               | Jobs enqueued with a write, delayed or on a schedule, retried     |
+| [`@ultimabase/stripe`](https://www.npmjs.com/package/@ultimabase/stripe)           | A catalog in code, sold on Stripe, with subscriptions and credits |
+| [`@ultimabase/sentry`](https://www.npmjs.com/package/@ultimabase/sentry)           | Each operation a span of its request's trace, each error an issue |
+| [`@ultimabase/soft-delete`](https://www.npmjs.com/package/@ultimabase/soft-delete) | A trash: deleted rows leave the reads and can be restored         |
+| [`@ultimabase/maintenance`](https://www.npmjs.com/package/@ultimabase/maintenance) | Maintenance on every server: 503 for all but Master               |
+| [`@ultimabase/testing`](https://www.npmjs.com/package/@ultimabase/testing)         | Test helpers for Vitest, and the database adapters' suite         |
 
 ## Coming from Parse Server or Supabase?
 
@@ -206,16 +208,20 @@ yarn validate
 
 `yarn validate` checks the formatting, types, lint, line budgets and tests.
 The PostgreSQL tests run with `docker compose up -d` and `yarn test:postgres`.
+The Stripe tests run against a sandbox with `yarn test:stripe`, given
+`STRIPE_SECRET_KEY=sk_test_…` and the Stripe CLI
+(`brew install stripe/stripe-cli/stripe`), which forwards Stripe's signed events
+to the webhook.
 
-- [`docs/decisions.md`](docs/decisions.md) records every design choice, and
-  [`docs/roadmap.md`](docs/roadmap.md) the current phase; a change builds on a
+- [`docs/decisions.md`](https://github.com/MrEkinox/ultimabase/blob/main/docs/decisions.md) records every design choice, and
+  [`docs/roadmap.md`](https://github.com/MrEkinox/ultimabase/blob/main/docs/roadmap.md) the current phase; a change builds on a
   recorded decision.
-- [`AGENTS.md`](AGENTS.md) is the contract for contributors and coding agents.
+- [`AGENTS.md`](https://github.com/MrEkinox/ultimabase/blob/main/AGENTS.md) is the contract for contributors and coding agents.
 - Commits follow [Conventional Commits](https://www.conventionalcommits.org);
   a change to a package adds a changeset (`yarn changeset`).
-- Report a vulnerability as [`SECURITY.md`](SECURITY.md) explains, never in an
-  issue. Everyone follows the [Code of Conduct](CODE_OF_CONDUCT.md).
+- Report a vulnerability as [`SECURITY.md`](https://github.com/MrEkinox/ultimabase/blob/main/SECURITY.md) explains, never in an
+  issue. Everyone follows the [Code of Conduct](https://github.com/MrEkinox/ultimabase/blob/main/CODE_OF_CONDUCT.md).
 
 ## License
 
-[Apache-2.0](LICENSE)
+[Apache-2.0](https://github.com/MrEkinox/ultimabase/blob/main/LICENSE)

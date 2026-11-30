@@ -2,6 +2,15 @@
 	"name": "@ultimabase/live",
 	"version": "1.1.0",
 	"description": "The UltimaBase live client: live lists and rows over SSE, an Apollo link and a React hook.",
+	"keywords": [
+		"ultimabase",
+		"realtime",
+		"live-query",
+		"sse",
+		"apollo",
+		"react",
+		"hooks"
+	],
 	"type": "module",
 	"license": "Apache-2.0",
 	"homepage": "https://ultimabase.dev/docs/realtime",

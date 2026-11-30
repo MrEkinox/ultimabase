@@ -2,6 +2,15 @@
 	"name": "create-ultimabase",
 	"version": "1.1.0",
 	"description": "Writes a new UltimaBase application: npm create ultimabase.",
+	"keywords": [
+		"ultimabase",
+		"create",
+		"scaffold",
+		"starter",
+		"backend",
+		"graphql",
+		"typescript"
+	],
 	"type": "module",
 	"license": "Apache-2.0",
 	"homepage": "https://ultimabase.dev/docs/quickstart",
