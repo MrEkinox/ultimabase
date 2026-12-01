@@ -3,7 +3,7 @@
 Stripe for UltimaBase. The application declares what it sells in code, subscriptions, products paid once and the credits they give, and its deploy script brings the Stripe account and its customer portal to that catalog, printing the plan first. `stripePlugin` sells it on Stripe's Checkout and customer portal, and Stripe's events keep the application's subscriptions, purchases, credit balances and their history in step; an hourly job reads Stripe's events to catch one the webhook missed, and a daily job logs a balance that is not the sum of its history or a payment left with no purchase. `stripe.grant` gives credits without a payment and `stripe.spend` spends them.
 
 ```bash
-npm i @ultimabase/stripe
+npm i @ultimabase/stripe stripe
 ```
 
 A product declared in code, with its prices and the credits each period gives:

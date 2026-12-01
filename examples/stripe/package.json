@@ -17,6 +17,7 @@
 		"@ultimabase/http": "workspace:*",
 		"@ultimabase/jobs": "workspace:*",
 		"@ultimabase/stripe": "workspace:*",
+		"stripe": "23.1.0",
 		"ultimabase": "workspace:*"
 	},
 	"devDependencies": {

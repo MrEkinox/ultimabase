@@ -22782,7 +22782,7 @@ export const Thing = defineModel({
 
 ## D-371: `@ultimabase/stripe`, payments on Stripe's hosted pages
 
-Amended by D-375, D-376, D-378, D-379 and D-406.
+Amended by D-375, D-376, D-378, D-379, D-406 and D-435.
 
 Choice: an official plugin sells subscriptions, one-time products and
 credits through Stripe, for any application.
@@ -26407,3 +26407,51 @@ Per-row rights for UltimaBase. …
 [Documentation](https://ultimabase.dev/docs/acl) ·
 [The example](https://github.com/MrEkinox/ultimabase/tree/main/examples/roles-and-acl)
 ```
+
+## D-435: The Stripe SDK is the application's own
+
+Choice: amends D-371 point 1.
+
+1. `stripe` is a peer dependency of `@ultimabase/stripe`, in the range of
+   the SDK's major version the plugin is written for (`^23.1.0`), and a
+   development dependency at the exact version the repository tests. The
+   application installs it: `npm install @ultimabase/stripe stripe`.
+2. The plugin keeps choosing Stripe's API version itself (`apiVersion` in
+   `gateway.ts`): a newer SDK of the same major version sends the same
+   requests and reads the same answers.
+3. The change ships in a minor version. npm 7 and later, and pnpm 8 and
+   later, install a missing peer by themselves; with Yarn, an application
+   that did not list `stripe` adds it to its dependencies, as its changeset
+   says. No application code changes.
+
+Why: an application that types what the SDK returns (a test helper over
+`stripeSandbox`'s `client`, for instance) imports `stripe` itself. With the
+plugin's exact pin, any other version of it installed a second copy, whose
+types the plugin's client no longer matched (`Response<Subscription>` is not
+assignable to `Subscription`), and the application could not take a fix of
+the SDK before a release of the plugin (#410). `graphql` (D-107 point 1) and
+`@sentry/node` (D-361 point 7) are peers for the same reason: one copy,
+the application's.
+
+Rejected:
+
+- Exporting the SDK's namespace as a type (`StripeSdk`): one more public
+  name, an alias of another library's, and the application still waits for
+  the plugin to move the SDK.
+- A range as a plain dependency (`"stripe": "^23.1.0"`): package managers
+  often share the copy, but a lockfile may keep two; and dependencies are
+  pinned exactly.
+
+Example:
+
+    // @ultimabase/stripe's package.json, before
+    "dependencies": { "stripe": "23.1.0" }
+
+    // after
+    "peerDependencies": { "stripe": "^23.1.0" },
+    "devDependencies": { "stripe": "23.1.0" }
+
+    // the application: its copy is the plugin's
+    import type { Stripe } from 'stripe'
+    const subscribed = (customer: string, price: string): Promise<Stripe.Subscription> =>
+      client.subscriptions.create({ customer, items: [{ price }] })
