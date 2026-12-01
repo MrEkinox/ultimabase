@@ -1,5 +1,11 @@
 # ultimabase
 
+## 1.2.0
+
+### Patch Changes
+
+- e725655: The npm page shows an example of the package, checked against the repository's examples, and npm lists its keywords. The `ultimabase` page shows the repository's README.
+
 ## 1.1.0
 
 ### Minor Changes
