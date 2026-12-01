@@ -9975,6 +9975,7 @@ Amended 2026-11-09: the versions npm deprecates leave the site (D-345).
 Amended 2026-11-09: each page offers its Markdown to copy or to open in an
 AI app.
 Amended 2026-11-30: the READMEs show an example and npm's keywords (D-434).
+Amended 2026-12-01: the documentation is versioned by major version (D-436).
 
 Choice: completes D-31; the examples stay its source of truth.
 
@@ -10068,14 +10069,15 @@ Choice: completes D-31; the examples stay its source of truth.
    the page exists (amended 2026-10-30). Each README also shows a region of
    an example, and `ultimabase`'s is the repository's (amended 2026-11-30,
    D-434).
-8. The documentation is versioned by minor version. `/docs` shows the
-   latest published one, `/docs/<version>` each one, `/docs/next` the
-   pages of `main`, and a menu switches between them. The pages of `main`
+8. The documentation is versioned by major version (amended 2026-12-01,
+   D-436; by minor version before). `/docs` shows the latest published
+   one, `/docs/<major>` each older one, `/docs/next` the pages of `main`,
+   and a menu switches between them. The pages of `main`
    live in `website/content/docs/`. Publishing a version runs
    `yarn website:freeze`, which copies them to
-   `website/content/versions/<version>/` with each include replaced by its
-   region's code, so they no longer move with the examples; a patch
-   version replaces its minor version's copy. A copy holds no include, and
+   `website/content/versions/<major>/` with each include replaced by its
+   region's code, so they no longer move with the examples; a minor or
+   patch version replaces its major version's copy. A copy holds no include, and
    the repository test checks it. Until 0.1 is published, the site has
    `next` alone.
 9. `yarn website:build` runs in its own CI job, outside `yarn validate`
@@ -21117,13 +21119,15 @@ Applied 20261108_orphans.sql.
 
 ## D-345: The versions npm deprecates leave the site
 
+Amended by D-436.
+
 Choice: amends D-155, point 8; a published version's pages are kept only
 while npm does not deprecate it.
 
 1. Every version before 0.6.0 is deprecated on npm, each package's message
    pointing to `latest`: 0.6.0 is the one version an application installs.
-2. The documentation keeps its versions by minor version, but only those npm
-   does not deprecate: the copies of 0.1 to 0.5 in `website/content/versions/`
+2. The documentation keeps its versions by minor version (by major version
+   since D-436), but only those npm does not deprecate: the copies of 0.1 to 0.5 in `website/content/versions/`
    are removed, so the menu holds 0.6, served at `/docs`, and `next`, the
    pages of `main`, at `/docs/next`.
 3. Deprecating a later minor version removes its copy in the same way, in a
@@ -26455,3 +26459,64 @@ Example:
     import type { Stripe } from 'stripe'
     const subscribed = (customer: string, price: string): Promise<Stripe.Subscription> =>
       client.subscriptions.create({ customer, items: [{ price }] })
+
+## D-436: The documentation keeps one version per major version
+
+Choice: amends D-155 point 8 and D-345 point 2.
+
+1. `yarn website:freeze` copies the pages of `main` to
+   `website/content/versions/<major>/`: each release, minor or patch,
+   replaces its major version's copy, and names its tab in the menu with
+   its exact version (`v1.2.0`).
+2. The menu shows the latest major version under its exact version, served
+   at `/docs`; each older one npm still supports as `v<major>`, served at
+   `/docs/<major>`; and `next`, the pages of `main`, at `/docs/next`.
+3. The copies of 1.0 and 1.1 become the one copy of 1. Their pages answer
+   at `/docs`, as before; `/docs/1.0/…` answers 404, as D-345's removed
+   versions do: a static export has no server to redirect.
+4. A major version npm deprecates leaves the menu, as D-345 says of a minor
+   one.
+5. A frozen copy installs its own major version: on each `npm` command
+   line, `ultimabase@latest` becomes `ultimabase@<major>`, and each of our
+   packages named without a version gets `@<major>`
+   (`npm install @ultimabase/stripe@1 stripe`). The pages of `main` keep
+   `@latest` and bare names. Before, every frozen copy's quickstart created
+   an application at the latest version, whatever version the reader had
+   picked.
+
+Why: a minor version breaks nothing (D-397), so its pages only add to the
+previous ones; a tab per minor version filled the menu with copies a reader
+had no reason to choose between, and made a release's number matter for the
+site. One tab per major version is what a reader needs: the pages of the API
+they have.
+
+Implicit choices:
+
+- A reader still on 1.0 reads the pages of the latest 1.x, which may show
+  an option 1.0 lacks; the changelog says in which version each came.
+- `next` keeps its name: whether the next release is a major one is not
+  known before it ships.
+
+Rejected:
+
+- Keeping a copy per minor version and listing only the latest of each
+  major version: pages no menu reaches, still built and searched (as D-345
+  rejected).
+
+Example, the menu:
+
+```text
+# Before
+1.1   /docs        (latest)
+1.0   /docs/1.0
+next  /docs/next
+
+# After
+v1.2.0  /docs      (latest)
+next    /docs/next
+
+# Once 2.0 ships
+v2.0.0  /docs      (latest)
+v1      /docs/1
+next    /docs/next
+```

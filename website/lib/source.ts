@@ -1,6 +1,6 @@
 // Every version's pages in one source (D-155): the pages of `main` under
-// `next/`, each frozen version under its own folder. The latest version is
-// served at `/docs`, the others at `/docs/<version>`.
+// `next/`, each frozen major version under its own folder (D-436). The latest
+// is served at `/docs`, the others at `/docs/<major>`.
 import { docs, versions } from '../.source/server'
 import { loader } from 'fumadocs-core/source'
 import type { Node, Root } from 'fumadocs-core/page-tree'
@@ -46,12 +46,25 @@ function rank(node: Node): number {
 	return at === -1 ? published.length : at
 }
 
+/**
+ * A version's name in the menu: the latest shows its exact version, as its
+ * freeze wrote it, an older major version `v<major>` (D-436).
+ */
+function named(node: Node): Node {
+	const id = node.$id ?? ''
+	return id !== latest && published.includes(id)
+		? { ...node, name: `v${id}` }
+		: node
+}
+
 /** The sidebar, with its versions menu. */
 export function pageTree(): Root {
 	const tree = source.getPageTree()
 	return {
 		...tree,
-		children: tree.children.toSorted((a, b) => rank(a) - rank(b)),
+		children: tree.children
+			.toSorted((a, b) => rank(a) - rank(b))
+			.map((node) => named(node)),
 	}
 }
 
