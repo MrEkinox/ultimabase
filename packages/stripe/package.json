@@ -48,6 +48,7 @@
 		"@ultimabase/http": "^1.1.0",
 		"@ultimabase/jobs": "^1.1.0",
 		"@ultimabase/testing": "^1.1.0",
+		"stripe": "^23.1.0",
 		"ultimabase": "^1.1.0"
 	},
 	"peerDependenciesMeta": {
@@ -63,11 +64,9 @@
 		"@ultimabase/rest": "workspace:*",
 		"@ultimabase/testing": "workspace:*",
 		"pg": "8.23.1",
+		"stripe": "23.1.0",
 		"ultimabase": "workspace:*",
 		"vite": "8.3.4",
 		"vitest": "5.0.5"
-	},
-	"dependencies": {
-		"stripe": "23.1.0"
 	}
 }

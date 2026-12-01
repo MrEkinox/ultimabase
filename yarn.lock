@@ -3370,6 +3370,7 @@ __metadata:
     "@ultimabase/http": ^1.1.0
     "@ultimabase/jobs": ^1.1.0
     "@ultimabase/testing": ^1.1.0
+    stripe: ^23.1.0
     ultimabase: ^1.1.0
   peerDependenciesMeta:
     "@ultimabase/testing":
@@ -4682,6 +4683,7 @@ __metadata:
     "@ultimabase/jobs": "workspace:*"
     "@ultimabase/stripe": "workspace:*"
     "@ultimabase/testing": "workspace:*"
+    stripe: "npm:23.1.0"
     ultimabase: "workspace:*"
     vite: "npm:8.3.4"
     vitest: "npm:5.0.5"
