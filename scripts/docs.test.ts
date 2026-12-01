@@ -12,6 +12,7 @@ import {
 } from 'typescript/unstable/sync'
 import type { Checker, Type } from 'typescript/unstable/sync'
 import { expect, it } from 'vitest'
+import { pinned } from '../website/scripts/pin.ts'
 import { fromWebsite, includesOf, region } from '../website/scripts/regions.ts'
 
 const website = 'website'
@@ -195,6 +196,21 @@ it('holds no include in a frozen version', () => {
 		.map(
 			([page]) =>
 				`${page}: a frozen page holds an include; freeze it with yarn website:freeze.`,
+		)
+	expect(problems).toEqual([])
+})
+
+it('installs its own major version in a frozen version', () => {
+	const problems = frozen
+		.filter(([page, text]) => {
+			const major = relative(join(website, 'content', 'versions'), page)
+				.split(/[/\\]/u)
+				.at(0)
+			return major === undefined || pinned(text, major) !== text
+		})
+		.map(
+			([page]) =>
+				`${page}: an install command names no major version (D-436); freeze it with yarn website:freeze.`,
 		)
 	expect(problems).toEqual([])
 })
