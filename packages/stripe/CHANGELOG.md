@@ -1,5 +1,20 @@
 # @ultimabase/stripe
 
+## 1.2.0
+
+### Minor Changes
+
+- c53258d: The Stripe SDK is the application's own: `stripe` is a peer dependency (`^23.1.0`), so the application and the plugin share one copy, and the application can take a fix of the SDK before the plugin moves. npm and pnpm install it by themselves; with Yarn, add `stripe` to the application's dependencies.
+
+### Patch Changes
+
+- e725655: The npm page shows an example of the package, checked against the repository's examples, and npm lists its keywords. The `ultimabase` page shows the repository's README.
+- Updated dependencies [e725655]
+  - @ultimabase/http@1.2.0
+  - @ultimabase/jobs@1.2.0
+  - @ultimabase/testing@1.2.0
+  - ultimabase@1.2.0
+
 ## 1.1.0
 
 ### Minor Changes
