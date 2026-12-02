@@ -21,3 +21,11 @@ updates:
     open-pull-requests-limit: 0
     commit-message:
       prefix: fix(repo)
+  # The comparison benchmark keeps its own lockfile.
+  - package-ecosystem: npm
+    directory: /bench/compare
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 0
+    commit-message:
+      prefix: fix(bench)
