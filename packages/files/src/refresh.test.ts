@@ -2,6 +2,7 @@
 // after its files were stored, made from their bodies, written on their
 // blobs and in their rows' copies without the application's hooks, which a
 // live list sees; a broken file, or a row written meanwhile, fails alone.
+import { setTimeout as delay } from 'node:timers/promises'
 import { httpPlugin } from '@ultimabase/http'
 import type { LiveMessage, Realtime, RealtimeApi } from '@ultimabase/realtime'
 import { realtime, realtimePlugin } from '@ultimabase/realtime'
@@ -313,6 +314,9 @@ describe('files.refresh', () => {
 		inline['size'] = async ({ body }) => {
 			if (writing) {
 				writing = false
+				// A write in the row's own millisecond keeps its `updatedAt`, and
+				// the refresh rightly overwrites only its field: wait for the next.
+				await delay(2)
 				const data = { title: 'b' }
 				await Album.update({ where: { id: album.id }, data }, M)
 			}
