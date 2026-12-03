@@ -19,7 +19,7 @@
 		"@ultimabase/rest": "workspace:*",
 		"graphql": "17.0.2",
 		"ultimabase": "workspace:*",
-		"ws": "8.22.0",
+		"ws": "8.23.0",
 		"zod": "4.6.7"
 	},
 	"devDependencies": {
