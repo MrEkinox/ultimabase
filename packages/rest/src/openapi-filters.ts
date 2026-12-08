@@ -21,6 +21,7 @@ type Relation = Exclude<SchemaField, Scalar>
 
 const id: Schema = { type: 'string' }
 const dateTime: Schema = { type: 'string', format: 'date-time' }
+const integer: Schema = { type: 'integer', format: 'int32' }
 
 const base = ['equals', 'not', 'in', 'notIn']
 const ordered = [...base, 'lt', 'lte', 'gt', 'gte']
@@ -132,7 +133,9 @@ function filtersOf(doc: Doc, model: string): { [name: string]: Schema } {
 				? scalarFilter(doc, model, field)
 				: field.kind === 'many' && field.exists
 					? { type: 'boolean' }
-					: relationFilter(doc, field)
+					: field.kind === 'many' && field.count
+						? filter(doc, 'Int', integer, ordered)
+						: relationFilter(doc, field)
 	}
 	// A `oneOf` by its kind, a kind, or the fields they share (D-247).
 	for (const oneOf of readableOneOfs(entry)) {

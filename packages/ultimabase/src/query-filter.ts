@@ -52,3 +52,17 @@ export type JsonPathFilter = {
 	readonly arrayStartsWith?: JsonValue | undefined
 	readonly arrayEndsWith?: JsonValue | undefined
 }
+
+/** A count's filter: a number, never `null` (D-438). */
+export type CountFilter = {
+	readonly [K in keyof ScalarFilter<number>]?: Exclude<
+		ScalarFilter<number>[K],
+		null
+	>
+}
+
+/** What a view read as a value filters on: an exists' boolean, a count's number. */
+export type ViewFilter<K> = K extends 'exists' ? boolean : number | CountFilter
+
+/** What a view read as a value reads (D-246, D-438). */
+export type ViewValue<K> = K extends 'exists' ? boolean : number

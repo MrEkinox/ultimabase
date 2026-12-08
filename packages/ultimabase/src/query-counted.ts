@@ -22,7 +22,12 @@ export function counted(
 	if (value === true) {
 		for (const field of model.fields.values()) {
 			// A one-sided many-to-many's hidden side is no field (D-248).
-			if (field.kind === 'many' && !field.exists && !field.hidden) {
+			if (
+				field.kind === 'many' &&
+				!field.exists &&
+				!field.count &&
+				!field.hidden
+			) {
 				counts.set(field.name, filter(field))
 			}
 		}
@@ -36,7 +41,7 @@ export function counted(
 	for (const [name, chosen] of entries(given.get('select'), select)) {
 		const at = `${select}.${name}`
 		const field = model.fields.get(name)
-		if (field?.kind !== 'many' || field.exists || field.hidden) {
+		if (field?.kind !== 'many' || field.exists || field.count || field.hidden) {
 			throw unknownKey(at, model.name)
 		}
 		if (chosen === false) continue

@@ -23,6 +23,7 @@ import { facing, oneOfOf } from './one-of-schema.ts'
 import { oneSidedOf } from './one-sided.ts'
 import { checkOneViews, oneViewField } from './one-views.ts'
 import { checkRelations, isFiltered, viewField } from './relations.ts'
+import { checkCounts } from './count-view.ts'
 import { checkIndexes, checkSearch } from './schema-indexes.ts'
 import { listSizeOf, sizeOf } from './sizes.ts'
 import type { VirtualInfo } from './schema-virtuals.ts'
@@ -173,6 +174,9 @@ function schemaField(model: ModelInfo, field: FieldInfo): SchemaField {
 	return { ...schema, filtered: true }
 }
 
+const viewKind = (kind: string): 'many' | 'exists' | 'count' =>
+	kind === 'exists' || kind === 'count' ? kind : 'many'
+
 const whose = (owner: string | undefined): string =>
 	owner === undefined ? 'models lists' : `${owner}.models lists`
 
@@ -262,9 +266,13 @@ export function resolve(
 			const target = targetOf(name, field.target)
 			// A view reads the link of another relation (D-151, D-240, D-246).
 			const from = field.options['from']
-			if (field.kind === 'exists' && typeof from !== 'string') {
+			if (
+				field.kind !== 'one' &&
+				field.kind !== 'many' &&
+				typeof from !== 'string'
+			) {
 				throw new Refused(
-					`${model}.${name}: an exists names its many with from.`,
+					`${model}.${name}: ${field.kind === 'exists' ? 'an exists' : 'a count'} names its many with from.`,
 				)
 			}
 			const link = { model, name, field, target }
@@ -295,7 +303,7 @@ export function resolve(
 		const source = linkOf(views, model, from) ? 'view' : relationOf(model, from)
 		return field.kind === 'one'
 			? oneViewField(read, from, source)
-			: viewField(read, from, source, field.kind === 'exists')
+			: viewField(read, from, source, viewKind(field.kind))
 	}
 	const models = new Map<string, ModelInfo>()
 	const byValue = new Map<object, ModelInfo>()
@@ -372,6 +380,7 @@ export function resolve(
 	}
 	checkWithin(models)
 	checkOneViews(models, schemaModels)
+	checkCounts(models)
 	const users = [...models.values()].filter((info) => info.users)
 	if (users.length > 1) {
 		fail(

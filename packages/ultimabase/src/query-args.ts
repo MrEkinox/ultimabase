@@ -7,6 +7,8 @@ import { oneOfArgs } from './one-of-read.ts'
 import { concealed } from './one-sided.ts'
 import type { ModelInfo } from './schema.ts'
 import type { VirtualInfo } from './schema-virtuals.ts'
+import { isCount, tally } from './count-view.ts'
+import type { Tally } from './count-view.ts'
 import { counted } from './query-counted.ts'
 import { orderBy } from './query-order.ts'
 import type { Models, Scope } from './query-where.ts'
@@ -24,7 +26,7 @@ export type Shape = {
 	readonly model: ModelInfo
 	readonly fields: readonly string[]
 	readonly relations: ReadonlyMap<string, Shape>
-	/** The `many` relations `_count` returns (D-134). */
+	/** The `many` relations `_count` returns (D-134), and the counts (D-438). */
 	readonly counts: readonly string[]
 	readonly virtuals: ReadonlyMap<string, VirtualRead>
 	/** Each `oneOf` it reads, and the kinds it shows (D-247). */
@@ -203,6 +205,7 @@ export function plan(
 		relations.set(name, relation.shape)
 	}
 	let count = new Map<string, Filter>()
+	const tallies = new Map<string, Tally>()
 	const chosen = select ?? include
 	if (chosen !== undefined) {
 		const base = select === undefined ? 'include' : 'select'
@@ -241,13 +244,18 @@ export function plan(
 			if (value === false) continue
 			// An exists reads one row's id, whether one is there (D-246).
 			const exists = field?.kind === 'many' && field.exists === true
-			if (scalar || exists) {
+			if (scalar || exists || isCount(field)) {
 				if (value !== true) {
 					throw new InvalidQuery(where, `${where} must be a boolean.`)
 				}
 			}
 			if (scalar) {
 				fields.push(name)
+				continue
+			}
+			// A count is read with `_count`, as a number (D-438).
+			if (isCount(field)) {
+				tallies.set(name, tally(models, model, field, scope))
 				continue
 			}
 			related(
@@ -262,7 +270,19 @@ export function plan(
 		}
 	}
 	if (Object.keys(nested).length > 0) read.include = nested
-	if (count.size > 0) read.count = Object.fromEntries(count)
+	const counts = [...count.keys(), ...tallies.keys()]
+	if (counts.length > 0) {
+		read.count = {
+			...Object.fromEntries(count),
+			...Object.fromEntries(
+				[...tallies].map(([name, tallied]) => [name, tallied.count]),
+			),
+		}
+	}
+	const distinct = [...tallies].flatMap(([name, tallied]) =>
+		tallied.distinct === undefined ? [] : [[name, tallied.distinct] as const],
+	)
+	if (distinct.length > 0) read.countDistinct = Object.fromEntries(distinct)
 	if (given.has('where')) {
 		read.where = normalizeWhere(
 			models,
@@ -306,13 +326,12 @@ export function plan(
 		...shown,
 		...relations.keys(),
 		...oneOfs.keys(),
-		...count.keys(),
+		...counts,
 		...virtuals.keys(),
 	]
 	if (!names.some((name) => scope?.ruled(model, name) === true)) {
 		read.fields = [...new Set(['id', ...shown, ...needs])]
 	}
-	const counts = [...count.keys()]
 	return {
 		read,
 		shape: {

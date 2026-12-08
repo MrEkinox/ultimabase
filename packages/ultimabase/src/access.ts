@@ -36,7 +36,7 @@ function ruleOf(access: unknown, operation: Operation): unknown {
 	return rule === undefined && operation !== 'read' ? access['write'] : rule
 }
 
-function fieldRule(
+export function fieldRule(
 	model: ModelInfo,
 	field: string,
 	operation: Operation,

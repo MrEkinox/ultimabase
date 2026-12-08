@@ -74,7 +74,7 @@ export function viewField(
 	},
 	from: string,
 	source: FieldInfo | 'view' | undefined,
-	exists: boolean,
+	kind: 'many' | 'exists' | 'count',
 ): FieldInfo {
 	const { model, name, target, options } = view
 	const at = `${model}.${name}`
@@ -82,9 +82,9 @@ export function viewField(
 		throw new Refused(`${at} is a view and takes no inverse.`)
 	}
 	sizeOf(at, options, false)
-	if (!exists && options['readRule'] !== undefined) {
+	if (kind !== 'exists' && options['readRule'] !== undefined) {
 		throw new Refused(
-			`${at}: readRule is an exists' option; a view returns rows.`,
+			`${at}: readRule is an exists' option; ${kind === 'count' ? "a count counts the rows its target's read rule keeps" : 'a view returns rows'}.`,
 		)
 	}
 	if (source === 'view') {
@@ -98,7 +98,8 @@ export function viewField(
 			`${at}: from '${from}' relates to ${source.target}, not ${target}.`,
 		)
 	}
-	return { ...source, name, from, options, ...(exists && { exists }) }
+	const marked = kind === 'many' ? {} : { [kind]: true as const }
+	return { ...source, name, from, options, ...marked }
 }
 
 /** Whether `.with({ relations })` filters `field` of `model`. */

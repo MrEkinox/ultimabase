@@ -1,0 +1,130 @@
+// An `exists` (D-246) and a count (D-438) over REST: read, filtered and
+// sorted as a boolean and an integer, in no data input.
+import { allow, defineModel, memory } from 'ultimabase'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { rest } from './index.ts'
+import { at, call, M, qs, started } from './test/app.ts'
+
+const Writer = defineModel({
+	name: 'Writer',
+	use: [rest()],
+	fields: (f) => ({
+		name: f.string({ unique: true }),
+		notes: f.many(() => Note, { inverse: 'writer' }),
+		hasPinned: f.exists(() => Note, { from: 'notes' }),
+		pinnedCount: f.count(() => Note, { from: 'notes' }),
+	}),
+}).with({
+	access: allow.public,
+	relations: {
+		hasPinned: { where: ({ where }) => where({ pinned: true }) },
+		pinnedCount: { where: ({ where }) => where({ pinned: true }) },
+	},
+})
+
+const Note = defineModel({
+	name: 'Note',
+	use: [rest()],
+	fields: (f) => ({
+		title: f.string(),
+		pinned: f.boolean({ default: false }),
+		writer: f.one(() => Writer),
+	}),
+}).with({ access: allow.public })
+
+let running: Awaited<ReturnType<typeof started>>
+beforeAll(async () => {
+	running = await started({}, memory(), [], [Writer, Note])
+	const notes = {
+		Ada: [{ title: 'Top', pinned: true }, { title: 'Other' }],
+		Bob: [{ title: 'Draft' }],
+		Cy: [
+			{ title: 'One', pinned: true },
+			{ title: 'Two', pinned: true },
+		],
+	}
+	for (const [name, create] of Object.entries(notes)) {
+		await Writer.create({ data: { name, notes: { create } } }, M)
+	}
+})
+afterAll(async () => running.app.stop())
+
+const nodes = async (params: Record<string, unknown>): Promise<unknown> => {
+	const { body } = await call(
+		running.url,
+		'GET',
+		`/api/writers${qs({ orderBy: { name: 'asc' }, ...params })}`,
+	)
+	const edges = at(body, 'edges')
+	return Array.isArray(edges) ? edges.map((edge) => at(edge, 'node')) : edges
+}
+
+const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` })
+
+const names = async (params: Record<string, unknown>): Promise<string> => {
+	const found = await nodes({ select: { name: true }, ...params })
+	return Array.isArray(found) ? found.map((row) => at(row, 'name')).join() : ''
+}
+
+describe('an exists and a count over REST', () => {
+	it('are read by select and include', async () => {
+		const select = { name: true, hasPinned: true, pinnedCount: true }
+		expect(await nodes({ select })).toStrictEqual([
+			{ name: 'Ada', hasPinned: true, pinnedCount: 1 },
+			{ name: 'Bob', hasPinned: false, pinnedCount: 0 },
+			{ name: 'Cy', hasPinned: true, pinnedCount: 2 },
+		])
+		const included = await nodes({
+			include: { hasPinned: true, pinnedCount: true },
+		})
+		expect(at(included, 0, 'hasPinned')).toBe(true)
+		expect(at(included, 1, 'hasPinned')).toBe(false)
+		expect(at(included, 2, 'pinnedCount')).toBe(2)
+	})
+
+	it('filter on a boolean and an integer', async () => {
+		expect(await names({ where: { hasPinned: true } })).toBe('Ada,Cy')
+		expect(await names({ where: { hasPinned: false } })).toBe('Bob')
+		const where = { pinnedCount: { gte: 1, notIn: [2] } }
+		expect(await names({ where })).toBe('Ada')
+	})
+
+	it('sort by their value', async () => {
+		const orderBy = [{ hasPinned: 'asc' }, { pinnedCount: 'desc' }]
+		expect(await names({ orderBy })).toBe('Bob,Cy,Ada')
+	})
+
+	it('are a boolean and an integer in OpenAPI, in no data input', async () => {
+		const { body } = await call(running.url, 'GET', '/api/openapi.json')
+		const schema = (name: string) => at(body, 'components', 'schemas', name)
+		const keys = (name: string) =>
+			Object.keys(at(schema(name), 'properties') ?? {})
+		for (const name of ['WriterCreateInput', 'WriterUpdateInput']) {
+			expect(keys(name)).toContain('notes')
+			expect(keys(name)).not.toContain('hasPinned')
+			expect(keys(name)).not.toContain('pinnedCount')
+		}
+		const property = (name: string, field: string) =>
+			at(schema(name), 'properties', field)
+		const boolean = { type: 'boolean' }
+		for (const name of ['Writer', 'WriterWhereInput', 'WriterInclude']) {
+			expect(property(name, 'hasPinned')).toEqual(boolean)
+		}
+		expect(property('WriterSelect', 'hasPinned')).toEqual(boolean)
+		expect(property('Writer', 'pinnedCount')).toEqual({
+			type: 'integer',
+			format: 'int32',
+		})
+		expect(property('WriterWhereInput', 'pinnedCount')).toEqual(
+			ref('IntFilter'),
+		)
+		expect(property('WriterSelect', 'pinnedCount')).toEqual(boolean)
+		expect(property('WriterInclude', 'pinnedCount')).toEqual(boolean)
+		expect(property('WriterOrderByInput', 'notes')).toEqual(
+			ref('CountOrderByInput'),
+		)
+		for (const field of ['hasPinned', 'pinnedCount']) {
+			expect(property('WriterOrderByInput', field)).toEqual(ref('SortOrder'))
+		}
+	})
+})

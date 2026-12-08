@@ -31,6 +31,7 @@ The full example, with its tests: [`examples/relations`](https://github.com/MrEk
 | store fields on a link                  | [a join model](#a-many-to-many-with-fields-of-its-own)                                                 |
 | show some of a `many`'s rows            | [a view](#views-and-filtered-relations)                                                                |
 | read the caller's own row               | [`viewer`](#the-signed-in-user-viewer), [`f.exists`](#does-a-row-exist-fexists)                        |
+| count the rows of a view                | [`f.count`](#how-many-rows-fcount)                                                                     |
 | keep a link inside one parent           | [`within`](#a-relation-kept-within-a-parent)                                                           |
 | link to an article or a video           | [`f.oneOf`](#a-relation-to-one-of-several-models)                                                      |
 | use relations over GraphQL              | [Over GraphQL](#over-graphql)                                                                          |
@@ -540,6 +541,22 @@ user reads `true`, though only the blocker reads the block.
 Only the boolean says so: no read returns the block. And `beforeFind`, as the
 trash's, still applies.
 
+#### How many rows: `f.count`
+
+A count, declared with `f.count(target, { from })`, reads how many rows a view
+keeps: `releasedCount` above counts the released volumes, `0` for none. Its
+filter is given in `.with({ relations })` as a view's; `where({})` counts every
+row. A `where` takes it with the number operators, and `orderBy` sorts by it:
+
+<include cwd meta='title="src/shapes.test.ts"'>
+	../examples/relations/src/shapes.test.ts#count-read
+</include>
+
+`distinct: ['reporter']` counts the different reporters of the rows instead,
+as `Model.count` with `distinct` does. The rows with no reporter count as one
+more key, and so do those whose reporter the caller cannot read. A count counts
+only the rows the caller can read.
+
 ### A relation kept within a parent
 
 `within` keeps a `one`'s target in the row's parent: a task links only a
@@ -775,10 +792,23 @@ nested more than 32 levels deep.`
 - The target's read rule applies: a row the caller cannot read is not
   counted, unless the exists takes `readRule: false`. A `many` or `one` view,
   which returns rows, refuses `readRule`.
-- An exists is not written, sorts nothing and is not in `_count`. Over
-  GraphQL it is a `Boolean!`, over REST a `boolean`. A query that sorts on it
-  is refused with `INVALID_QUERY`:
-  `orderBy.hasVoted: Poll.hasVoted is an exists, which sorts nothing.`
+- An exists is not written and is not in `_count`. It sorts `false` before
+  `true`. Over GraphQL it is a `Boolean!`, over REST a `boolean`.
+
+### `f.count`
+
+- `select` and `include` take `true`, and the field reads an integer, never
+  `null`.
+- `where` takes `equals` (or the number alone), `not`, `in`, `notIn`, `lt`,
+  `lte`, `gt` and `gte`. `orderBy` takes `'asc'` or `'desc'`.
+- The target's read rule and `beforeFind` select the rows it counts. A count
+  takes no `readRule`, and a `distinct` field with a read rule stops startup.
+- A count is not written, and `_count`, `aggregate`, `groupBy` and a query's
+  `distinct` do not take it. Over GraphQL it is an `Int!`, filtered with
+  `IntFilter`; over REST an `integer`.
+- A filter or a sort on it counts the related rows of every row the other
+  filters keep, as a sort by `_count` does: no index holds the number. A list
+  too long to count on each read keeps a stored column.
 
 ### `within`
 
@@ -882,6 +912,14 @@ video: () => Video }`. A kind is not named `is`, `isNot` or `kind`.
 a view; `where` is `({ caller, where }) => where({ ... }) | boolean`. On a
 `one` view, `where` is `({ where }) => where({ ... })`.
 
+### `f.count(target, options)`
+
+| Option        | Type       | Default  | Effect                                                                   |
+| ------------- | ---------- | -------- | ------------------------------------------------------------------------ |
+| `from`        | `string`   | required | The `many` of the same model whose rows, filtered, the field counts.     |
+| `distinct`    | `string[]` | none     | Counts the different values of these fields of the target, not its rows. |
+| `description` | `string`   | none     | Shown in GraphQL and REST schemas.                                       |
+
 ### Nested writes
 
 | Operation         | On a `one`            | On a `many`           |
@@ -967,6 +1005,9 @@ is declared wrongly:
 | `Task.milestone: within names project, a required one relation of Milestone to Project.`                                                                                    | Make the target's field a required `one` to the row's parent.    |
 | `Series.released is a view; filter it in .with({ relations }).`                                                                                                             | Give the view its filter.                                        |
 | `Poll.hasVoted: an exists names its many with from.`                                                                                                                        | Name a `many` of the same model with `from`.                     |
+| `Case.reportCount: readRule is an exists' option; a count counts the rows its target's read rule keeps.`                                                                    | Remove `readRule`: the count follows the target's read rule.     |
+| `Case.reporterCount.distinct must be a non-empty list of fields.`                                                                                                           | Name one field of the target or more.                            |
+| `Case.reporterCount.distinct.0: Report.note has a read rule, so the count cannot tell its values apart.`                                                                    | Count another field, or drop the field's read rule.              |
 | `Feed.posts: readRule is an exists' option; a view returns rows.`                                                                                                           | Remove `readRule` from the `many` view, or make it an exists.    |
 | `Series.with.relations.title: title is not a many relation.`                                                                                                                | Filter only a `many`.                                            |
 | `Series.upcoming reads one Volume: give Volume a unique index on series whose where the filter keeps, as { fields: ['series'], unique: true, where: { released: false } }.` | Add the index the message shows.                                 |

@@ -33,11 +33,13 @@ import { reading } from './transaction.ts'
 /**
  * The rows a live read follows, and their order, ending with `id`; `filter`
  * is the read's own part of `where`, `rights` the part the caller's read
- * rules and `beforeFind` add, and
- * `include`, `count` and `fields` what its selection reads, as the adapter
- * receives them.
+ * rules and `beforeFind` add, and `include`, `count`, `countDistinct` and
+ * `fields` what its selection reads, as the adapter receives them.
  */
-export type LivePlan = Pick<Nested, 'include' | 'count' | 'fields'> & {
+export type LivePlan = Pick<
+	Nested,
+	'include' | 'count' | 'countDistinct' | 'fields'
+> & {
 	readonly where: Filter | undefined
 	readonly filter: Filter | undefined
 	readonly rights: Filter | undefined
@@ -79,10 +81,11 @@ export async function livePlan(
 			const where = row
 				? uniqueWhere(models, info, unique, 'where', scope)
 				: read.where
-			const { include, count, fields } = read
+			const { include, count, countDistinct, fields } = read
 			return {
 				...(include && { include }),
 				...(count && { count }),
+				...(countDistinct && { countDistinct }),
 				...(fields && { fields }),
 				where: and(where, rights),
 				filter: where,

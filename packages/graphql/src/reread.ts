@@ -45,11 +45,13 @@ export async function reread(
 		if (known !== undefined) return known
 		const type = objectType(registry, model)
 		const select = selectOf(registry, info, type, nodes, master)
-		// A virtual is computed when its row is read (D-151), an exists too.
+		// A virtual is computed when its row is read (D-151), a view's value too.
 		const { exposed, model: schema } = registry.entry(model)
 		const computed = [
 			...exposed.virtuals,
-			...schema.fields.filter((field) => field.kind === 'many' && field.exists),
+			...schema.fields.filter(
+				(field) => field.kind === 'many' && (field.exists || field.count),
+			),
 		]
 		const found = Object.fromEntries(
 			Object.entries(select).filter(
@@ -160,7 +162,8 @@ export async function reread(
 				// A row the caller cannot read has no relations (D-109).
 				const field = entry.model.fields.find((f) => f.name === name)
 				const many = field?.kind === 'many'
-				const empty = many && field.exists ? false : many ? [] : null
+				const view = many && field.exists ? false : many && field.count ? 0 : []
+				const empty = many ? view : null
 				const relation = found === undefined ? empty : Reflect.get(found, name)
 				for (const copy of copies) {
 					if (wanted !== true || !Object.hasOwn(copy, name))

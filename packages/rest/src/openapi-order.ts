@@ -28,8 +28,11 @@ export function orderByOf(doc: Doc, model: string): Schema {
 					fields[field.name] = orderByOf(doc, field.target)
 				}
 			} else if (field.kind === 'many') {
-				// An exists sorts nothing (D-246).
-				if (field.exists) continue
+				// An exists and a count sort as a value (D-438).
+				if (field.exists || field.count) {
+					fields[field.name] = order
+					continue
+				}
 				fields[field.name] = doc.components.ref('CountOrderByInput', () =>
 					objectOf({ _count: order }),
 				)

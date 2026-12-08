@@ -81,7 +81,10 @@ export function rowBudget(
 		if (oneOfsOf(entry.model).some((o) => o.name === name)) return one
 		const field = entry.model.fields.find((f) => f.name === name)
 		if (field === undefined || field.kind === 'scalar') return undefined
-		if (field.kind === 'one' || (field.kind === 'many' && field.exists)) {
+		if (
+			field.kind === 'one' ||
+			(field.kind === 'many' && (field.exists || field.count))
+		) {
 			return one
 		}
 		return { kind: 'many', entry: registry.entry(field.target) }

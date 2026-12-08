@@ -161,8 +161,9 @@ class Reader {
 			}
 			if (value === false) continue
 			const plain = field === undefined || field.kind === 'scalar'
-			// An exists reads a boolean, as a scalar (D-246).
-			if (plain || (field.kind === 'many' && field.exists)) {
+			// An exists reads a boolean, a count an integer, as a scalar (D-246,
+			// D-438).
+			if (plain || (field.kind === 'many' && (field.exists || field.count))) {
 				if (value !== true)
 					throw new InvalidQuery(where, `${where} must be a boolean.`)
 				kernel[name] = true

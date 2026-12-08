@@ -2,7 +2,14 @@
 // its own rows, the relations its filter goes through, level by level, and
 // the relations its selection shows, so a write is followed only where it
 // lands.
-import type { Condition, Filter, Nested, Schema, SchemaField } from 'ultimabase'
+import type {
+	Condition,
+	Filter,
+	GroupKey,
+	Nested,
+	Schema,
+	SchemaField,
+} from 'ultimabase'
 import type { Fields } from './changes.ts'
 import type { LivePlan } from 'ultimabase/internal'
 
@@ -115,15 +122,36 @@ export function stores(models: Models, model: string, name: string): boolean {
 const relationKeys = ['is', 'isNot', 'some', 'every', 'none'] as const
 
 /** What a nested read selects. */
-type Read = Pick<Nested, 'include' | 'count' | 'fields'>
+type Read = Pick<Nested, 'include' | 'count' | 'countDistinct' | 'fields'>
 
 export const isList = (
 	value: Condition | readonly Filter[],
 ): value is readonly Filter[] => Array.isArray(value)
 
 /**
+ * The fields a count's `keys` read on `model`'s rows; adds the levels of the
+ * targets a key reads through, whose read rule makes it `null` (D-438).
+ */
+function keyFields(
+	models: Models,
+	model: string,
+	keys: readonly GroupKey[],
+	steps: readonly Step[],
+	levels: Level[],
+): string[] {
+	return keys.map(({ field, through: [first] = [] }) => {
+		if (first === undefined) return field
+		const step = stepOf(models, model, first.relation)
+		if (step !== undefined) {
+			walk(models, step.target, first.where, [...steps, step], true, levels)
+		}
+		return first.relation
+	})
+}
+
+/**
  * Adds the levels of `filter`, read on `model`'s rows, to `levels`; returns
- * the fields it reads on them.
+ * the fields it reads on them, and those of a count's `keys`.
  */
 export function walk(
 	models: Models,
@@ -132,8 +160,9 @@ export function walk(
 	steps: readonly Step[],
 	negative: boolean,
 	levels: Level[],
+	keys: readonly GroupKey[] = [],
 ): Fields {
-	const fields = new Set<string>()
+	const fields = new Set(keyFields(models, model, keys, steps, levels))
 	const back = steps.at(-1)
 	for (const name of back ? facingOf(back) : []) fields.add(name)
 	let all = false
@@ -157,6 +186,19 @@ export function walk(
 						: condition !== 'some' && !(condition === 'isNot' && inner === null)
 				const next = [...steps, step]
 				walk(models, step.target, inner ?? {}, next, under || lost, levels)
+			}
+			// A count's number goes either way: a lost row may add one.
+			if (value.count !== undefined) {
+				const { count, distinct } = value
+				walk(
+					models,
+					step.target,
+					count,
+					[...steps, step],
+					true,
+					levels,
+					distinct,
+				)
 			}
 		}
 	}
@@ -237,8 +279,9 @@ function orderLevels(
 	}
 	const counted = order.count && stepOf(models, on, order.field)
 	if (counted) {
-		const facing = facingOf(counted)
-		levels.push(plainLevel(counted.target, [...steps, counted], facing))
+		const { count, distinct } = order
+		const next = [...steps, counted]
+		walk(models, counted.target, count, next, false, levels, distinct)
 	}
 	return levels
 }
@@ -251,9 +294,10 @@ function further(
 	orderBy: Nested['orderBy'],
 	to: readonly Step[],
 	deep: Deep[],
+	keys?: readonly GroupKey[],
 ): Fields {
 	const levels: Level[] = []
-	const fields = walk(models, model, where, [], false, levels)
+	const fields = walk(models, model, where, [], false, levels, keys)
 	for (const order of orderBy ?? []) {
 		levels.push(...orderLevels(models, model, order))
 	}
@@ -294,7 +338,16 @@ function walkShown(
 		const step = stepOf(models, model, name)
 		if (step === undefined) continue
 		const steps = [...at, step]
-		const filtered = further(models, step.target, where, undefined, steps, deep)
+		const keys = nested.countDistinct?.[name]
+		const filtered = further(
+			models,
+			step.target,
+			where,
+			undefined,
+			steps,
+			deep,
+			keys,
+		)
 		const fields = union(new Set(facingOf(step)), filtered)
 		shown.push({ steps, model: step.target, fields })
 	}

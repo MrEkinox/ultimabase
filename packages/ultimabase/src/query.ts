@@ -21,6 +21,8 @@ import type {
 	JsonPathFilter,
 	ListFilter,
 	ScalarFilter,
+	ViewFilter,
+	ViewValue,
 } from './query-filter.ts'
 import type { Relevance, SearchWhere } from './query-search.ts'
 import type {
@@ -78,8 +80,8 @@ export type FilterOf<X> =
 					>
 				: | StoredValue<X>
 					| ScalarFilter<NonNullable<StoredValue<X>>, IsOrdered<X>>
-			: KindOf<X> extends 'exists'
-				? boolean
+			: KindOf<X> extends 'exists' | 'count'
+				? ViewFilter<KindOf<X>>
 				: KindOf<X> extends 'oneOf'
 					? OneOfFilter<X>
 					: KindOf<X> extends 'one'
@@ -172,14 +174,16 @@ type Sorts<F> = {
 		Sorts<TargetFields<TargetOf<F[K]>>> | undefined
 } & {
 	readonly [K in KeysOf<F, 'many'>]?: { readonly _count: Direction } | undefined
+} & {
+	readonly [K in KeysOf<F, 'exists' | 'count'>]?: Direction | undefined
 }
 /** A read's sort, by its `_search`'s relevance too (D-148). */
 export type OrderBy<F> = Sorts<F> & Relevance<F>
 
-// An `exists` reads a boolean, shaped by nothing (D-246); a `oneOf` is
-// shaped by kind (D-247).
+// An `exists` reads a boolean, a `count` a number, shaped by nothing (D-246,
+// D-438); a `oneOf` is shaped by kind (D-247).
 export type RelationArgs<X> =
-	KindOf<X> extends 'exists'
+	KindOf<X> extends 'exists' | 'count'
 		? never
 		: KindOf<X> extends 'oneOf'
 			? OneOfArgs<X>
@@ -228,8 +232,8 @@ type Output<X, A> =
 		? StoredValue<X>
 		: KindOf<X> extends 'virtual'
 			? VirtualOutput<X, A>
-			: KindOf<X> extends 'exists'
-				? boolean
+			: KindOf<X> extends 'exists' | 'count'
+				? ViewValue<KindOf<X>>
 				: KindOf<X> extends 'oneOf'
 					? OneOfOutput<X, A>
 					: KindOf<X> extends 'one'

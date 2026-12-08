@@ -120,11 +120,14 @@ export const Series = defineModel({
 		released: f.many(() => Volume, { from: 'volumes' }),
 		// A one view: the one volume its filter keeps, or null.
 		upcoming: f.one(() => Volume, { from: 'volumes' }),
+		// A count: how many volumes its filter keeps.
+		releasedCount: f.count(() => Volume, { from: 'volumes' }),
 	}),
 }).with({
 	relations: {
 		released: { where: ({ where }) => where({ released: true }) },
 		upcoming: { where: ({ where }) => where({ released: false }) },
+		releasedCount: { where: ({ where }) => where({ released: true }) },
 	},
 })
 

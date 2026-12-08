@@ -266,9 +266,9 @@ export function objectType(
 								type: objectType(registry, field.target),
 								resolve: (source) => readOf(source, model, field.name, ruled),
 							}
-						} else if (field.kind === 'many' && field.exists) {
-							// Whether its view keeps a row (D-246).
-							const type = GraphQLBoolean
+						} else if (field.kind === 'many' && (field.exists || field.count)) {
+							// Whether its view keeps a row (D-246), or how many (D-438).
+							const type = field.exists ? GraphQLBoolean : GraphQLInt
 							fields[field.name] = {
 								type: ruled ? type : new GraphQLNonNull(type),
 								resolve: (source) => readOf(source, model, field.name, ruled),

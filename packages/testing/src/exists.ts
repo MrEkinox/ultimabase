@@ -1,6 +1,6 @@
 // An `exists` in the contract (D-246): whether its view keeps a row, read
-// through take 1 and filtered with `some` and `none`, under the target's
-// read rule.
+// through take 1, filtered with `some` and `none` and sorted (D-438), under
+// the target's read rule.
 import type { Adapter, Identity } from 'ultimabase'
 import { allow, defineModel, master } from 'ultimabase'
 import { beforeEach, describe, expect, it } from 'vitest'
@@ -28,6 +28,8 @@ const Book = defineModel({
 		shelf: f.one(() => Shelf),
 	}),
 }).with({ access: { read: ({ where }) => where({ hidden: false }) } })
+
+const of = (rows: readonly { name: string }[]) => rows.map((row) => row.name)
 
 export function exists(create: () => Adapter): void {
 	describe('exists', () => {
@@ -71,6 +73,23 @@ export function exists(create: () => Adapter): void {
 			expect(await names(true)).toEqual(['Ada', 'Cy'])
 			expect(await names(false)).toEqual(['Bob'])
 			expect(await names(true, { kind: 'anonymous' })).toEqual(['Ada'])
+		})
+
+		// As a count of no key (D-438).
+		it('sorts false first', async () => {
+			const sorted = async (as: Identity) =>
+				Shelf.findMany(
+					{ orderBy: [{ hasLent: 'asc' }, { name: 'asc' }] },
+					{ as },
+				)
+			expect(of(await sorted(master))).toEqual(['Bob', 'Ada', 'Cy'])
+			expect(of(await sorted({ kind: 'anonymous' }))).toEqual([
+				'Bob',
+				'Cy',
+				'Ada',
+			])
+			const orderBy = [{ hasLent: 'desc' }, { name: 'desc' }] as const
+			expect(of(await Shelf.findMany({ orderBy, take: 1 }, M))).toEqual(['Cy'])
 		})
 	})
 }

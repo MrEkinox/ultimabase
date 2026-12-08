@@ -108,6 +108,8 @@ export type SchemaField =
 			readonly from?: string
 			/** A view read as whether it keeps a row, with take 1 (D-246). */
 			readonly exists?: true
+			/** A view read as how many rows it keeps (D-438). */
+			readonly count?: true
 			/** Facing a `many`, declaring it: the `one` each pair shares (D-236). */
 			readonly within?: string
 			/** The other side of a `many` declared with `inverse: false` (D-248). */
@@ -162,6 +164,13 @@ export type Condition = JsonCondition & {
 	readonly every?: Filter
 	readonly none?: Filter
 	/**
+	 * Of a `many` relation, the rows this filter selects are counted, and the
+	 * number operators compare the count (D-438).
+	 */
+	readonly count?: Filter
+	/** With `count`, the keys counted, `null` one of them (D-421, D-438). */
+	readonly distinct?: readonly GroupKey[]
+	/**
 	 * A stored `one` key names a row that the delete at this index of the
 	 * write's changes removed, a change before this one (D-102).
 	 */
@@ -194,6 +203,8 @@ export type Order = {
 	readonly through?: readonly Step[]
 	/** `field` is a `many` relation: its rows this filter selects are counted (D-134). */
 	readonly count?: Filter
+	/** With `count`, the keys counted, `null` one; none counts 1 if a row is (D-438). */
+	readonly distinct?: readonly GroupKey[]
 	/** `field` is `_relevance`: how well the row matches this text (D-148). */
 	readonly relevance?: string
 }
@@ -218,6 +229,8 @@ export type Nested = {
 	readonly include?: { readonly [field: string]: Nested }
 	/** `many` relations to count in the row's `_count`, by filter (D-134). */
 	readonly count?: { readonly [field: string]: Filter }
+	/** The keys a count of `count` counts in place of its rows (D-438). */
+	readonly countDistinct?: { readonly [field: string]: readonly GroupKey[] }
 }
 
 /**
