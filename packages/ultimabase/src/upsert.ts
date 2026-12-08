@@ -55,7 +55,7 @@ export async function upsert(
 	const creation = readData(models, model, found.get('create'), true)
 	const draft = readData(models, model, found.get('update'), false)
 	const operations = operationsOf(model, draft)
-	const { targetOnly, where } = await targets(context, found, 'update', false)
+	const { targetOnly, where } = await targets(context, found, 'update')
 	const data = { draft, operations }
 	// Another create of the row meanwhile fails on its unique index: the
 	// upsert runs once more, and finds it (D-417).

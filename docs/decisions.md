@@ -26523,6 +26523,8 @@ next    /docs/next
 
 ## D-437: A unique target takes filters next to it
 
+Amended by D-439.
+
 Choice: amends D-52.
 
 1. The `where` of `findUnique`, `update` and `delete`, and of a nested
@@ -26769,3 +26771,35 @@ query {
 	}
 }
 ```
+
+## D-439: A write whose filters read other rows locks its row first
+
+Choice: internal; amends D-437 point 3.
+
+1. An `update` or a `delete` whose `where` holds, next to its target, a key
+   that is not one of the row's own fields (a relation, a count, `AND`,
+   `OR` or `NOT`) first locks the row by its target alone, then checks its
+   filters in the next statement: one round trip more. A write whose
+   filters name only its row's own fields runs as before, in the same
+   statements.
+
+Why: the audit since 1.2.0 found that two writes racing on an empty club,
+each `where: { id, memberCount: 0 }`, both passed and gave it two members.
+In PostgreSQL's READ COMMITTED, a statement that waited on a row lock
+checks that row again as the other write left it, but its subqueries keep
+the snapshot the statement started with: a relation or a count saw the
+rows as they were before the other write. A statement that starts after
+the lock is taken reads them as committed, so of two writes that expect the
+same state, one passes, as D-437 point 3 says.
+
+Rejected:
+
+- A note that the promise holds only for the row's own fields: the case
+  D-437 names, "take an item nobody took", is a relation.
+- `SERIALIZABLE` for these writes: the loser would fail with a
+  serialization error to retry, not `NOT_FOUND`, and the whole transaction
+  would change level.
+- Locking first on every filtered write: a round trip more where the row's
+  own fields are already checked again under the lock.
+- Looking inside `AND`, `OR` and `NOT` for a relation: more code for a
+  round trip that a filter on the row's own fields rarely needs them for.

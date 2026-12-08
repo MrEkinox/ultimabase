@@ -98,23 +98,27 @@ export async function target(
 
 export const missing = (model: string): string => `No ${model} matches.`
 
-type Targets = Readonly<Record<'unique' | 'targetOnly' | 'where', Filter>>
+type Targets = Readonly<
+	Record<'unique' | 'targetOnly' | 'where', Filter> & { others: boolean }
+>
 
 /**
- * The unique filter a single-row write names, its filters included unless
- * `filtered` is false (D-437), its target alone, and the rows it may
+ * The unique filter a single-row write names, its filters included with a
+ * `store` to lock its row in (D-437), its target alone, and the rows it may
  * target: the caller reads them (D-72), and the `beforeFind` hooks let it
- * `operation` them (D-124).
+ * `operation` them (D-124). With a filter on other rows, the row is
+ * locked by its target first (D-439).
  */
 export async function targets(
 	context: Context,
 	found: ReadonlyMap<string, unknown>,
 	operation: 'update' | 'delete',
-	filtered = true,
+	store?: Store,
 ): Promise<Targets> {
 	const { models, model, scope } = context
-	return planned(scope, () => {
+	const all = await planned(scope, () => {
 		const given = found.get('where')
+		const filtered = store !== undefined
 		const unique = uniqueWhere(models, model, given, 'where', scope, filtered)
 		const names = targetNames(model, given, true) ?? []
 		const keys = Object.entries(isObject(given) ? given : {})
@@ -124,8 +128,18 @@ export async function targets(
 				? uniqueWhere(models, model, Object.fromEntries(alone), 'where', scope)
 				: unique
 		const where = and(unique, scope.readable(model.name, operation))
-		return { unique, targetOnly, where }
+		// A key not of the row's own fields may read other rows (D-439).
+		const others = keys.some(
+			([key]) =>
+				!names.includes(key) && model.fields.get(key)?.kind !== 'scalar',
+		)
+		return { unique, targetOnly, where, others }
 	})
+	if (all.others && store !== undefined) {
+		const read = { model: model.name, where: all.targetOnly, take: 1 }
+		await store.find({ ...read, lock: operation, fields: [] })
+	}
+	return all
 }
 
 /**

@@ -1,7 +1,8 @@
 // A unique target with filters next to it (D-437): two updates that race on
 // one row, each only while it is pending, see the row as the first one left
 // it. One updates it, the other finds it no longer pending, whether the write
-// loads the row (a hook reads it) or not (Master's write by id).
+// loads the row (a hook reads it) or not (Master's write by id), and when
+// its filter reads other rows (a relation, a count).
 import { randomUUID } from 'node:crypto'
 import { Client } from 'pg'
 import type { Logger } from 'ultimabase'
@@ -30,6 +31,21 @@ const Ticket = defineModel({
 	fields: (f) => ({ status: f.string(), handled: f.number({ integer: true }) }),
 }).with({ hooks: { beforeUpdate: () => undefined } })
 
+// A filter on other rows: a club takes a first member only while it has none.
+const Club = defineModel({
+	name: 'Club',
+	fields: (f) => ({
+		name: f.string(),
+		members: f.many(() => Member, { inverse: 'club' }),
+		memberCount: f.count(() => Member, { from: 'members' }),
+	}),
+}).with({ relations: { memberCount: { where: ({ where }) => where({}) } } })
+
+const Member = defineModel({
+	name: 'Member',
+	fields: (f) => ({ name: f.string(), club: f.one(() => Club) }),
+})
+
 async function waitingOnLock(
 	watcher: Client,
 	table: string,
@@ -57,7 +73,11 @@ for (const url of urls) {
 			schema = `t_${randomUUID().replaceAll('-', '')}`
 			await run(url, `create schema "${schema}"`)
 			const database = createAdapter({ url: inSchema(url, schema) })
-			app = defineApp({ database, models: [Order, Ticket], logger: quiet })
+			app = defineApp({
+				database,
+				models: [Order, Ticket, Club, Member],
+				logger: quiet,
+			})
 			await app.start()
 			other = new Client({ connectionString: inSchema(url, schema) })
 			await other.connect()
@@ -108,5 +128,60 @@ for (const url of urls) {
 				expect(rows).toEqual([{ status: 'accepted', handled: 1 }])
 			})
 		}
+
+		for (const [how, filter] of [
+			['a count', { memberCount: 0 }],
+			['a relation', { members: { none: {} } }],
+			['a NOT', { NOT: { memberCount: { gt: 0 } } }],
+		] as const) {
+			it(`gives an empty club one member, filtered by ${how}`, async () => {
+				const { id } = await Club.create({ data: { name: 'c' } }, M)
+				const join = async (name: string) =>
+					Club.update(
+						{
+							where: { id, ...filter },
+							data: { members: { create: [{ name }] } },
+						},
+						M,
+					)
+				await other.query('begin')
+				await other.query(`update "club" set "name" = "name"`)
+				const pending = ['a', 'b'].map(async (name) =>
+					join(name).then(
+						() => 'updated',
+						(error: unknown) =>
+							error instanceof PublicError ? error.code : String(error),
+					),
+				)
+				await waitingOnLock(watcher, 'club', 2)
+				await other.query('commit')
+				expect((await Promise.all(pending)).toSorted()).toEqual([
+					'NOT_FOUND',
+					'updated',
+				])
+				const { rows } = await other.query(`select "name" from "member"`)
+				expect(rows).toHaveLength(1)
+			})
+		}
+
+		it('deletes a club once, while it has no member', async () => {
+			const { id } = await Club.create({ data: { name: 'c' } }, M)
+			// One deletes the club while it is empty; the other gives it a
+			// member first, so the delete finds it no longer empty.
+			await other.query('begin')
+			await other.query(`update "club" set "name" = "name"`)
+			const removal = Club.delete({ where: { id, memberCount: 0 } }, M).then(
+				() => 'deleted',
+				(error: unknown) =>
+					error instanceof PublicError ? error.code : String(error),
+			)
+			await waitingOnLock(watcher, 'club', 1)
+			await other.query(
+				`insert into "member" ("id", "name", "club_id", "created_at", "updated_at") values ($2, 'm', $1, now(), now())`,
+				[id, randomUUID()],
+			)
+			await other.query('commit')
+			expect(await removal).toBe('NOT_FOUND')
+		})
 	})
 }
