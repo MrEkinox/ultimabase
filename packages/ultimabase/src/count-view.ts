@@ -1,7 +1,7 @@
 // A count (D-438): how many rows its view keeps, as the caller reads them;
 // with `distinct`, how many different keys of those fields, where a `one`
 // whose target the caller cannot read is one `null` key (D-421).
-import type { Filter, GroupKey } from './adapter.ts'
+import type { Filter, GroupKey, Nested } from './adapter.ts'
 import { fieldRule } from './access.ts'
 import { typeOf } from './aggregate.ts'
 import { InvalidQuery, Refused } from './errors.ts'
@@ -60,6 +60,22 @@ export function tally(
 	const target = modelOf(models, field.target)
 	const distinct = names.map((name) => keyOf(target, name, scope))
 	return { count, distinct }
+}
+
+/** A read's counts: `_count`'s relations, and the count fields (D-438). */
+export function countRead(
+	relations: ReadonlyMap<string, Filter>,
+	tallies: ReadonlyMap<string, Tally>,
+): Pick<Nested, 'count' | 'countDistinct'> {
+	if (relations.size === 0 && tallies.size === 0) return {}
+	const count = Object.fromEntries(relations)
+	const distinct: { [name: string]: readonly GroupKey[] } = {}
+	for (const [name, tallied] of tallies) {
+		count[name] = tallied.count
+		if (tallied.distinct !== undefined) distinct[name] = tallied.distinct
+	}
+	if (Object.keys(distinct).length === 0) return { count }
+	return { count, countDistinct: distinct }
 }
 
 /**

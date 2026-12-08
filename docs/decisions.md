@@ -1321,7 +1321,7 @@ Rejected: one feature set identical on every adapter.
 
 ## D-52: Unique fields on the field, indexes in `defineModel`
 
-Amended by D-170, D-174, D-215.
+Amended by D-170, D-174, D-215, D-437.
 
 Choice: a field takes `unique: true` (`f.string({ unique: true })`); indexes
 over one or several fields go in `defineModel`, since they shape the model
@@ -26520,6 +26520,83 @@ v2.0.0  /docs      (latest)
 v1      /docs/1
 next    /docs/next
 ```
+
+## D-437: A unique target takes filters next to it
+
+Choice: amends D-52.
+
+1. The `where` of `findUnique`, `update` and `delete`, and of a nested
+   `update` or `delete` in a `many` relation, names a unique target (D-52)
+   and may add any filter of `findFirst` next to it: other fields, their
+   operators, relations, `AND`, `OR` and `NOT`. The target is the fields of
+   one unique field or index whose values are plain, `id` first; every other
+   key filters. A unique field written with an operator
+   (`email: { endsWith: '@a.com' }`) filters and does not target.
+2. A row the target names but the filters refuse is not found:
+   `findUnique` returns `null`, a write throws `NOT_FOUND`, as for a row
+   that is gone or the caller cannot read (D-72). The error does not say
+   which.
+3. A write checks the filters on the row it locks, in its own transaction
+   (D-99, D-104): of two writes that expect the same state, one passes and
+   the other finds no row. No read before the write is needed.
+4. `upsert`, `connectOrCreate`, `cursor` and a live row keep exactly a
+   unique target. The transports keep theirs too: GraphQL's
+   `<Model>WhereUniqueInput`, REST's routes and nested writes.
+5. The type of such a `where` is each unique target with the model's
+   `Where` on its other fields; TypeScript refuses a `where` with no target.
+
+Why: "change this row only if it is still in the state I expect" (accept a
+pending request, take an item nobody took, close an open ticket) needs the
+state checked by the write itself, since two callers may act at once. An
+application did it with `updateMany` and its `count`: a bulk write for one
+row, the `NOT_FOUND` rebuilt in each function, and no row returned (#423).
+Prisma takes the same shape since its version 5, so it reads as familiar.
+D-52's "Why" said `findUnique` takes no other filter, so nothing needs
+setting apart; the target is now the plain values of a unique set, which
+the developer already writes.
+
+Rejected:
+
+- Filters on `upsert`, as Prisma takes them: a row the target finds and
+  the filters refuse is created again, and the unique index refuses it, an
+  error that reads as a duplicate. No application asked for it.
+- `connectOrCreate` and `cursor`, for the same reason and since a cursor is
+  a position in a list, not a filter.
+- The transports now: the application's need is server code, and their
+  unique inputs would change shape. A later decision may add them, the same
+  in both (D-129).
+- A key of its own (`update({ where, if: { status: 'pending' } })`): one
+  more word, where Prisma's shape needs none.
+- A distinct error for a refused state (`CONFLICT`): it would tell a caller
+  that a row it may not read exists (D-72).
+
+Example:
+
+    // Before: a bulk write for one row
+    const { count } = await JoinRequest.updateMany({
+      where: { id, status: 'requested' },
+      data: { status: 'accepted' },
+    })
+    if (count === 0) throw new PublicError('NOT_FOUND', 'No JoinRequest matches.')
+
+    // After: the row, or NOT_FOUND when it is gone or no longer requested
+    const request = await JoinRequest.update({
+      where: { id, status: 'requested' },
+      data: { status: 'accepted' },
+    })
+
+    // A read with the same filter: null when it is no longer requested
+    const pending = await JoinRequest.findUnique({
+      where: { id, status: 'requested' },
+    })
+
+    // A nested write
+    await Campaign.update({
+      where: { id: campaignId },
+      data: {
+        items: { delete: [{ id: itemId, quantity: { lte: 1 } }] },
+      },
+    })
 
 ## D-438: `f.count` reads how many rows a view keeps
 

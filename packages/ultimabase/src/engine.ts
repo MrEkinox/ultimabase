@@ -140,7 +140,7 @@ async function findUnique(
 	const { read, shape, where } = await planned(scope, () => ({
 		...plan(models, model, picked(found), '', 'one', oneKeys, scope),
 		where: and(
-			uniqueWhere(models, model, found.get('where'), 'where', scope),
+			uniqueWhere(models, model, found.get('where'), 'where', scope, true),
 			scope.readable(model.name),
 		),
 	}))

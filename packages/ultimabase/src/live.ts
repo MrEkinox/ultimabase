@@ -58,7 +58,7 @@ const rowKeys = new Set(shapeKeys)
 
 /**
  * `args` as `caller` reads `model`: its read rules and every `beforeFind`
- * included. A live row's `where` names one row, as `findUnique`'s.
+ * included. A live row's `where` names one row alone, as `upsert`'s (D-437).
  */
 export async function livePlan(
 	model: string,

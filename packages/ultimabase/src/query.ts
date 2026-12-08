@@ -144,6 +144,10 @@ export type UniqueWhere<F, X = never> =
 	  }[UniqueKeys<F>]
 	| IndexTarget<F, X>
 
+type Beside<U, F> = U extends unknown ? U & Omit<Where<F>, keyof U> : never
+/** A unique target, and filters the row must also match (D-437). */
+export type TargetWhere<F, X = never> = Beside<UniqueWhere<F, X>, F>
+
 type Direction = 'asc' | 'desc'
 /**
  * A json field is not sorted: each database orders json its own way (D-94);
@@ -162,10 +166,9 @@ export type KeysOf<F, Kind> = {
 	[K in keyof F]: KindOf<F[K]> extends Kind ? K : never
 }[keyof F]
 
-/**
- * An optional field sorts with its `null`s first or last (D-149), a `one`
- * but a view by its target's fields, a `many` by its count (D-134, D-240).
- */
+// An optional field sorts with its `null`s first or last (D-149), a `one` but
+// a view by its target's fields, a `many` by its count, an exists or a count
+// by its value (D-134, D-240, D-438).
 type Sorts<F> = {
 	readonly [K in SortedKeys<F> | keyof SystemFields]?:
 		SortOrder<K extends keyof RecordOf<F> ? RecordOf<F>[K] : never> | undefined
@@ -180,8 +183,7 @@ type Sorts<F> = {
 /** A read's sort, by its `_search`'s relevance too (D-148). */
 export type OrderBy<F> = Sorts<F> & Relevance<F>
 
-// An `exists` reads a boolean, a `count` a number, shaped by nothing (D-246,
-// D-438); a `oneOf` is shaped by kind (D-247).
+// Nothing shapes an exists or a count (D-246, D-438), kind a `oneOf` (D-247).
 export type RelationArgs<X> =
 	KindOf<X> extends 'exists' | 'count'
 		? never
@@ -308,7 +310,7 @@ export type FindManyArgs<F, X = never> = FindFirstArgs<F, X> & {
 }
 
 export type FindUniqueArgs<F, X = never> = Shaping<F> & {
-	readonly where: UniqueWhere<F, X>
+	readonly where: TargetWhere<F, X>
 	/** Locks the row it finds until the transaction ends; server code only (D-418). */
 	readonly lock?: 'update' | undefined
 }
@@ -318,7 +320,7 @@ export type CreateArgs<F, N = never> = Shaping<F> & {
 }
 
 export type UpdateArgs<F, X = never, N = never> = Shaping<F> & {
-	readonly where: UniqueWhere<F, X>
+	readonly where: TargetWhere<F, X>
 	readonly data: UpdateData<F, N>
 }
 

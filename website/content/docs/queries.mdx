@@ -109,6 +109,12 @@ rows before the cursor.
 `findUnique` takes a unique `where`: the `id`, a unique field, or the fields of
 a unique index together.
 
+Other fields next to the target are filters the row must also match, as in
+`findFirst`. A row that does not match them is not found:
+`{ where: { sku: 'MUG-001', status: 'published' } }` returns `null` for a
+draft. `update` and `delete` take them too, and throw `NOT_FOUND`;
+`upsert` takes the target alone.
+
 A `one` field in a unique index filters through the relation, as
 [`is`](/docs/next/relations#filter-through-a-relation) does: it finds only a
 row whose target the caller can read. When the target may be hidden from a
@@ -261,6 +267,15 @@ upsert runs once more, so it updates the row the first created, in a
 the row from the caller, or when the create clashes on a unique field its
 `where` does not name.
 
+An `update` whose `where` names the state it expects writes the row only
+while it holds it: of two such writes at once, one succeeds and the other
+fails with `NOT_FOUND`. A nested `update` or `delete` of a `many` relation
+takes such filters too:
+
+<include cwd meta='title="src/queries.test.ts"'>
+	../examples/models-and-queries/src/queries.test.ts#if-matches
+</include>
+
 An `update` waiting on a row's lock while another write deletes it fails
 with `NOT_FOUND`. `updateManyAndReturn` on a unique `where` returns `[]`
 instead:
@@ -294,14 +309,14 @@ levels deep.`
 | --------------------------------- | ------------------------------------------------------------------ | ------------------- |
 | `findMany`                        | `where`, `orderBy`, `skip`, `take`, `cursor`, `distinct`           | rows                |
 | `findFirst`, `findFirstOrThrow`   | `where`, `orderBy`, `skip`, `take`, `cursor`                       | a row, or `null`    |
-| `findUnique`, `findUniqueOrThrow` | `where` (unique)                                                   | a row, or `null`    |
+| `findUnique`, `findUniqueOrThrow` | `where` (unique, and filters)                                      | a row, or `null`    |
 | `count`                           | `where`, `distinct`                                                | `number`            |
 | `aggregate`                       | `where`, `_count`, `_sum`, `_avg`, `_min`, `_max`                  | the aggregates      |
 | `groupBy`                         | `by`, the aggregates, `where`, `having`, `orderBy`, `skip`, `take` | groups              |
 | `create`                          | `data`                                                             | the row             |
-| `update`                          | `where` (unique), `data`                                           | the row             |
+| `update`                          | `where` (unique, and filters), `data`                              | the row             |
 | `upsert`                          | `where` (unique), `create`, `update`                               | the row             |
-| `delete`                          | `where` (unique)                                                   | the row deleted     |
+| `delete`                          | `where` (unique, and filters)                                      | the row deleted     |
 | `createMany`                      | `data`, a row or a list                                            | `{ count }`         |
 | `updateMany`                      | `where`, `data`                                                    | `{ count }`         |
 | `deleteMany`                      | `where`                                                            | `{ count }`         |

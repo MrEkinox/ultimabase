@@ -612,7 +612,7 @@ describe('partial unique indexes (D-215)', () => {
 				// @ts-expect-error: rows outside the where share a code.
 				Ticket.findUnique({ where: { code: 'a' } }, { as: master }),
 			).rejects.toThrow(
-				'where must name exactly id, a unique field or a unique index of Ticket.',
+				'where must name id, a unique field or a unique index of Ticket, each with a value.',
 			)
 		} finally {
 			await app.stop()

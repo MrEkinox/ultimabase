@@ -98,7 +98,8 @@ export async function target(
 export const missing = (model: string): string => `No ${model} matches.`
 
 /**
- * The unique filter a single-row write names, and the rows it may target:
+ * The unique filter a single-row write names, its filters included unless
+ * `filtered` is false (D-437), and the rows it may target:
  * the caller reads them (D-72), and the `beforeFind` hooks let it
  * `operation` them (D-124).
  */
@@ -106,11 +107,12 @@ export async function targets(
 	context: Context,
 	found: ReadonlyMap<string, unknown>,
 	operation: 'update' | 'delete',
+	filtered = true,
 ): Promise<{ readonly unique: Filter; readonly where: Filter }> {
 	const { models, model, scope } = context
 	return planned(scope, () => {
 		const given = found.get('where')
-		const unique = uniqueWhere(models, model, given, 'where', scope)
+		const unique = uniqueWhere(models, model, given, 'where', scope, filtered)
 		return { unique, where: and(unique, scope.readable(model.name, operation)) }
 	})
 }

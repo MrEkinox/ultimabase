@@ -932,6 +932,11 @@ a view; `where` is `({ caller, where }) => where({ ... }) | boolean`. On a
 | `update`          | `{ ...data }`         | `[{ where, data }]`   |
 | `delete`          | `true`, optional only | `[{ ...where }]`      |
 
+On a `many`, the `where` of `update` and `delete` is a unique target and,
+from server code, filters the row must also match, as a root `update` takes
+(`[{ id, quantity: { lte: 1 } }]`); REST and GraphQL take the target alone.
+`connectOrCreate` takes the target alone.
+
 A `oneOf` takes `create`, `connect` and `connectOrCreate` as a `one` does,
 under one kind: `{ connect: { video: { id } } }`; and `disconnect: true` when
 it is optional.
