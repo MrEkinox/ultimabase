@@ -334,6 +334,20 @@ it('returns the rows a bulk write touched', async () => {
 	//#endregion
 })
 
+it('updates a row only while it matches the filters next to its target', async () => {
+	//#region if-matches
+	// Unpublishes the lamp only while it is published: of two such updates
+	// at once, the second finds no row.
+	const where = { sku: 'LMP-001', status: 'published' } as const
+	await Product.update({ where, data: { status: 'draft' } }, as)
+	await expect(
+		Product.update({ where, data: { status: 'draft' } }, as),
+	).rejects.toMatchObject({ code: 'NOT_FOUND', message: 'No Product matches.' })
+	//#endregion
+	const lamp = await Product.findUnique({ where: { sku: 'LMP-001' } }, as)
+	expect(lamp?.status).toBe('draft')
+})
+
 it('reads the row a concurrent create took', async () => {
 	const data = { name: 'Cup', sku: 'CUP-001', price: '8.00' }
 	const first = await Product.create({ data }, as)

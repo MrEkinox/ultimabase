@@ -149,6 +149,21 @@ function oneOfWhere(
 
 type Read = (item: Args, path: string) => Args
 
+/**
+ * A nested `update` or `delete` names one unique set alone, as GraphQL's
+ * `WhereUniqueInput` does: a transport takes no filter next to it (D-437).
+ */
+function targetOnly(api: Api, model: string, where: Args, path: string): Args {
+	const keys = Object.keys(where).filter((key) => where[key] !== undefined)
+	const fits = (set: readonly string[]) =>
+		set.length === keys.length && set.every((name) => keys.includes(name))
+	if (entryOf(api, model).exposed.uniques.some(fits)) return where
+	throw new InvalidQuery(
+		path,
+		`${path} must name exactly id, a unique field or a unique index of ${model}.`,
+	)
+}
+
 /** `item` with its `key` read, when it is an object. */
 function within(item: Args, key: string, path: string, read: Read): Args {
 	const value = item[key]
@@ -177,6 +192,7 @@ function relationOf(
 	const hidden = !entryOf(api, target).visible
 	const row: Read = (item, at) => dataOf(api, target, item, at, depth + 1)
 	const unique: Read = (item, at) => whereOf(api, target, item, at)
+	const only: Read = (item, at) => unique(targetOnly(api, target, item, at), at)
 	const read: { [key: string]: unknown } = { ...value }
 	for (const [key, operand] of Object.entries(value)) {
 		const at = `${path}.${key}`
@@ -190,11 +206,11 @@ function relationOf(
 			)
 		} else if (key === 'update' && field.kind === 'many') {
 			read[key] = each(operand, at, (item, to) =>
-				within(within(item, 'where', to, unique), 'data', to, row),
+				within(within(item, 'where', to, only), 'data', to, row),
 			)
 		} else if (key === 'update') read[key] = each(operand, at, row)
 		else if (key === 'delete' && field.kind === 'many') {
-			read[key] = each(operand, at, unique)
+			read[key] = each(operand, at, only)
 		}
 	}
 	return read

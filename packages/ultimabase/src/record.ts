@@ -6,7 +6,7 @@ import type {
 	OneOfStored,
 } from './one-of-types.ts'
 import type { Model } from './model.ts'
-import type { UniqueWhere } from './query.ts'
+import type { TargetWhere, UniqueWhere } from './query.ts'
 import type { fieldType, modelFields } from './symbols.ts'
 import type { VirtualKeys } from './virtual.ts'
 
@@ -160,10 +160,12 @@ type Created<N, K, X> =
 	X extends Relation<'one' | 'many', infer T>
 		? CreateData<TargetFields<T>, TargetName<T>, InverseOf<N, K, X>>
 		: never
-/** A unique target of the relation's model, as stored (D-52, D-138). */
-type Target<X> =
+/** A unique target, as stored (D-52, D-138), with `F` filters (D-437). */
+type Target<X, F = false> =
 	X extends Relation<'one' | 'many', infer T>
-		? UniqueWhere<TargetFields<T>, TargetIndexes<T>>
+		? F extends true
+			? TargetWhere<TargetFields<T>, TargetIndexes<T>>
+			: UniqueWhere<TargetFields<T>, TargetIndexes<T>>
 		: never
 type OrCreate<N, K, X> = {
 	readonly where: Target<X>
@@ -268,10 +270,10 @@ type ManyUpdate<N, K, X, Operations extends boolean> = {
 	readonly disconnect?: readonly Ref[]
 	readonly create?: readonly Created<N, K, X>[]
 	readonly update?: readonly {
-		readonly where: Target<X>
+		readonly where: Target<X, true>
 		readonly data: Updated<N, K, X>
 	}[]
-	readonly delete?: readonly Target<X>[]
+	readonly delete?: readonly Target<X, true>[]
 } & (Operations extends true
 	? {
 			readonly set?: readonly Ref[]
