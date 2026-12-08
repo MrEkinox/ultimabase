@@ -636,13 +636,24 @@ describe('limits', () => {
 		const { send } = await serving({ take: 5, maxRows: 4 })
 		const refused = await send('{ recent { title } }')
 		expect(at(refused, 'errors', 0, 'message')).toBe(
-			'The document asks for more than 4 rows. Ask for fewer with first or last.',
+			'The document asks for more than 4 rows. recent counts as take (5) rows, since no argument shortens it: select fewer rows under it.',
 		)
 		const nested = await send('{ board { posts { title } } }')
-		expect(at(nested, 'errors', 0, 'message')).toContain('more than 4 rows')
+		expect(at(nested, 'errors', 0, 'message')).toBe(
+			'The document asks for more than 4 rows. Board.posts counts as take (5) rows, since no argument shortens it: select fewer rows under it.',
+		)
 		expect(await send('{ latest { title } }')).toEqual({
 			data: { latest: null },
 		})
+	})
+
+	it('names the list above rows past maxRows (#422)', async () => {
+		const { send } = await serving({ take: 5, maxRows: 6 })
+		expect(await send('{ recent { title } }')).not.toHaveProperty('errors')
+		const refused = await send('{ recent { title author { name } } }')
+		expect(at(refused, 'errors', 0, 'message')).toBe(
+			'The document asks for more than 6 rows. recent counts as take (5) rows, since no argument shortens it: select fewer rows under it.',
+		)
 	})
 
 	it('refuses a list longer than take under a selected relation', async () => {

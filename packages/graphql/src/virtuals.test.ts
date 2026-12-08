@@ -257,7 +257,7 @@ describe('a virtual over GraphQL', () => {
 		expect((await post(url, threeWith(''))).errors).toBeUndefined()
 		const refused = await post(url, threeWith('maps { url }'))
 		expect(refused.errors?.[0]?.message).toBe(
-			'The document asks for more than 30 rows. Ask for fewer with first or last.',
+			'The document asks for more than 30 rows. Stage.maps counts as take (10) rows, since no argument shortens it: select fewer rows under it.',
 		)
 	})
 
