@@ -1,6 +1,6 @@
 // The functions' inputs (D-109, D-113): Standard Schemas written here, each
 // with the JSON Schema a transport types its arguments from (D-45).
-import type { SchemaField } from 'ultimabase'
+import type { Enum, SchemaField } from 'ultimabase'
 import { PublicError, Refused } from 'ultimabase'
 import { decimalPattern, issueOf } from 'ultimabase/internal'
 
@@ -129,10 +129,10 @@ function readOf(field: Scalar): Property['read'] {
 	}
 }
 
-function jsonOf(field: Scalar): Node {
+function jsonOf(field: Scalar, shared?: Enum): Node {
 	const { type, values = [], optional } = field
 	if (field.list) {
-		const items = jsonOf({ ...field, list: false, optional: false })
+		const items = jsonOf({ ...field, list: false, optional: false }, shared)
 		return {
 			type: 'array',
 			items: type === 'string' ? { ...items, minLength: 1 } : items,
@@ -155,6 +155,8 @@ function jsonOf(field: Scalar): Node {
 		...(type === 'dateTime' ? { format: 'date-time' } : {}),
 		...(type === 'date' ? { format: 'date' } : {}),
 		...(type === 'enum' ? { enum: optional ? [...values, null] : values } : {}),
+		// A `defineEnum` keeps its name: GraphQL reuses its one type (D-150, D-190).
+		...(shared ? { id: shared.name } : {}),
 	}
 }
 
@@ -200,6 +202,7 @@ export function fieldProperty(
 	required: boolean,
 	where: string,
 	schema?: object,
+	shared?: Enum,
 ): Property {
 	if (field.kind !== 'scalar') {
 		throw new Refused(
@@ -207,7 +210,7 @@ export function fieldProperty(
 		)
 	}
 	if (field.type === 'json') return jsonProperty(field, required, schema)
-	return property(readOf(field), jsonOf(field), required)
+	return property(readOf(field), jsonOf(field, shared), required)
 }
 
 /** An object of `properties`, which refuses any other key. */

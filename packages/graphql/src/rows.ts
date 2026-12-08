@@ -96,6 +96,8 @@ export function rowBudget(
 		const maxValues = maxRows * 50
 		let rootFields = 0
 		let deepest = 0
+		// The function's or virtual's list above the row past `maxRows` (D-109).
+		let blamed: { name: string; size: number } | undefined
 		const walk = (
 			type: GraphQLObjectType,
 			nodes: readonly Selecting[],
@@ -104,6 +106,7 @@ export function rowBudget(
 			level: number,
 			tally: Tally = total,
 			live = false,
+			through?: { name: string; size: number },
 		): void => {
 			for (const fields of grouped(info, nodes, responseKey).values()) {
 				if (total.rows > maxRows || tally.values > maxValues) return
@@ -140,12 +143,16 @@ export function rowBudget(
 					each *= counted ? Math.max(size, read.entry.take) : size
 					if (counted && root !== '') rootFields += 1
 				} else if (read?.kind === 'list') each *= read.size
+				const name =
+					root === '' ? `${type.name}.${node.name.value}` : node.name.value
+				const via = read?.kind === 'list' ? { name, size: read.size } : through
 				if (read !== undefined && !live) tally.rows += each
+				if (total.rows > maxRows) blamed ??= via
 				if (root !== '') rootFields += 1
 				// A connection's and an edge's fields are no level (D-185).
 				const below = registry.wrappers.has(type.name) ? level : level + 1
 				if (isObjectType(named) && each > 0) {
-					walk(named, fields, each, '', below, tally, live || liveRow)
+					walk(named, fields, each, '', below, tally, live || liveRow, via)
 				}
 			}
 		}
@@ -164,10 +171,14 @@ export function rowBudget(
 			)
 		}
 		if (total.rows > maxRows) {
+			const asked = `The document asks for more than ${maxRows.toLocaleString('en-US')} rows.`
+			if (blamed !== undefined) {
+				return new GraphQLError(
+					`${asked} ${blamed.name} counts as take (${blamed.size}) rows, since no argument shortens it: select fewer rows under it.`,
+				)
+			}
 			const fewer = list ? 'take' : 'first or last'
-			return new GraphQLError(
-				`The document asks for more than ${maxRows.toLocaleString('en-US')} rows. Ask for fewer with ${fewer}.`,
-			)
+			return new GraphQLError(`${asked} Ask for fewer with ${fewer}.`)
 		}
 		if (total.values > maxValues) {
 			return new GraphQLError(

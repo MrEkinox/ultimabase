@@ -115,6 +115,44 @@ function errorOf(body: unknown): unknown {
 const wrong = { code: 'INVALID_CREDENTIALS' }
 
 describe('signing up', () => {
+	it('types a shared enum field with its one GraphQL enum (#424)', async () => {
+		const { url } = await server({ signUp: ['name', 'channel', 'channels'] })
+		const typed = await graphqlOf(
+			url,
+			`{
+				input: __type(name: "SignUpInput") {
+					inputFields { name type { name ofType { ofType { name } } } }
+				}
+				copies: __schema { types { name } }
+			}`,
+		)
+		const data: unknown = Reflect.get(Object(typed.body), 'data')
+		const input: unknown = Reflect.get(Object(data), 'input')
+		const fields: unknown = Reflect.get(Object(input), 'inputFields')
+		expect(fields).toContainEqual({
+			name: 'channel',
+			type: { name: 'Channel', ofType: null },
+		})
+		expect(fields).toContainEqual({
+			name: 'channels',
+			type: { name: null, ofType: { ofType: { name: 'Channel' } } },
+		})
+		const copies: unknown = Reflect.get(Object(data), 'copies')
+		const types: unknown = Reflect.get(Object(copies), 'types')
+		expect(types).toContainEqual({ name: 'Channel' })
+		expect(types).not.toContainEqual({ name: 'SignUpChannel' })
+		const signed = await signUp(url, {
+			channel: 'search',
+			channels: ['friend'],
+		})
+		expect(signed.status).toBe(200)
+		const [user] = await User.findMany(
+			{ select: { channel: true, channels: true } },
+			M,
+		)
+		expect(user).toStrictEqual({ channel: 'search', channels: ['friend'] })
+	})
+
 	it('takes a json field typed from its schema, which the kernel checks', async () => {
 		const { url } = await server({ signUp: ['name', 'prefs'] })
 		const typed = await graphqlOf(

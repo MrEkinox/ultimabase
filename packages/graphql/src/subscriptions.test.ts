@@ -835,7 +835,7 @@ describe('a live function', () => {
 			errors: [
 				containing({
 					message:
-						'The document asks for more than 5 rows. Ask for fewer with first or last.',
+						'The document asks for more than 5 rows. ranked counts as take (100) rows, since no argument shortens it: select fewer rows under it.',
 					extensions: { code: 'BAD_USER_INPUT' },
 				}),
 			],
