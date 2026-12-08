@@ -1,7 +1,9 @@
 // Every `@ts-expect-error` of the prototype must still fail on its own line,
 // with the message recorded in `type-errors.txt`, so a change to a message is
 // reviewed in the diff. The prototype is copied with its directives disabled
-// and checked by one `tsc` run.
+// and checked by one `tsc` run, on one thread: TypeScript 7 shortens a type
+// in a message by what its parallel checkers printed before, which changes
+// with the machine.
 import { spawnSync } from 'node:child_process'
 import {
 	cpSync,
@@ -23,7 +25,7 @@ type Expected = { readonly at: string; readonly reason: string }
 function check(copy: string): Diagnostic[] {
 	const result = spawnSync(
 		join(root, 'node_modules/.bin/tsc'),
-		['-p', 'tsconfig.json', '--pretty', 'false'],
+		['-p', 'tsconfig.json', '--pretty', 'false', '--singleThreaded'],
 		{ cwd: copy, encoding: 'utf8' },
 	)
 	const diagnostics: Diagnostic[] = []
