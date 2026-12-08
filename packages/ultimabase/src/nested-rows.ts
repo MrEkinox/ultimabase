@@ -46,15 +46,29 @@ const keyOf = (
 ): string => names.map((name) => text(model, name, values[name])).join('\0')
 
 /**
- * The fields of the unique target `where` names, and its group: the items
- * of one target's fields and the same other filters (D-437).
+ * Each item with the fields of the unique target its `where` names, and its
+ * group: the items of one target's fields, read together, but for an item
+ * whose row an earlier one names with other filters (D-437).
  */
-function targetOf(model: ModelInfo, where: unknown) {
-	const names = targetNames(model, where, true) ?? []
-	const rest = Object.entries(isObject(where) ? where : {})
-		.filter(([key]) => !names.includes(key))
-		.toSorted(([a], [b]) => a.localeCompare(b))
-	return { names, group: JSON.stringify([names, rest]) }
+function grouped(model: ModelInfo, items: readonly Named[]) {
+	const filters = new Map<string, string[]>()
+	return items.map((item) => {
+		const names = targetNames(model, item.where, true) ?? []
+		const given = isObject(item.where) ? item.where : {}
+		const rest = Object.entries(given)
+			.filter(([key]) => !names.includes(key))
+			.toSorted(([a], [b]) => a.localeCompare(b))
+		const row = JSON.stringify([names, keyOf(model, names, given)])
+		const seen = filters.get(row) ?? []
+		filters.set(row, seen)
+		const filter = JSON.stringify(rest)
+		if (!seen.includes(filter)) seen.push(filter)
+		return {
+			...item,
+			names,
+			group: JSON.stringify([names, seen.indexOf(filter)]),
+		}
+	})
 }
 
 /**
@@ -70,10 +84,7 @@ export async function namedRows(
 ): Promise<(Row | undefined)[]> {
 	// Items naming the same fields are read together, and only their rows are
 	// theirs: a row another unique found may fail the rules this one's apply.
-	const keyed = items.map((item) => ({
-		...item,
-		...targetOf(model, item.where),
-	}))
+	const keyed = grouped(model, items)
 	const indexes = new Map<string, Map<string, Row>>()
 	for (const [name, members] of Map.groupBy(keyed, ({ group }) => group)) {
 		const fields = members[0]?.names ?? []

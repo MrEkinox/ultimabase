@@ -2,6 +2,7 @@
 // them too, or it is not found; upsert, connectOrCreate and cursor take
 // the target alone.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import type { Adapter } from './adapter.ts'
 import { defineApp, defineModel, master, memory } from './index.ts'
 
 const M = { as: master }
@@ -24,6 +25,25 @@ const Line = defineModel({
 	}),
 })
 
+/** The memory adapter, counting the reads of `Line` its transactions run. */
+let lineReads = 0
+function counting(): Adapter {
+	const base = memory()
+	return {
+		...base,
+		begin: async (options) => {
+			const tx = await base.begin(options)
+			return {
+				...tx,
+				find: async (read) => {
+					if (read.model === 'Line') lineReads += 1
+					return tx.find(read)
+				},
+			}
+		},
+	}
+}
+
 const invalid = (message: string) => ({ code: 'INVALID_QUERY', message })
 const notFound = { code: 'NOT_FOUND', message: 'No Request matches.' }
 const strict = (path: string, model: string) =>
@@ -35,7 +55,7 @@ describe('a unique target with filters', () => {
 	let app: ReturnType<typeof defineApp>
 	let id: string
 	beforeEach(async () => {
-		app = defineApp({ database: memory(), models: [Request, Line] })
+		app = defineApp({ database: counting(), models: [Request, Line] })
 		await app.start()
 		const data = { email: 'a@x.io', status: 'pending' }
 		id = (await Request.create({ data }, M)).id
@@ -44,6 +64,24 @@ describe('a unique target with filters', () => {
 
 	const status = async () =>
 		(await Request.findUnique({ where: { id } }, M))?.status
+
+	// The reads of `Line` a nested delete of three lines takes.
+	const listReads = async (filtered: boolean) => {
+		const lines = await Promise.all(
+			[1, 2, 3].map(async (qty) =>
+				Line.create({ data: { qty, request: { connect: { id } } } }, M),
+			),
+		)
+		const items = lines.map((line) =>
+			filtered ? { id: line.id, qty: line.qty } : { id: line.id },
+		)
+		lineReads = 0
+		await Request.update(
+			{ where: { id }, data: { lines: { delete: items } } },
+			M,
+		)
+		return lineReads
+	}
 
 	it('finds the row only when it matches them', async () => {
 		const found = await Request.findUnique(
@@ -97,6 +135,10 @@ describe('a unique target with filters', () => {
 			const row = await Request.update({ where, data: { status: 'done' } }, M)
 			expect(row).toMatchObject({ id, status: 'done' })
 		}
+	})
+
+	it('reads the rows of a list together, their filters included', async () => {
+		expect(await listReads(true)).toBe(await listReads(false))
 	})
 
 	it('deletes the row only when it matches them', async () => {
