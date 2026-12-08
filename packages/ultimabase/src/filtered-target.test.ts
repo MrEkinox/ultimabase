@@ -84,6 +84,21 @@ describe('a unique target with filters', () => {
 		expect((await Request.findUnique({ where: { id } }, M))?.note).toBe('ok')
 	})
 
+	it('returns the row it wrote when a nested filter names a written field', async () => {
+		// The row is found again by its target alone, not by filters the
+		// write just made false.
+		for (const filter of [
+			{ OR: [{ status: 'pending' }] },
+			{ NOT: { status: 'done' } },
+			{ AND: [{ status: 'pending' }] },
+		]) {
+			await Request.update({ where: { id }, data: { status: 'pending' } }, M)
+			const where = { email: 'a@x.io', ...filter }
+			const row = await Request.update({ where, data: { status: 'done' } }, M)
+			expect(row).toMatchObject({ id, status: 'done' })
+		}
+	})
+
 	it('deletes the row only when it matches them', async () => {
 		const where = { id, status: 'accepted' }
 		await expect(Request.delete({ where }, M)).rejects.toMatchObject(notFound)

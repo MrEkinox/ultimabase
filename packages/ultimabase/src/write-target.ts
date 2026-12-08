@@ -5,7 +5,8 @@ import type { Change, Filter, Lock, Read, Row } from './adapter.ts'
 import { CheckFailed, RelationViolation, UniqueViolation } from './adapter.ts'
 import { PublicError } from './errors.ts'
 import type { ModelInfo } from './schema.ts'
-import { uniqueWhere } from './query-args.ts'
+import { targetNames, uniqueWhere } from './query-args.ts'
+import { isObject } from './query-values.ts'
 import type { Context } from './query-context.ts'
 import { planned } from './scope.ts'
 import type { Store } from './transaction.ts'
@@ -97,10 +98,12 @@ export async function target(
 
 export const missing = (model: string): string => `No ${model} matches.`
 
+type Targets = Readonly<Record<'unique' | 'targetOnly' | 'where', Filter>>
+
 /**
  * The unique filter a single-row write names, its filters included unless
- * `filtered` is false (D-437), and the rows it may target:
- * the caller reads them (D-72), and the `beforeFind` hooks let it
+ * `filtered` is false (D-437), its target alone, and the rows it may
+ * target: the caller reads them (D-72), and the `beforeFind` hooks let it
  * `operation` them (D-124).
  */
 export async function targets(
@@ -108,32 +111,40 @@ export async function targets(
 	found: ReadonlyMap<string, unknown>,
 	operation: 'update' | 'delete',
 	filtered = true,
-): Promise<{ readonly unique: Filter; readonly where: Filter }> {
+): Promise<Targets> {
 	const { models, model, scope } = context
 	return planned(scope, () => {
 		const given = found.get('where')
 		const unique = uniqueWhere(models, model, given, 'where', scope, filtered)
-		return { unique, where: and(unique, scope.readable(model.name, operation)) }
+		const names = targetNames(model, given, true) ?? []
+		const keys = Object.entries(isObject(given) ? given : {})
+		const alone = keys.filter(([key]) => names.includes(key))
+		const targetOnly =
+			alone.length < keys.length
+				? uniqueWhere(models, model, Object.fromEntries(alone), 'where', scope)
+				: unique
+		const where = and(unique, scope.readable(model.name, operation))
+		return { unique, targetOnly, where }
 	})
 }
 
 /**
  * What an update that loads no row finds its row by: the `id` its `where`
- * names, or the unique filter of another unique when `draft` writes none
- * of its fields and no relation, so that it still finds the row after
- * the update (D-99, D-341).
+ * names, or its target alone, its filters checked by the write (D-437),
+ * when `draft` writes none of its fields and no relation, so that it still
+ * finds the row after the update (D-99, D-341).
  */
 export function unloadedBy(
 	model: ModelInfo,
 	where: unknown,
-	unique: Filter,
+	targetOnly: Filter,
 	draft: { readonly [field: string]: unknown },
 ): string | Filter | undefined {
 	if (typeof where !== 'object' || where === null) return undefined
 	if ('id' in where) return typeof where.id === 'string' ? where.id : undefined
-	const named = new Set(Object.keys(where))
+	const named = new Set(targetNames(model, where, true))
 	const kept = Object.keys(draft).every(
 		(name) => !named.has(name) && model.fields.get(name)?.kind === 'scalar',
 	)
-	return kept ? unique : undefined
+	return kept ? targetOnly : undefined
 }
