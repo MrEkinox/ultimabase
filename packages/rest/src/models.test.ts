@@ -363,6 +363,34 @@ describe('PATCH /api/posts/:id', () => {
 		expect(at(author.body, 'author')).toEqual({ name: 'ada2' })
 	})
 
+	it('takes a nested target alone, as GraphQL does (D-437)', async () => {
+		const { url } = await serving()
+		const { ada } = await seeded()
+		const one = await Post.findFirst({ where: { title: 'one' } }, M)
+		const where = { id: one?.id, title: 'one' }
+		for (const [posts, path] of [
+			[{ update: [{ where, data: { title: 'x' } }] }, 'update.0.where'],
+			[{ delete: [where] }, 'delete.0'],
+		] as const) {
+			const full = `data.posts.${path}`
+			const sent = await call(url, 'PATCH', `/api/users/${ada}`, {
+				headers: asMaster,
+				body: { posts },
+			})
+			expect(sent).toEqual({
+				status: 400,
+				body: {
+					code: 'BAD_USER_INPUT',
+					message: `${full} must name exactly id, a unique field or a unique index of Post.`,
+					details: { path: full },
+				},
+			})
+		}
+		expect(
+			(await Post.findUnique({ where: { id: one?.id ?? '' } }, M))?.title,
+		).toBe('one')
+	})
+
 	it('sets a hidden model, never updates or deletes it (D-138)', async () => {
 		const { url } = await serving()
 		await seeded()

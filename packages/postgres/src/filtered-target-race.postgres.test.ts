@@ -1,0 +1,112 @@
+// A unique target with filters next to it (D-437): two updates that race on
+// one row, each only while it is pending, see the row as the first one left
+// it. One updates it, the other finds it no longer pending, whether the write
+// loads the row (a hook reads it) or not (Master's write by id).
+import { randomUUID } from 'node:crypto'
+import { Client } from 'pg'
+import type { Logger } from 'ultimabase'
+import { defineApp, defineModel, master, PublicError } from 'ultimabase'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { createAdapter } from './adapter.ts'
+import { inSchema, run, urls } from './test/servers.ts'
+
+const quiet: Logger = {
+	info: () => undefined,
+	warn: () => undefined,
+	error: () => undefined,
+	child: () => quiet,
+}
+const M = { as: master }
+
+// No hook: Master's update by id loads no row.
+const Order = defineModel({
+	name: 'Order',
+	fields: (f) => ({ status: f.string(), handled: f.number({ integer: true }) }),
+})
+
+// A hook: the update loads the locked row.
+const Ticket = defineModel({
+	name: 'Ticket',
+	fields: (f) => ({ status: f.string(), handled: f.number({ integer: true }) }),
+}).with({ hooks: { beforeUpdate: () => undefined } })
+
+async function waitingOnLock(
+	watcher: Client,
+	table: string,
+	count: number,
+): Promise<void> {
+	for (let tries = 0; tries < 300; tries += 1) {
+		const { rows } = await watcher.query<{ n: number }>(
+			`select count(*)::int as n from pg_stat_activity
+			 where wait_event_type = 'Lock' and query ilike $1`,
+			[`%"${table}"%`],
+		)
+		if ((rows[0]?.n ?? 0) >= count) return
+		await new Promise((resolve) => setTimeout(resolve, 10))
+	}
+	throw new Error('The writes never waited on the row lock.')
+}
+
+for (const url of urls) {
+	describe(`two updates of a pending row racing on ${url}`, () => {
+		let schema = ''
+		let app: ReturnType<typeof defineApp>
+		let other: Client
+		let watcher: Client
+		beforeEach(async () => {
+			schema = `t_${randomUUID().replaceAll('-', '')}`
+			await run(url, `create schema "${schema}"`)
+			const database = createAdapter({ url: inSchema(url, schema) })
+			app = defineApp({ database, models: [Order, Ticket], logger: quiet })
+			await app.start()
+			other = new Client({ connectionString: inSchema(url, schema) })
+			await other.connect()
+			watcher = new Client({ connectionString: url })
+			await watcher.connect()
+		})
+		afterEach(async () => {
+			await other.end()
+			await watcher.end()
+			await app.stop()
+			await run(url, `drop schema "${schema}" cascade`)
+		})
+
+		for (const [model, table] of [
+			[Order, 'order'],
+			[Ticket, 'ticket'],
+		] as const) {
+			it(`updates it once, ${table === 'order' ? 'loading no row' : 'through the row a hook reads'}`, async () => {
+				const data = { status: 'pending', handled: 0 }
+				const { id } = await model.create({ data }, M)
+				const accept = async () =>
+					model.update(
+						{
+							where: { id, status: 'pending' },
+							data: { status: 'accepted', handled: { increment: 1 } },
+						},
+						M,
+					)
+				// Both wait on the row `other` holds, then run one after the other.
+				await other.query('begin')
+				await other.query(`update "${table}" set "handled" = "handled"`)
+				const pending = [accept, accept].map(async (write) =>
+					write().then(
+						() => 'updated',
+						(error: unknown) =>
+							error instanceof PublicError ? error.code : String(error),
+					),
+				)
+				await waitingOnLock(watcher, table, 2)
+				await other.query('commit')
+				expect((await Promise.all(pending)).toSorted()).toEqual([
+					'NOT_FOUND',
+					'updated',
+				])
+				const { rows } = await other.query(
+					`select "status", "handled" from "${table}"`,
+				)
+				expect(rows).toEqual([{ status: 'accepted', handled: 1 }])
+			})
+		}
+	})
+}

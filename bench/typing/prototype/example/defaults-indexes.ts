@@ -42,10 +42,18 @@ await Article.findUnique({ where: { id: 'a1' } })
 
 // @ts-expect-error -- every field of the index is needed
 await Article.findUnique({ where: { author: 'u1' } })
+// Other fields are filters the row must also match (D-437).
 await Article.findUnique({
-	// @ts-expect-error -- no field beyond the index's
-	where: { author: 'u1', slug: 'hello', title: 'Hello' },
+	where: { author: 'u1', slug: 'hello', title: { startsWith: 'He' } },
 })
+await Article.upsert({
+	// @ts-expect-error -- upsert takes no field beyond the index's
+	where: { author: 'u1', slug: 'hello', title: 'Hello' },
+	create: { author: { connect: { id: 'u1' } }, slug: 'hello', title: 'Hello' },
+	update: {},
+})
+// @ts-expect-error -- filters alone are no target
+await Article.update({ where: { title: 'Hello' }, data: {} })
 // @ts-expect-error -- a non-unique index is not a target
 await Article.findUnique({ where: { lang: 'en', title: 'Hello' } })
 // @ts-expect-error -- a relation is targeted by its id

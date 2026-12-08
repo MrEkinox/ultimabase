@@ -63,35 +63,63 @@ export function integer(value: unknown, path: string, least?: number): number {
 	return value
 }
 
-/** A unique target (D-52): exactly `id`, a unique field or a unique index. */
+/** A value a unique target names: no `null`, no object (D-52). */
+const plain = (value: unknown): boolean => value !== null && !isObject(value)
+
+/**
+ * The fields of the unique target `where` names: exactly them, or with
+ * `filtered` the first unique set whose values are all plain, `id` first,
+ * next to other filters (D-437).
+ */
+export function targetNames(
+	model: ModelInfo,
+	where: unknown,
+	filtered = false,
+): readonly string[] | undefined {
+	const named = new Set(
+		Object.entries(isObject(where) ? where : {})
+			.filter(([, value]) => value !== undefined && (!filtered || plain(value)))
+			.map(([key]) => key),
+	)
+	return model.uniques.find(
+		(fields) =>
+			fields.every((field) => named.has(field)) &&
+			(filtered || fields.length === named.size),
+	)
+}
+
+/**
+ * A unique target (D-52): exactly `id`, a unique field or a unique index;
+ * with `filtered`, other filters next to it (D-437).
+ */
 export function uniqueWhere(
 	models: Models,
 	model: ModelInfo,
 	where: unknown,
 	path: string,
 	scope?: Scope,
+	filtered = false,
 ): Filter {
 	const given = entries(where, path)
-	const keys = given.map(([key]) => key).toSorted()
-	const matched = model.uniques.some(
-		(fields) =>
-			fields.length === keys.length &&
-			fields.toSorted().every((field, index) => field === keys[index]),
-	)
-	if (!matched) {
+	const names = targetNames(model, where, filtered)
+	if (names === undefined) {
+		const which = 'id, a unique field or a unique index of'
 		throw new InvalidQuery(
 			path,
-			`${path} must name exactly id, a unique field or a unique index of ${model.name}.`,
+			filtered
+				? `${path} must name ${which} ${model.name}, each with a value.`
+				: `${path} must name exactly ${which} ${model.name}.`,
 		)
 	}
 	const filter: { [field: string]: unknown } = {}
 	for (const [key, value] of given) {
 		const at = `${path}.${key}`
-		if (value === null || isObject(value)) {
-			throw new InvalidQuery(at, `${at} must be a value.`)
+		if (!names.includes(key)) filter[key] = value
+		else if (!plain(value)) throw new InvalidQuery(at, `${at} must be a value.`)
+		else {
+			const field = model.fields.get(key)
+			filter[key] = field?.kind === 'one' ? { is: { id: value } } : value
 		}
-		const field = model.fields.get(key)
-		filter[key] = field?.kind === 'one' ? { is: { id: value } } : value
 	}
 	return normalizeWhere(models, model, filter, path, scope)
 }

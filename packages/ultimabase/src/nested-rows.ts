@@ -5,7 +5,7 @@ import type { Filter, Lock, Row } from './adapter.ts'
 import { normalized } from './decimal.ts'
 import { PublicError } from './errors.ts'
 import type { Resolving } from './nested-write.ts'
-import { uniqueWhere } from './query-args.ts'
+import { targetNames, uniqueWhere } from './query-args.ts'
 import { isObject, modelOf } from './query-where.ts'
 import type { FieldInfo, ModelInfo } from './schema.ts'
 import { planned } from './scope.ts'
@@ -45,9 +45,17 @@ const keyOf = (
 	values: { readonly [name: string]: unknown },
 ): string => names.map((name) => text(model, name, values[name])).join('\0')
 
-/** The fields `where` names, in one order. */
-const namesOf = (where: unknown): string[] =>
-	Object.keys(isObject(where) ? where : {}).toSorted()
+/**
+ * The fields of the unique target `where` names, and its group: the items
+ * of one target's fields and the same other filters (D-437).
+ */
+function targetOf(model: ModelInfo, where: unknown) {
+	const names = targetNames(model, where, true) ?? []
+	const rest = Object.entries(isObject(where) ? where : {})
+		.filter(([key]) => !names.includes(key))
+		.toSorted(([a], [b]) => a.localeCompare(b))
+	return { names, group: JSON.stringify([names, rest]) }
+}
 
 /**
  * The row each of `items` names among those `base` selects, locked for
@@ -62,13 +70,16 @@ export async function namedRows(
 ): Promise<(Row | undefined)[]> {
 	// Items naming the same fields are read together, and only their rows are
 	// theirs: a row another unique found may fail the rules this one's apply.
-	const groups = Map.groupBy(items, ({ where }) => namesOf(where).join(','))
+	const keyed = items.map((item) => ({
+		...item,
+		...targetOf(model, item.where),
+	}))
 	const indexes = new Map<string, Map<string, Row>>()
-	for (const [names, group] of groups) {
-		const fields = names.split(',')
+	for (const [name, members] of Map.groupBy(keyed, ({ group }) => group)) {
+		const fields = members[0]?.names ?? []
 		const index = new Map<string, Row>()
-		for (let at = 0; at < group.length; at += chunk) {
-			const filters = group.slice(at, at + chunk).map(({ filter }) => filter)
+		for (let at = 0; at < members.length; at += chunk) {
+			const filters = members.slice(at, at + chunk).map(({ filter }) => filter)
 			const [only] = filters
 			const where = filters.length === 1 && only ? only : { OR: filters }
 			const read = { model: model.name, where: and(base, where), lock }
@@ -76,12 +87,11 @@ export async function namedRows(
 				index.set(keyOf(model, fields, row), row)
 			}
 		}
-		indexes.set(names, index)
+		indexes.set(name, index)
 	}
-	return items.map(({ where }) => {
-		const names = namesOf(where)
+	return keyed.map(({ where, names, group }) => {
 		const given = isObject(where) ? where : {}
-		return indexes.get(names.join(','))?.get(keyOf(model, names, given))
+		return indexes.get(group)?.get(keyOf(model, names, given))
 	})
 }
 
@@ -158,7 +168,7 @@ async function unique(
 ): Promise<Filter> {
 	const scope = r.trusted ? undefined : r.scope
 	return planned(r.scope, () =>
-		uniqueWhere(r.scope.models, target, where, path, scope),
+		uniqueWhere(r.scope.models, target, where, path, scope, true),
 	)
 }
 

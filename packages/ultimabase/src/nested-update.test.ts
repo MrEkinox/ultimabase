@@ -366,7 +366,7 @@ describe('a nested update', () => {
 		// The caller's error at depth stays the caller's, not a hook's.
 		await expect(deep({ text: 'R' })).rejects.toMatchObject(
 			invalid(
-				'data.comments.update.0.data.replies.update.0.where must name exactly id, a unique field or a unique index of Reply.',
+				'data.comments.update.0.data.replies.update.0.where must name id, a unique field or a unique index of Reply, each with a value.',
 			),
 		)
 		await expect(

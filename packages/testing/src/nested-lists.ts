@@ -39,8 +39,8 @@ const Item = defineModel({
 	],
 })
 
-/** A unique `where` of an item, as `update` takes it. */
-type ItemWhere = Parameters<typeof Item.update>[0]['where']
+/** A unique `where` of an item, as `upsert` takes it. */
+type ItemWhere = Parameters<typeof Item.upsert>[0]['where']
 
 /** Plain rows, many of them. */
 const Rack = defineModel({

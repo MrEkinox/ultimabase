@@ -142,6 +142,10 @@ export type UniqueWhere<F, X = never> =
 	  }[UniqueKeys<F>]
 	| IndexTarget<F, X>
 
+type Beside<U, F> = U extends unknown ? U & Omit<Where<F>, keyof U> : never
+/** A unique target, and filters the row must also match (D-437). */
+export type TargetWhere<F, X = never> = Beside<UniqueWhere<F, X>, F>
+
 type Direction = 'asc' | 'desc'
 /**
  * A json field is not sorted: each database orders json its own way (D-94);
@@ -304,7 +308,7 @@ export type FindManyArgs<F, X = never> = FindFirstArgs<F, X> & {
 }
 
 export type FindUniqueArgs<F, X = never> = Shaping<F> & {
-	readonly where: UniqueWhere<F, X>
+	readonly where: TargetWhere<F, X>
 	/** Locks the row it finds until the transaction ends; server code only (D-418). */
 	readonly lock?: 'update' | undefined
 }
@@ -314,7 +318,7 @@ export type CreateArgs<F, N = never> = Shaping<F> & {
 }
 
 export type UpdateArgs<F, X = never, N = never> = Shaping<F> & {
-	readonly where: UniqueWhere<F, X>
+	readonly where: TargetWhere<F, X>
 	readonly data: UpdateData<F, N>
 }
 
