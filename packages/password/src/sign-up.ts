@@ -38,6 +38,7 @@ export function signUpFields(
 				users.required.includes(field),
 				where,
 				users.validators[field],
+				users.enums[field],
 			),
 		)
 	}

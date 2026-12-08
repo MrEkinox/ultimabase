@@ -1,12 +1,12 @@
 // password's application for tests (D-113): a user model that signs up with
-// a name, a birth date, tags and typed preferences, and the GraphQL requests a client sends.
+// a name, a birth date, tags, a shared enum and typed preferences, and the GraphQL requests a client sends.
 import type { AuthOptions } from '@ultimabase/auth'
 import { authPlugin, defineUser, signedIn } from '@ultimabase/auth'
 import { graphql, graphqlPlugin } from '@ultimabase/graphql'
 import { httpPlugin } from '@ultimabase/http'
 import { realtimePlugin } from '@ultimabase/realtime'
 import type { Adapter, Logger } from 'ultimabase'
-import { allow, defineApp, master, memory } from 'ultimabase'
+import { allow, defineApp, defineEnum, master, memory } from 'ultimabase'
 import type { Email, PasswordOptions } from '../index.ts'
 import { expect } from 'vitest'
 import { z } from 'zod'
@@ -18,6 +18,9 @@ export const rowOf = (id: string | undefined): unknown =>
 
 export const M = { as: master }
 
+/** How a user found the application, which their row and sign-up share. */
+export const Channel = defineEnum('Channel', ['friend', 'search'])
+
 // Each user reads and updates their own row, but never reads its note.
 export const User = defineUser({
 	name: 'User',
@@ -27,6 +30,8 @@ export const User = defineUser({
 		born: f.dateTime({ optional: true }),
 		age: f.number({ integer: true, optional: true }),
 		tags: f.string({ list: true }),
+		channel: f.enumOf(Channel, { optional: true }),
+		channels: f.enumOf(Channel, { list: true }),
 		prefs: f.json({
 			optional: true,
 			validate: z.object({
