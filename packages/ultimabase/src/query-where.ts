@@ -11,6 +11,7 @@ import { listCondition } from './query-conditions.ts'
 import { checkPresence } from './query-presence.ts'
 import { isPathFilter, jsonCondition } from './query-json.ts'
 import { searchedFields } from './query-search.ts'
+import { viewWhere } from './count-view.ts'
 import {
 	clean,
 	cleanText,
@@ -194,7 +195,7 @@ export function fieldCondition(
  * A relation operator that sees readable targets only (D-86): an unreadable
  * row is absent, so `is: null` holds when the target is unreadable.
  */
-function restricted(
+export function restricted(
 	operator: string,
 	inner: Filter | null,
 	readable: Filter,
@@ -247,22 +248,9 @@ function relationFilters(
 	depth: number,
 ): Filter[] {
 	const target = modelOf(models, field.target)
+	const view = viewWhere(models, model, field, value, path, scope)
+	if (view !== undefined) return [view]
 	const readable = scope?.related(model, field)
-	// An exists filters on whether its view keeps a row (D-246).
-	if (field.kind === 'many' && field.exists) {
-		if (typeof value !== 'boolean') {
-			throw new InvalidQuery(path, `${path} must be a boolean.`)
-		}
-		const operator = value ? 'some' : 'none'
-		return [
-			{
-				[field.name]:
-					readable === undefined
-						? { [operator]: {} }
-						: restricted(operator, {}, readable),
-			},
-		]
-	}
 	const allowed =
 		field.kind === 'one' ? ['is', 'isNot'] : ['some', 'every', 'none']
 	const filters: Filter[] = []

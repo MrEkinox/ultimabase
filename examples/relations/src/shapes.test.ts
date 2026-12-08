@@ -253,6 +253,18 @@ it('reads only the released volumes of a series through its view', async () => {
 	expect(read.released.map((volume) => volume.title)).toEqual(['Wizard'])
 	expect(read._count).toEqual({ volumes: 2, released: 1 })
 	//#endregion
+	//#region count-read
+	// A count reads a number, filtered and sorted as one.
+	const counted = await Series.findMany(
+		{
+			where: { releasedCount: { gte: 1 } },
+			orderBy: { releasedCount: 'desc' },
+			select: { title: true, releasedCount: true },
+		},
+		as,
+	)
+	expect(counted).toEqual([{ title: 'Earthsea', releasedCount: 1 }])
+	//#endregion
 
 	//#region one-view-read
 	const next = await Series.findUniqueOrThrow(

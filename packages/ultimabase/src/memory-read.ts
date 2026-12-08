@@ -3,12 +3,14 @@
 import type {
 	Condition,
 	Filter,
+	GroupKey,
 	Nested,
 	Order,
 	Row,
 	SchemaField,
 	Step,
 } from './adapter.ts'
+import { keysOf } from './memory-aggregate.ts'
 import type { Truth } from './memory-conditions.ts'
 import {
 	and,
@@ -167,6 +169,12 @@ export class Reader {
 				sortable(value, field),
 			)
 		}
+		if (condition.count !== undefined) {
+			// The count compared by the number operators (D-438).
+			const { count, distinct, ...compare } = condition
+			const found = this.count(model, row, name, count, distinct)
+			return scalar(found, compare, (value) => value)
+		}
 		const rows = this.related(model, field, row)
 		const test = (filter: Filter): Truth[] =>
 			rows.map((other) => this.matches(field.target, other, filter))
@@ -238,21 +246,30 @@ export class Reader {
 		if (order.count === undefined) {
 			return sortable(at[order.field] ?? null, this.field(on, order.field))
 		}
-		return this.count(on, at, order.field, order.count)
+		return this.count(on, at, order.field, order.count, order.distinct)
 	}
 
-	/** The rows of a `many` relation of `row` that `where` selects. */
+	/**
+	 * The rows of a `many` relation of `row` that `where` selects, or with
+	 * `distinct` their keys, `null` one of them (D-438).
+	 */
 	private count(
 		model: string,
 		row: StoredRow,
 		name: string,
 		where: Filter,
+		distinct?: readonly GroupKey[],
 	): number {
 		const field = this.field(model, name)
 		if (field === undefined || field.kind === 'scalar') return 0
-		return this.related(model, field, row).filter(
+		const rows = this.related(model, field, row).filter(
 			(other) => this.matches(field.target, other, where) === true,
-		).length
+		)
+		if (distinct === undefined) return rows.length
+		const keys = rows.map((other) =>
+			JSON.stringify(keysOf(this, field.target, other, distinct)),
+		)
+		return new Set(keys).size
 	}
 
 	/** Each row with its sort keys. */
@@ -356,7 +373,7 @@ export class Reader {
 			result['_count'] = Object.fromEntries(
 				counts.map(([name, where]) => [
 					name,
-					this.count(model, row, name, where),
+					this.count(model, row, name, where, read.countDistinct?.[name]),
 				]),
 			)
 		}

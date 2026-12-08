@@ -5,6 +5,7 @@ import type { Shape } from './query-args.ts'
 import type { ModelInfo } from './schema.ts'
 import { folded } from './one-of-read.ts'
 import { concealed } from './one-sided.ts'
+import { isCount } from './count-view.ts'
 import { isObject } from './query-where.ts'
 
 /** The fields of a row its field read rules hide (D-44). */
@@ -92,11 +93,25 @@ export function project(
 		const counts: { readonly [name: string]: unknown } = isObject(row['_count'])
 			? row['_count']
 			: {}
-		result['_count'] = Object.fromEntries(
-			shape.counts
-				.filter((name) => !unseen?.has(name))
-				.map((name) => [name, counts[name] ?? 0]),
+		// A count reads as a number, `_count` the relations (D-438).
+		const [tallies, relations] = partition(shape.counts, (name) =>
+			isCount(shape.model.fields.get(name)),
 		)
+		const seen = (name: string) => !unseen?.has(name)
+		for (const name of tallies.filter(seen)) result[name] = counts[name] ?? 0
+		if (relations.length > 0) {
+			result['_count'] = Object.fromEntries(
+				relations.filter(seen).map((name) => [name, counts[name] ?? 0]),
+			)
+		}
 	}
 	return result
 }
+
+const partition = (
+	names: readonly string[],
+	test: (name: string) => boolean,
+): [string[], string[]] => [
+	names.filter(test),
+	names.filter((name) => !test(name)),
+]

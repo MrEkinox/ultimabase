@@ -77,8 +77,6 @@ const typed = () => [
 		{ data: { title: 'Kiln', isLiked: true } },
 		M,
 	),
-	// @ts-expect-error -- an exists sorts nothing
-	Post.findMany({ orderBy: { isLiked: 'asc' } }, M),
 	// @ts-expect-error -- an exists filters on a boolean
 	Post.findMany({ where: { isLiked: { some: {} } } }, M),
 	// @ts-expect-error -- an exists reads a boolean, shaped by nothing
@@ -224,7 +222,23 @@ describe('an exists', () => {
 		expect(posts).toBe(1)
 	})
 
-	it('refuses what is no boolean, a sort, a count and a write', async () => {
+	it('sorts false first, ascending (D-438)', async () => {
+		const as = asUser({ id: ada })
+		const titles = async (isLiked: 'asc' | 'desc') => {
+			const rows = await Post.findMany(
+				{ orderBy: [{ isLiked }, { title: 'asc' }], select: { title: true } },
+				{ as },
+			)
+			return rows.map((row) => row.title)
+		}
+		expect(await titles('asc')).toStrictEqual(['Mill', 'Loom'])
+		expect(await titles('desc')).toStrictEqual(['Loom', 'Mill'])
+		await expect(
+			read(as, { orderBy: { isLiked: { sort: 'asc', nulls: 'last' } } }),
+		).rejects.toThrow("orderBy.isLiked must be 'asc' or 'desc'.")
+	})
+
+	it('refuses what is no boolean, a count and a write', async () => {
 		const as = asUser({ id: ada })
 		await expect(
 			read(as, { select: { isLiked: { select: { id: true } } } }),
@@ -232,9 +246,6 @@ describe('an exists', () => {
 		await expect(
 			read(as, { where: { isLiked: { some: {} } } }),
 		).rejects.toThrow('where.isLiked must be a boolean.')
-		await expect(read(as, { orderBy: { isLiked: 'asc' } })).rejects.toThrow(
-			'orderBy.isLiked: Post.isLiked is an exists, which sorts nothing.',
-		)
 		await expect(
 			read(as, { select: { _count: { select: { isLiked: true } } } }),
 		).rejects.toThrow('select._count.select.isLiked')

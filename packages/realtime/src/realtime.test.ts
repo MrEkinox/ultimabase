@@ -60,9 +60,13 @@ const Author = defineModel({
 		posts: f.many(() => Post, { inverse: 'author' }),
 		// A count of a model which is not live.
 		members: f.many(() => Member, { inverse: 'author' }),
+		memberCount: f.count(() => Member, { from: 'members' }),
 	}),
 	use: [realtime()],
-}).with({ access: { read: () => true } })
+}).with({
+	access: { read: () => true },
+	relations: { memberCount: { where: ({ where }) => where({}) } },
+})
 /** A user reads the posts of the teams they belong to. */
 const Post = defineModel({
 	name: 'Post',
@@ -231,6 +235,12 @@ const message = async (
 ): Promise<LiveMessage | undefined> => {
 	await vi.waitFor(() => expect(seen).toHaveLength(count))
 	return seen[count - 1]
+}
+
+/** A refusal's issue at `at`. */
+const issue = (at: string) => {
+	const text: unknown = expect.any(String)
+	return { details: { issues: [{ path: [at], message: text }] } }
 }
 
 const titled = (title: string): unknown => expect.objectContaining({ title })
@@ -753,6 +763,15 @@ describe('a viewer', () => {
 		).rejects.toThrow(
 			'Author.members reads Member, which is not live: list realtime() in its use.',
 		)
+		await expect(
+			refused('Author', {
+				first: 1,
+				select: { _count: { select: { members: true } } },
+			}),
+		).rejects.toMatchObject(issue('include._count.members'))
+		await expect(
+			refused('Author', { first: 1, select: { memberCount: true } }),
+		).rejects.toMatchObject(issue('include.memberCount'))
 		await expect(
 			refused('Comment', { first: 1, orderBy: { post: { rank: 'asc' } } }),
 		).rejects.toThrow("A live list sorts by Comment's own fields")

@@ -60,7 +60,7 @@ function aggregated(
 }
 
 /** The values of a row's keys, a key through a relation its target's. */
-function keysOf(
+export function keysOf(
 	reader: Reader,
 	model: string,
 	row: StoredRow,

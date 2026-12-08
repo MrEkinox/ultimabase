@@ -66,7 +66,6 @@ export { InvalidQuery, PublicError, Refused } from './errors.ts'
 export type {
 	DecimalOptions,
 	Enum,
-	Exists,
 	Field,
 	FieldBuilders,
 	InsensitiveOptions,
@@ -79,7 +78,13 @@ export type {
 	SingleOptions,
 	StringOptions,
 } from './fields.ts'
-export type { ExistsOptions, ManyOptions } from './relation-options.ts'
+export type {
+	Count,
+	CountOptions,
+	Exists,
+	ExistsOptions,
+	ManyOptions,
+} from './relation-options.ts'
 export type { OneOf, OneOfOptions } from './one-of-types.ts'
 export type { Hidden } from './field-rules.ts'
 export { defineFunction, defineType } from './define-function.ts'

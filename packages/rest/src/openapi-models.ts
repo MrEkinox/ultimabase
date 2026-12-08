@@ -32,6 +32,7 @@ const upper = (name: string): string =>
 
 const text: Schema = { type: 'string' }
 const flag: Schema = { type: 'boolean' }
+const integer: Schema = { type: 'integer', format: 'int32' }
 
 /** `PageInfo`, `PostEdge` and a connection of its edges. */
 function connectionOf(doc: Doc, name: string, target: string): Schema {
@@ -86,9 +87,10 @@ export function rowOf(doc: Doc, model: string): Schema {
 				required.push(field.name)
 			} else if (field.kind === 'one') {
 				fields[field.name] = orNull(rowOf(doc, field.target))
-			} else if (field.exists) {
-				// Whether its view keeps a row (D-246).
-				fields[field.name] = ruled ? orNull(flag) : flag
+			} else if (field.exists || field.count) {
+				// Whether its view keeps a row (D-246), or how many (D-438).
+				const value = field.exists ? flag : integer
+				fields[field.name] = ruled ? orNull(value) : value
 			} else {
 				const many =
 					doc.api.pagination === 'connection'
@@ -152,9 +154,9 @@ export function fieldsOf(doc: Doc, model: string, select: boolean): Schema {
 				continue
 			}
 			const args = field.kind === 'one' ? argsOf : listArgsOf
-			// An exists takes `true` and no arguments (D-246).
+			// An exists or a count takes `true` and no arguments (D-246, D-438).
 			fields[field.name] =
-				field.kind === 'many' && field.exists
+				field.kind === 'many' && (field.exists || field.count)
 					? flag
 					: { anyOf: [flag, args(doc, field.target)] }
 		}

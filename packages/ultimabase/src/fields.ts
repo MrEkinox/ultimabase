@@ -10,6 +10,9 @@ import type {
 	RelationValue,
 } from './field-rules.ts'
 import type {
+	Count,
+	CountOptions,
+	Exists,
 	ExistsOptions,
 	ManyOptions,
 	OneCheck,
@@ -280,15 +283,6 @@ export interface Many<T, O, U = never> {
 	): Many<T, O> & Declared<R> & Hidden
 }
 
-/** Whether its view keeps a row of the target, `T` (D-246). */
-export interface Exists<T, O> {
-	readonly [fieldType]: {
-		readonly kind: 'exists'
-		readonly target: T
-		readonly options: O
-	}
-}
-
 /**
  * The field builders, which only `defineModel`'s `fields` callback receives:
  * typed by the model's `use`, a field's `.with` takes those plugins' rules
@@ -384,6 +378,14 @@ export interface FieldBuilders<T> {
 		target: M,
 		options: O,
 	) => Exists<M, O>
+	/**
+	 * How many rows of the `many` its `from` names the filter of its
+	 * `.with({ relations })` keeps; with `distinct`, how many keys (D-438).
+	 */
+	readonly count: <M extends object, const O extends CountOptions>(
+		target: M,
+		options: O,
+	) => Count<M, O>
 	/**
 	 * Computed on read by the model's `.with({ virtuals })` (D-151): a
 	 * Standard Schema, or a model or a type behind an arrow, `() => [Image]`.

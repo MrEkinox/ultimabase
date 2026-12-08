@@ -206,7 +206,10 @@ export function selectOf(
 			for (const key of system) select[key] = true
 			continue
 		}
-		if (field.kind === 'scalar' || (field.kind === 'many' && field.exists)) {
+		if (
+			field.kind === 'scalar' ||
+			(field.kind === 'many' && (field.exists || field.count))
+		) {
 			select[name] = true
 			continue
 		}

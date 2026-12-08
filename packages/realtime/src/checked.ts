@@ -88,6 +88,10 @@ export function checked(
 	}
 	for (const name of Object.keys(plan.count ?? {})) {
 		const step = stepOf(models, model, name)
-		if (step !== undefined) live(name, step.target, `${path}._count.${name}`)
+		if (step === undefined) continue
+		// A count field is read by its name, a relation's count in `_count` (D-438).
+		const field = models.get(model)?.get(name)
+		const counted = field?.kind === 'many' && field.count === true
+		live(name, step.target, `${path}.${counted ? '' : '_count.'}${name}`)
 	}
 }

@@ -7,6 +7,7 @@ import { bulkReturns } from './bulk-returns.ts'
 import { calendarDays } from './days.ts'
 import { cases } from './cases.ts'
 import { cascades } from './cascades.ts'
+import { countFields } from './count-fields.ts'
 import { counts } from './counts.ts'
 import { decimals } from './decimals.ts'
 import { distincts } from './distincts.ts'
@@ -68,6 +69,7 @@ export function testAdapter(
 		oneViews(create)
 		oneOfs(create)
 		exists(create)
+		countFields(create)
 		virtuals(create)
 		aggregates(create)
 		groups(create)

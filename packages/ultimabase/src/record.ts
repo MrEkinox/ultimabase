@@ -17,7 +17,8 @@ type Scalar<V = unknown, O = unknown> = {
 		readonly options: O
 	}
 }
-type Relation<K extends 'one' | 'many' | 'exists', T = unknown, O = unknown> = {
+type RelationKind = 'one' | 'many' | 'exists' | 'count'
+type Relation<K extends RelationKind, T = unknown, O = unknown> = {
 	readonly [fieldType]: {
 		readonly kind: K
 		readonly target: T
@@ -367,7 +368,7 @@ export type UpdateData<F, N = never, Operations extends boolean = true> = {
 type Unwritten<F> = ViewKeys<F> | VirtualKeys<F>
 export type ViewKeys<F> = {
 	[K in keyof F]: F[K] extends Relation<
-		'one' | 'many' | 'exists',
+		RelationKind,
 		unknown,
 		{ readonly from: string }
 	>
@@ -395,5 +396,5 @@ export type UniqueKeys<F> = {
 }[keyof F]
 
 export type RelationKeys<F> = {
-	[K in keyof F]: F[K] extends Relation<'one' | 'many' | 'exists'> ? K : never
+	[K in keyof F]: F[K] extends Relation<RelationKind> ? K : never
 }[keyof F]

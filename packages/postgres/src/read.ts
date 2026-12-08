@@ -4,7 +4,6 @@
 import { sql } from './text.ts'
 import type {
 	CountRead,
-	Filter,
 	GroupKey,
 	Lock,
 	Nested,
@@ -14,6 +13,7 @@ import type {
 } from 'ultimabase'
 import type { Reach, Sql } from './filter.ts'
 import { all, Filters } from './filter.ts'
+import { countOf, sortKey } from './keys.ts'
 import { idsAlone, linked } from './ids.ts'
 import type { Catalog, Table } from './names.ts'
 
@@ -165,48 +165,16 @@ export class Compiler {
 		return result
 	}
 
-	/**
-	 * A sort key: a column, through `one` relations, or a count; a row the
-	 * relations do not reach gives `null` (D-134). A relevance is `ts_rank`'s
-	 * (D-148).
-	 */
+	/** A sort or group key (D-134, D-438). */
 	key(
 		table: Table,
 		alias: string,
-		order: Pick<Order, 'field' | 'through' | 'count' | 'relevance'>,
-		steps: NonNullable<Order['through']> = order.through ?? [],
+		order: Pick<
+			Order,
+			'field' | 'through' | 'count' | 'distinct' | 'relevance'
+		>,
 	): Sql {
-		const [step, ...rest] = steps
-		if (order.relevance !== undefined) {
-			return sql`ts_rank(${sql.id(alias, '_search')}, ${this.filters.query(order.relevance)})`
-		}
-		if (step === undefined) {
-			if (order.count === undefined) {
-				return this.filters.column(table, alias, order.field)
-			}
-			return this.count(table, alias, order.field, order.count)
-		}
-		const field = table.fields.get(step.relation)
-		if (field === undefined || field.kind === 'scalar') {
-			throw new Error(`${table.model.name}.${step.relation} is not a relation.`)
-		}
-		const to = this.filters.alias()
-		const reach = this.filters.reach(table, alias, field, to)
-		const where = this.filters.where(field.target, to, step.where)
-		const key = this.key(this.catalog.table(field.target), to, order, rest)
-		return sql`(select ${key} from ${reach.from} where ${reach.on} and ${where} limit 1)`
-	}
-
-	/** The rows of a `many` relation of the row that `where` selects. */
-	private count(table: Table, alias: string, name: string, where: Filter): Sql {
-		const field = table.fields.get(name)
-		if (field === undefined || field.kind === 'scalar') {
-			throw new Error(`${table.model.name}.${name} is not a relation.`)
-		}
-		const to = this.filters.alias()
-		const reach = this.filters.reach(table, alias, field, to)
-		const rows = this.filters.where(field.target, to, where)
-		return sql`(select cast(count(*) as integer) from ${reach.from} where ${reach.on} and ${rows})`
+		return sortKey(this.filters, table, alias, order)
 	}
 
 	/**
@@ -282,9 +250,11 @@ export class Compiler {
 				sql`(select ${row} from ${reach.from} where ${reach.on} and ${where})`,
 			)
 		}
-		const counts = Object.entries(nested.count ?? {}).map(
-			([name, where]) => [name, this.count(table, alias, name, where)] as const,
-		)
+		const counts = Object.entries(nested.count ?? {}).map(([name, where]) => {
+			const distinct = nested.countDistinct?.[name]
+			const counted = countOf(this.filters, table, alias, name, where, distinct)
+			return [name, counted] as const
+		})
 		if (counts.length > 0) pairs.set('_count', object(counts))
 		return object([...pairs])
 	}

@@ -12,6 +12,7 @@ import {
 	GraphQLEnumType,
 	GraphQLID,
 	GraphQLInputObjectType,
+	GraphQLInt,
 	GraphQLList,
 	GraphQLNonNull,
 	GraphQLString,
@@ -226,7 +227,9 @@ export function whereInput(
 									? scalarFilter(registry, model, field)
 									: field.kind === 'many' && field.exists
 										? GraphQLBoolean
-										: relationFilter(registry, field),
+										: field.kind === 'many' && field.count
+											? filter(registry, GraphQLInt, ordered)
+											: relationFilter(registry, field),
 						}
 					}
 					// A `oneOf` by its kind, a kind, or the fields they share (D-247).
@@ -271,7 +274,7 @@ const countOrderBy = (registry: Registry): GraphQLInputObjectType =>
 /**
  * `PostOrderByInput`: scalar fields but json, lists and plugin fields, as
  * the kernel sorts (D-94, D-120, D-122); a `one` relation as its target's,
- * a `many` one by its count (D-134).
+ * a `many` one by its count (D-134), an exists or a count as a value (D-438).
  */
 export function orderByInput(
 	registry: Registry,
@@ -302,9 +305,10 @@ export function orderByInput(
 								}
 							}
 						} else if (field.kind === 'many') {
-							// An exists sorts nothing (D-246).
-							if (!field.exists) {
-								fields[field.name] = { type: countOrderBy(registry) }
+							// An exists and a count sort as a value (D-438).
+							const valued = field.exists === true || field.count === true
+							fields[field.name] = {
+								type: valued ? type : countOrderBy(registry),
 							}
 						} else if (
 							field.type !== 'json' &&

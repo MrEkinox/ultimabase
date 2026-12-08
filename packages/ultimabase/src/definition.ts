@@ -6,6 +6,7 @@ import type { OutputForm } from './exposed-output.ts'
 import type { Manifest } from './plugin.ts'
 import type { Standard } from './validation.ts'
 import { describedBy } from './described.ts'
+import { enumValues, sharedEnums } from './define-enum.ts'
 import { Refused } from './errors.ts'
 import { kindsOf } from './one-of-kinds.ts'
 import { isObject } from './query-where.ts'
@@ -42,8 +43,8 @@ export type FieldDefinition =
 			readonly codec?: Codec
 	  }
 	| {
-			/** `exists` reads whether its `many` view keeps a row (D-246). */
-			readonly kind: 'one' | 'many' | 'exists'
+			/** Views: whether a `many` keeps a row (D-246), and how many (D-438). */
+			readonly kind: 'one' | 'many' | 'exists' | 'count'
 			readonly target: () => unknown
 			readonly options: FieldOptions
 			readonly rules?: object
@@ -316,25 +317,9 @@ function decimal(options?: FieldOptions): object {
 }
 
 const relation =
-	(kind: 'one' | 'many' | 'exists') =>
+	(kind: 'one' | 'many' | 'exists' | 'count') =>
 	(target: () => unknown, options?: FieldOptions): object =>
 		build({ kind, target, options: options ?? {} })
-
-/** The `defineEnum` values, which `enumOf` takes in place of a list. */
-export const sharedEnums: WeakMap<object, Enum> = new WeakMap()
-
-/** An enum's values: strings, each once. */
-export function enumValues(values: unknown, of: string): readonly string[] {
-	const listed: readonly unknown[] = Array.isArray(values) ? values : []
-	const strings = listed.filter((value) => typeof value === 'string')
-	if (strings.length === 0 || strings.length !== listed.length) {
-		throw new Error(`${of} takes a list of strings.`)
-	}
-	if (new Set(strings).size !== strings.length) {
-		throw new Error(`${of} lists a value twice: ${strings.join(', ')}.`)
-	}
-	return strings
-}
 
 function enumOf(values: unknown, options?: FieldOptions): object {
 	const shared = isObject(values) ? sharedEnums.get(values) : undefined
@@ -362,6 +347,7 @@ export const fieldBuilders: object = Object.freeze({
 	one: relation('one'),
 	many: relation('many'),
 	exists: relation('exists'),
+	count: relation('count'),
 	oneOf: (targets: unknown, options?: FieldOptions): object =>
 		build({ kind: 'oneOf', targets: kindsOf(targets), options: options ?? {} }),
 	virtual: (output: unknown, options?: FieldOptions): object =>

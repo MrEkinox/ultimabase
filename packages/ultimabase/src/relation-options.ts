@@ -1,7 +1,8 @@
 // A relation's options (D-37, D-54, D-151, D-220, D-236, D-237, D-240,
-// D-242, D-246, D-248).
+// D-242, D-246, D-248), and the views read as a value (D-246, D-438).
 import type { Described } from './described.ts'
 import type { DefaultFunction } from './fields.ts'
+import type { fieldType } from './symbols.ts'
 
 /** What shapes a `one` relation (D-37, D-54), or a `one` view (D-240). */
 export type OneOptions = Described & (StoredOne | OneView)
@@ -99,4 +100,32 @@ export type ExistsOptions = Described & {
 	 * says they exist, and `beforeFind` still narrows (D-359).
 	 */
 	readonly readRule?: false
+}
+
+/** Whether its view keeps a row of the target, `T` (D-246). */
+export interface Exists<T, O> {
+	readonly [fieldType]: {
+		readonly kind: 'exists'
+		readonly target: T
+		readonly options: O
+	}
+}
+
+/**
+ * What shapes a `count` view (D-438): `from` names this other `many` of the
+ * model, whose rows its filter keeps; `distinct`, the target's fields whose
+ * different values it counts in place of the rows.
+ */
+export type CountOptions = Described & {
+	readonly from: string
+	readonly distinct?: readonly [string, ...string[]]
+}
+
+/** How many rows of the target, `T`, its view keeps (D-438). */
+export interface Count<T, O> {
+	readonly [fieldType]: {
+		readonly kind: 'count'
+		readonly target: T
+		readonly options: O
+	}
 }

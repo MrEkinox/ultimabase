@@ -3,6 +3,7 @@
 import { sql } from './text.ts'
 import type { Condition, Filter, SchemaField } from 'ultimabase'
 import { compares, jsonPath } from './json-filter.ts'
+import { countOf } from './keys.ts'
 import type { Sql } from './logic.ts'
 import { all, any, pattern } from './logic.ts'
 import type { Catalog, Kind, Table } from './names.ts'
@@ -192,6 +193,12 @@ export class Filters {
 		field: Relation,
 		condition: Condition,
 	): Sql {
+		if (condition.count !== undefined) {
+			// The count compared by the number operators (D-438).
+			const { count: where, distinct, ...compare } = condition
+			const counted = countOf(this, table, alias, field.name, where, distinct)
+			return this.compare(counted, 'number', compare)
+		}
 		const parts: Sql[] = []
 		const exists = (filter: Filter) =>
 			this.keyed(table, alias, field, filter) ??

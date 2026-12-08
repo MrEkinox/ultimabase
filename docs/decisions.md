@@ -16895,7 +16895,7 @@ const myLike = post?.myLike ?? null
 
 ## D-246: `f.exists` reads whether a view keeps a row
 
-Amended by D-359.
+Amended by D-359 and D-438.
 
 Choice: completes D-151 and D-244.
 
@@ -26597,3 +26597,175 @@ Example:
         items: { delete: [{ id: itemId, quantity: { lte: 1 } }] },
       },
     })
+
+## D-438: `f.count` reads how many rows a view keeps
+
+Choice: completes D-134, D-151 and D-421; amends D-246 point 5.
+
+1. `reportCount: f.count(() => Report, { from: 'reports' })` declares a
+   view (D-151) that reads how many rows its filter keeps of the `many`
+   that `from` names, as `f.exists` reads whether it keeps one (D-246). It
+   takes its filter in `.with({ relations })`, as every view does (D-151),
+   `where({})` to count every row; the filter may read `caller` and
+   `viewer`. `distinct: ['reporter']` counts the different values of those
+   fields instead, a tuple of them for several: the fields `Model.count`'s
+   `distinct` takes on the target (D-421), a row with no value counting as
+   one key, a `one` target the caller cannot read as none.
+2. A read names it in `select` or `include` with `true`. It reads an
+   integer, `0` without a row, never `null`.
+3. A `where` takes it with the integer operators: `equals` (or the number
+   alone), `not`, `in`, `notIn`, `lt`, `lte`, `gt` and `gte`.
+4. `orderBy` sorts by it, `{ reportCount: 'desc' }`, with no `nulls`: it is
+   never `null`. An exists sorts too, now, as a count of no key, `0` or
+   `1`: ascending, `false` before `true`.
+5. The target's read rule and `beforeFind` select the rows it counts, as
+   on any relation (D-86): it has no `readRule` option. A `distinct` field
+   with a read rule fails `app.start()`: every caller but Master would be
+   refused it (D-421 point 3).
+6. No data writes it; `_count`, `aggregate`, `groupBy` and a query's
+   `distinct` do not take it.
+7. A `where` or an `orderBy` on it counts no level of `maxDepth`: its
+   declaration fixes the rows it counts, which no request can nest, as an
+   exists in a `where`. The relations a sort goes through to reach it count,
+   as any sort's do (D-134 point 7). A live query follows it as it follows
+   an exists, and its `distinct` keys as a live `count` follows them (D-421
+   point 6), the target of a `one` key included: its read rule decides
+   which rows count as the `null` key.
+8. GraphQL serves it as `reportCount: Int!`, filters it with `IntFilter`
+   and sorts it with `SortOrder`, and sorts an exists the same way; REST
+   takes it in `select`, `include`, `where` and `orderBy`, and OpenAPI
+   types it `integer`.
+9. The adapter contract gains the count of a `where`: a `many` relation's
+   condition takes `count`, the filter of the rows counted, with the number
+   operators comparing the count. `distinct`, the keys of `groupBy`, goes
+   beside `count` in a condition and in an `Order`, and the read's
+   `distinct` names them per count of its `count`. The conformance suite
+   covers each.
+
+Why: a list shows how many reports, likes or members each row has, and
+filters and sorts on that number. Today an application keeps it in a
+column that hooks recount on every write to the child model: a lock and a
+query per count each time, a hook for each path that changes it (create,
+delete, cascade, a row moved, a `setNull` key), and a distinct count that
+no `increment` keeps. `_count` reads it, but neither filters on it nor
+counts distinct keys, and each read repeats the relation's filter.
+
+Limit: as a sort by `_count` (D-134), a filter or a sort on it counts the
+related rows of every row the other filters keep; no index holds the
+count. On PostgreSQL, cases of ten reports each, filtered on their status
+and their count, then sorted by it:
+
+| Cases   | Reports   | Open | Stored column | `f.count` | Page, count selected only |
+| ------- | --------- | ---- | ------------- | --------- | ------------------------- |
+| 10,000  | 100,000   | 20 % | 0.9 ms        | 76.9 ms   | 12.4 ms                   |
+| 100,000 | 1,000,000 | 20 % | 0.9 ms        | 736.8 ms  | 56.7 ms                   |
+| 100,000 | 1,000,000 | 2 %  | 1.0 ms        | 175.8 ms  | 54.3 ms                   |
+
+Selecting it on a page costs one count per row of the page. A list too
+long to count on each read keeps a stored column, which #328 may derive.
+
+Implicit choices:
+
+- An exists sorts `false` first ascending, as PostgreSQL sorts booleans.
+- `distinct` is declared on the field, not given per read: a read of the
+  field takes `true`, as an exists does. Its type is a list of strings,
+  checked at `app.start()` against the target's fields.
+- `aggregate`, `groupBy` and a query's `distinct` refuse it as they refuse
+  any relation, with the same error.
+- A filter or a sort on it adds no level of `maxDepth` (point 7).
+
+Rejected:
+
+- `_count` in `where`, as Prisma lacks and #415 asks: the filter repeated
+  on each read, and no `distinct`.
+- A stored column the kernel keeps in sync (#328): a second copy of the
+  rows, which a concurrent write or a cascade can leave behind.
+- `readRule: false`, as an exists takes (D-359): a count tells more than
+  one bit of rows the caller cannot read.
+
+Example:
+
+Before:
+
+```ts
+const Case = defineModel({
+	name: 'Case',
+	fields: (f) => ({
+		status: f.string(),
+		reports: f.many(() => Report, { inverse: 'case' }),
+		reportCount: f.number({ integer: true, default: 0 }),
+		reporterCount: f.number({ integer: true, default: 0 }),
+	}),
+})
+
+const recount = async (caseId: string) => {
+	const ofCase = { case: { is: { id: caseId } } }
+	await Case.update(
+		{
+			where: { id: caseId },
+			data: {
+				reportCount: await Report.count({ where: ofCase }, M),
+				reporterCount: await Report.count(
+					{ where: ofCase, distinct: ['reporter'] },
+					M,
+				),
+			},
+		},
+		M,
+	)
+}
+Report.with({
+	hooks: {
+		afterCreate: ({ record }) => recount(record.case.id),
+		afterDelete: ({ record }) => recount(record.case.id),
+	},
+})
+```
+
+After:
+
+```ts
+const Case = defineModel({
+	name: 'Case',
+	fields: (f) => ({
+		status: f.string(),
+		reports: f.many(() => Report, { inverse: 'case' }),
+		reportCount: f.count(() => Report, { from: 'reports' }),
+		reporterCount: f.count(() => Report, {
+			from: 'reports',
+			distinct: ['reporter'],
+		}),
+	}),
+}).with({
+	relations: {
+		reportCount: { where: ({ where }) => where({}) },
+		reporterCount: { where: ({ where }) => where({}) },
+	},
+})
+
+const queue = await Case.findMany(
+	{
+		where: { status: 'open', reporterCount: { gte: 3 } },
+		orderBy: { reportCount: 'desc' },
+		select: { id: true, reportCount: true, reporterCount: true },
+	},
+	{ as: caller },
+)
+```
+
+```graphql
+query {
+	cases(
+		where: { status: { equals: "open" }, reporterCount: { gte: 3 } }
+		orderBy: { reportCount: desc }
+	) {
+		edges {
+			node {
+				id
+				reportCount
+				reporterCount
+			}
+		}
+	}
+}
+```
