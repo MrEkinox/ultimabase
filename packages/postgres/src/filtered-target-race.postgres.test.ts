@@ -69,10 +69,16 @@ for (const url of urls) {
 		let app: ReturnType<typeof defineApp>
 		let other: Client
 		let watcher: Client
+		let statements = 0
 		beforeEach(async () => {
 			schema = `t_${randomUUID().replaceAll('-', '')}`
 			await run(url, `create schema "${schema}"`)
-			const database = createAdapter({ url: inSchema(url, schema) })
+			const database = createAdapter({
+				url: inSchema(url, schema),
+				log: () => {
+					statements += 1
+				},
+			})
 			app = defineApp({
 				database,
 				models: [Order, Ticket, Club, Member],
@@ -182,6 +188,21 @@ for (const url of urls) {
 			)
 			await other.query('commit')
 			expect(await removal).toBe('NOT_FOUND')
+		})
+
+		it('locks its row first only when a filter reads other rows', async () => {
+			const { id } = await Club.create({ data: { name: 'c' } }, M)
+			const sent = async (where: object) => {
+				const before = statements
+				await Club.update({ where: { id, ...where }, data: { name: 'c' } }, M)
+				return statements - before
+			}
+			// Its own fields, inside OR and NOT: one statement, as before D-439.
+			expect(await sent({ OR: [{ name: 'c' }, { NOT: { name: 'd' } }] })).toBe(
+				1,
+			)
+			// A count inside AND: begin, the lock, the update and commit.
+			expect(await sent({ AND: [{ memberCount: 0 }] })).toBe(4)
 		})
 	})
 }

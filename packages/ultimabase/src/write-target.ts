@@ -118,8 +118,7 @@ export async function targets(
 	const { models, model, scope } = context
 	const all = await planned(scope, () => {
 		const given = found.get('where')
-		const filtered = store !== undefined
-		const unique = uniqueWhere(models, model, given, 'where', scope, filtered)
+		const unique = uniqueWhere(models, model, given, 'where', scope, !!store)
 		const names = targetNames(model, given, true) ?? []
 		const keys = Object.entries(isObject(given) ? given : {})
 		const alone = keys.filter(([key]) => names.includes(key))
@@ -128,12 +127,13 @@ export async function targets(
 				? uniqueWhere(models, model, Object.fromEntries(alone), 'where', scope)
 				: unique
 		const where = and(unique, scope.readable(model.name, operation))
-		// A key not of the row's own fields may read other rows (D-439).
-		const others = keys.some(
-			([key]) =>
-				!names.includes(key) && model.fields.get(key)?.kind !== 'scalar',
-		)
-		return { unique, targetOnly, where, others }
+		const reads = (part: unknown): boolean =>
+			Object.entries(isObject(part) ? part : {}).some(([key, value]) =>
+				['AND', 'OR', 'NOT'].includes(key)
+					? [value].flat().some(reads)
+					: !names.includes(key) && model.fields.get(key)?.kind !== 'scalar',
+			)
+		return { unique, targetOnly, where, others: reads(given) }
 	})
 	if (all.others && store !== undefined) {
 		const read = { model: model.name, where: all.targetOnly, take: 1 }
