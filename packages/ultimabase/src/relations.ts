@@ -165,6 +165,10 @@ export class Relations {
 		if (field.kind === 'one' && !viewerViews.has(field)) {
 			return viewFilters.get(field)
 		}
+		// A view read as a value with no filter reads its `many`'s (D-441).
+		const own = !valued(field) || isFiltered(model, field.name)
+		const many = own ? undefined : model.fields.get(field.from ?? '')
+		if (many?.kind === 'many') return this.filter(model, many)
 		const key = `${model.name}.${field.name}`
 		const known = this.filters.get(key)
 		if (known === pending) {
