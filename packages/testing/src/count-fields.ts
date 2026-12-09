@@ -33,8 +33,7 @@ const Desk = defineModel({
 	access: allow.public,
 	relations: {
 		openCount: { where: ({ where }) => where({ open: true }) },
-		agentCount: { where: ({ where }) => where({}) },
-		topicCount: { where: ({ where }) => where({}) },
+		// agentCount and topicCount count every ticket: no filter.
 	},
 })
 

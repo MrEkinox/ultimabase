@@ -38,7 +38,7 @@ const isView = (field: FieldInfo | undefined): boolean =>
 
 /**
  * Stops startup on a filter that names no `many` nor view of the model, or
- * on a view without one (D-151, D-240).
+ * on a `many` or `one` view without one (D-151, D-240, D-438).
  */
 export function checkRelations(model: ModelInfo): void {
 	for (const [name, rule] of Object.entries(relationsOf(model))) {
@@ -52,7 +52,8 @@ export function checkRelations(model: ModelInfo): void {
 		}
 	}
 	for (const field of model.fields.values()) {
-		if (isView(field) && !isFiltered(model, field.name)) {
+		const whole = field.kind === 'many' && (field.exists || field.count)
+		if (!whole && isView(field) && !isFiltered(model, field.name)) {
 			throw new Refused(
 				`${model.name}.${field.name} is a view; filter it in .with({ relations }).`,
 			)

@@ -57,8 +57,7 @@ const Case = defineModel({
 	relations: {
 		openCount: { where: ({ where }) => where({ open: true }) },
 		hasOpen: { where: ({ where }) => where({ open: true }) },
-		reporterCount: { where: ({ where }) => where({}) },
-		pairCount: { where: ({ where }) => where({}) },
+		// reporterCount and pairCount count every report: no filter (#433).
 	},
 })
 

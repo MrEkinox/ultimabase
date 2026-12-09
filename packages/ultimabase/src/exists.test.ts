@@ -44,6 +44,8 @@ const Post = defineModel({
 		likes: f.many(() => Like, { inverse: 'post' }),
 		isLiked: f.exists(() => Like, { from: 'likes' }),
 		hasHidden: f.exists(() => Like, { from: 'likes' }),
+		// No filter: whether the post has a like the caller reads (#433).
+		hasLikes: f.exists(() => Like, { from: 'likes' }),
 	}),
 }).with({
 	access: allow.public,
@@ -166,6 +168,11 @@ describe('an exists', () => {
 		expect(await read(asUser({ id: ada }), hidden)).toStrictEqual([
 			{ title: 'Loom', hasHidden: false },
 			{ title: 'Mill', hasHidden: false },
+		])
+		const any = { select: { title: true, hasLikes: true } }
+		expect(await read(asUser({ id: eve }), any)).toStrictEqual([
+			{ title: 'Loom', hasLikes: true },
+			{ title: 'Mill', hasLikes: false },
 		])
 	})
 
@@ -290,16 +297,14 @@ const start = async (
 }
 
 describe('the start of an exists', () => {
-	it('takes a many it names and a filter', async () => {
+	it('takes a many it names, and a filter if any', async () => {
 		await expect(start({ from: 'votes' })).resolves.toBeUndefined()
+		await expect(start({ from: 'votes' }, false)).resolves.toBeUndefined()
 		await expect(start({})).rejects.toThrow(
 			'Story.voted: an exists names its many with from.',
 		)
 		await expect(start({ from: 'story' })).rejects.toThrow(
 			"Story.voted: from 'story' is not a many relation.",
-		)
-		await expect(start({ from: 'votes' }, false)).rejects.toThrow(
-			'Story.voted is a view; filter it in .with({ relations }).',
 		)
 	})
 })
