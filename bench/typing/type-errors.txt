@@ -43,7 +43,7 @@ prototype/example/checks.ts: a filter value has the field's type.
 TS2322: Type 'number' is not assignable to type 'string'.
 
 prototype/example/checks.ts: `findUnique` takes `id` or a unique field only.
-TS2322: Type '{ title: string; }' is not assignable to type '{ readonly id: string; } & Omit<Where<{ readonly title: Field<string, StringOptions, never, never, string, false, never> & { readonly [declaredRecord]: { ...; }; } & Hidden; ... 7 more ...; readonly tags: Many<...>; } & { ...; }>, "id">'.
+TS2322: Type '{ title: string; }' is not assignable to type '{ readonly id: string; } & { readonly author?: ({ readonly is?: Where<{ readonly email: Field<string, { readonly unique: true; }, never, never, string, false, never> & Hidden; readonly role: Field<"editor" | "reader", ... 5 more ..., never>; readonly posts: Many<...>; readonly reviewed: Many<...>; readonly manager: ...'.
   Property 'id' is missing in type '{ title: string; }' but required in type '{ readonly id: string; }'.
 
 prototype/example/checks.ts: a required field without default is required on create.
@@ -171,7 +171,7 @@ TS2322: Type '{ slug: string; }' is not assignable to type 'CreateData<{ readonl
 
 prototype/example/defaults-indexes.ts: every field of the index is needed
 TS2322: Type '{ author: string; }' is not assignable to type 'TargetWhere<{ readonly author: One<() => ModelOf<"User", { readonly email: Field<string, { readonly unique: true; }, never, never, string, false, never> & Hidden; readonly role: Field<"editor" | "reader", ... 5 more ..., never>; readonly posts: Many<...>; readonly reviewed: Many<...>; readonly manager: One<...>; rea...'.
-  Type '{ author: string; }' is not assignable to type '{ readonly id: string; } & Omit<Where<{ readonly author: One<() => ModelOf<"User", { readonly email: Field<string, { readonly unique: true; }, never, never, string, false, never> & Hidden; ... 4 more ...; readonly invitedBy: One<...>; }, readonly [...], readonly [...]>, { ...; }, never>; ... 5 more ...; readonly met...'.
+  Type '{ author: string; }' is not assignable to type '{ readonly id: string; } & { readonly author?: ({ readonly is?: Where<{ readonly email: Field<string, { readonly unique: true; }, never, never, string, false, never> & Hidden; readonly role: Field<"editor" | "reader", ... 5 more ..., never>; readonly posts: Many<...>; readonly reviewed: Many<...>; readonly manager: ...'.
     Property 'id' is missing in type '{ author: string; }' but required in type '{ readonly id: string; }'.
 
 prototype/example/defaults-indexes.ts: upsert takes no field beyond the index's
@@ -180,12 +180,12 @@ TS2322: Type '"Hello"' is not assignable to type '"Hello" & { readonly error: "'
 
 prototype/example/defaults-indexes.ts: filters alone are no target
 TS2322: Type '{ title: string; }' is not assignable to type 'TargetWhere<{ readonly author: One<() => ModelOf<"User", { readonly email: Field<string, { readonly unique: true; }, never, never, string, false, never> & Hidden; readonly role: Field<"editor" | "reader", ... 5 more ..., never>; readonly posts: Many<...>; readonly reviewed: Many<...>; readonly manager: One<...>; rea...'.
-  Type '{ title: string; }' is not assignable to type '{ readonly id: string; } & Omit<Where<{ readonly author: One<() => ModelOf<"User", { readonly email: Field<string, { readonly unique: true; }, never, never, string, false, never> & Hidden; ... 4 more ...; readonly invitedBy: One<...>; }, readonly [...], readonly [...]>, { ...; }, never>; ... 5 more ...; readonly met...'.
+  Type '{ title: string; }' is not assignable to type '{ readonly id: string; } & { readonly author?: ({ readonly is?: Where<{ readonly email: Field<string, { readonly unique: true; }, never, never, string, false, never> & Hidden; readonly role: Field<"editor" | "reader", ... 5 more ..., never>; readonly posts: Many<...>; readonly reviewed: Many<...>; readonly manager: ...'.
     Property 'id' is missing in type '{ title: string; }' but required in type '{ readonly id: string; }'.
 
 prototype/example/defaults-indexes.ts: a non-unique index is not a target
 TS2322: Type '{ lang: string; title: string; }' is not assignable to type 'TargetWhere<{ readonly author: One<() => ModelOf<"User", { readonly email: Field<string, { readonly unique: true; }, never, never, string, false, never> & Hidden; readonly role: Field<"editor" | "reader", ... 5 more ..., never>; readonly posts: Many<...>; readonly reviewed: Many<...>; readonly manager: One<...>; rea...'.
-  Type '{ lang: string; title: string; }' is not assignable to type '{ readonly id: string; } & Omit<Where<{ readonly author: One<() => ModelOf<"User", { readonly email: Field<string, { readonly unique: true; }, never, never, string, false, never> & Hidden; ... 4 more ...; readonly invitedBy: One<...>; }, readonly [...], readonly [...]>, { ...; }, never>; ... 5 more ...; readonly met...'.
+  Type '{ lang: string; title: string; }' is not assignable to type '{ readonly id: string; } & { readonly author?: ({ readonly is?: Where<{ readonly email: Field<string, { readonly unique: true; }, never, never, string, false, never> & Hidden; readonly role: Field<"editor" | "reader", ... 5 more ..., never>; readonly posts: Many<...>; readonly reviewed: Many<...>; readonly manager: ...'.
     Property 'id' is missing in type '{ lang: string; title: string; }' but required in type '{ readonly id: string; }'.
 
 prototype/example/defaults-indexes.ts: a relation is targeted by its id
