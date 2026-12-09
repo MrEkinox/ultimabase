@@ -270,6 +270,9 @@ describe('an aggregate over GraphQL', () => {
 		expect(await names('{ firstTitle: { startsWith: "P" } }')).toBe('Cy')
 		expect(await names('{ spent: { gte: "3" } }')).toBe('Ada')
 		expect(await names('{ longest: { equals: null } }')).toBe('Bob,Cy')
+		// A date operand is a `Date`, kept whole on its way to the kernel.
+		const after = '{ lastNote: { gt: "2000-01-01T00:00:00Z" } }'
+		expect(await names(after)).toBe('Ada,Bob,Cy')
 	})
 
 	it('sorts by its value', async () => {
