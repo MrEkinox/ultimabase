@@ -860,9 +860,10 @@ nested more than 32 levels deep.`
   `date`, `id`, `createdAt` or `updatedAt` for `f.min` and `f.max`. A list, a
   `json`, a relation or a field with a read rule stops startup.
 - Its filter in `.with({ relations })` is optional: without one, it aggregates
-  the rows the `many` reads, its own filter included. The target's read rule and `beforeFind` select the
-  rows; `readRule: false` takes the rows the read rule hides too, so a minimum
-  or a maximum then shows a value of a row its caller cannot read.
+  the rows the `many` reads, its own filter included. The target's read rule
+  and `beforeFind` select the rows; `readRule: false` takes the rows the read
+  rule hides too, so a minimum or a maximum then shows a value of a row its
+  caller cannot read.
 - An aggregate is not written, and `_count`, `aggregate`, `groupBy` and a
   query's `distinct` do not take it. Over GraphQL and REST, it has its value's
   type, nullable: a sum of numbers and an average are a `Float`, a sum of
