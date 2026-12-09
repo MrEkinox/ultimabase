@@ -9031,7 +9031,7 @@ type Mutation {
 
 ## D-151: Filtered relations and virtual fields
 
-Amended by D-180, D-184, D-216, D-238, D-240.
+Amended by D-180, D-184, D-216, D-238, D-240, D-438.
 
 Choice: completes D-37, D-44 and D-109; amends D-42.
 
@@ -26607,14 +26607,17 @@ Example:
 
 ## D-438: `f.count` reads how many rows a view keeps
 
-Choice: completes D-134, D-151 and D-421; amends D-246 point 5.
+Choice: completes D-134 and D-421; amends D-151 point 3 and D-246 points 1
+and 5.
 
 1. `reportCount: f.count(() => Report, { from: 'reports' })` declares a
    view (D-151) that reads how many rows its filter keeps of the `many`
    that `from` names, as `f.exists` reads whether it keeps one (D-246). It
-   takes its filter in `.with({ relations })`, as every view does (D-151),
-   `where({})` to count every row; the filter may read `caller` and
-   `viewer`. `distinct: ['reporter']` counts the different values of those
+   takes its filter in `.with({ relations })`, as every view does (D-151);
+   the filter may read `caller` and `viewer`. Unlike a `many` or a `one`
+   view, a count or an exists may have none, and reads every row of its
+   `many` then: unfiltered, it is still a question its `many` does not
+   answer, and the most common one (#433). `distinct: ['reporter']` counts the different values of those
    fields instead, a tuple of them for several: the fields `Model.count`'s
    `distinct` takes on the target (D-421), a row with no value counting as
    one key, a `one` target the caller cannot read as none.
@@ -26743,11 +26746,6 @@ const Case = defineModel({
 			distinct: ['reporter'],
 		}),
 	}),
-}).with({
-	relations: {
-		reportCount: { where: ({ where }) => where({}) },
-		reporterCount: { where: ({ where }) => where({}) },
-	},
 })
 
 const queue = await Case.findMany(

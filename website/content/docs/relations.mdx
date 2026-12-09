@@ -530,8 +530,10 @@ other member, and `null` for anyone else, Master included.
 An exists, declared with `f.exists(target, { from })`, reads whether a view
 keeps a row: `hasVoted` above reads `true` once the caller voted, and `false`
 otherwise. Its filter is given in `.with({ relations })` as a `many` view's,
-`viewer` included. `where: { hasVoted: true }` keeps the rows whose view keeps
-a row, `false` those whose view keeps none.
+`viewer` included; without one, it reads whether the `many` keeps any row.
+
+`where: { hasVoted: true }` keeps the rows whose view keeps a row, `false`
+those whose view keeps none.
 
 An exists counts only the rows the caller can read.
 `hasBlockedMe: f.exists(() => Block, { from: 'sentBlocks', readRule: false })`,
@@ -545,8 +547,9 @@ trash's, still applies.
 
 A count, declared with `f.count(target, { from })`, reads how many rows a view
 keeps: `releasedCount` above counts the released volumes, `0` for none. Its
-filter is given in `.with({ relations })` as a view's; `where({})` counts every
-row. A `where` takes it with the number operators, and `orderBy` sorts by it:
+filter is given in `.with({ relations })` as a view's; without one, it counts
+every row of the `many`. A `where` takes it with the number operators, and
+`orderBy` sorts by it:
 
 <include cwd meta='title="src/shapes.test.ts"'>
 	../examples/relations/src/shapes.test.ts#count-read
@@ -792,6 +795,8 @@ nested more than 32 levels deep.`
 - The target's read rule applies: a row the caller cannot read is not
   counted, unless the exists takes `readRule: false`. A `many` or `one` view,
   which returns rows, refuses `readRule`.
+- Its filter in `.with({ relations })` is optional, unlike a `many` or `one`
+  view's: without one, it reads whether the `many` keeps a row.
 - An exists is not written and is not in `_count`. It sorts `false` before
   `true`. Over GraphQL it is a `Boolean!`, over REST a `boolean`.
 
@@ -801,6 +806,8 @@ nested more than 32 levels deep.`
   `null`.
 - `where` takes `equals` (or the number alone), `not`, `in`, `notIn`, `lt`,
   `lte`, `gt` and `gte`. `orderBy` takes `'asc'` or `'desc'`.
+- Its filter in `.with({ relations })` is optional, unlike a `many` or `one`
+  view's: without one, it counts every row of the `many`.
 - The target's read rule and `beforeFind` select the rows it counts. A count
   takes no `readRule`, and a `distinct` field with a read rule stops startup.
 - A count is not written, and `_count`, `aggregate`, `groupBy` and a query's
