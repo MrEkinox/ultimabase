@@ -176,7 +176,9 @@ type OneViewFilter<T> = {
 export type RelationFilters<F> = {
 	readonly [
 		K in keyof F as F[K] extends {
-			readonly [fieldType]: { readonly kind: 'many' | 'exists' | 'count' }
+			readonly [fieldType]: {
+				readonly kind: 'many' | 'exists' | 'count' | 'aggregate'
+			}
 		}
 			? K
 			: F[K] extends OneView
@@ -241,7 +243,14 @@ export interface Model<N extends string, F, P, W, X = never> extends Queries<
 export type FieldShape = {
 	readonly [fieldType]: {
 		readonly kind:
-			'scalar' | 'one' | 'oneOf' | 'many' | 'exists' | 'count' | 'virtual'
+			| 'scalar'
+			| 'one'
+			| 'oneOf'
+			| 'many'
+			| 'exists'
+			| 'count'
+			| 'aggregate'
+			| 'virtual'
 		readonly options: object
 	}
 }
@@ -316,7 +325,7 @@ type StoredManyKeys<F> = {
 // D-240).
 type FromCheck<X, A> = X extends {
 	readonly [fieldType]: {
-		readonly kind: 'one' | 'many' | 'exists' | 'count'
+		readonly kind: 'one' | 'many' | 'exists' | 'count' | 'aggregate'
 		readonly options: { readonly from: infer R }
 	}
 }

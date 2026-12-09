@@ -22,6 +22,7 @@ import type { OneOfInfo } from './one-of-schema.ts'
 import { facing, oneOfOf } from './one-of-schema.ts'
 import { oneSidedOf } from './one-sided.ts'
 import { checkOneViews, oneViewField } from './one-views.ts'
+import type { ViewKind } from './relations.ts'
 import { checkRelations, isFiltered, viewField } from './relations.ts'
 import { checkCounts } from './count-view.ts'
 import { checkIndexes, checkSearch } from './schema-indexes.ts'
@@ -174,8 +175,11 @@ function schemaField(model: ModelInfo, field: FieldInfo): SchemaField {
 	return { ...schema, filtered: true }
 }
 
-const viewKind = (kind: string): 'many' | 'exists' | 'count' =>
-	kind === 'exists' || kind === 'count' ? kind : 'many'
+/** What a `many` view reads: its rows, or a value of them (D-246, D-438, D-440). */
+function viewKind(field: FieldDefinition): ViewKind {
+	if (field.kind === 'exists' || field.kind === 'count') return field.kind
+	return field.kind === 'aggregate' ? (field.operation ?? 'many') : 'many'
+}
 
 const whose = (owner: string | undefined): string =>
 	owner === undefined ? 'models lists' : `${owner}.models lists`
@@ -272,7 +276,7 @@ export function resolve(
 				typeof from !== 'string'
 			) {
 				throw new Refused(
-					`${model}.${name}: ${field.kind === 'exists' ? 'an exists' : 'a count'} names its many with from.`,
+					`${model}.${name}: ${field.kind === 'exists' ? 'an exists' : field.kind === 'count' ? 'a count' : 'an aggregate'} names its many with from.`,
 				)
 			}
 			const link = { model, name, field, target }
@@ -303,7 +307,7 @@ export function resolve(
 		const source = linkOf(views, model, from) ? 'view' : relationOf(model, from)
 		return field.kind === 'one'
 			? oneViewField(read, from, source)
-			: viewField(read, from, source, viewKind(field.kind))
+			: viewField(read, from, source, viewKind(field))
 	}
 	const models = new Map<string, ModelInfo>()
 	const byValue = new Map<object, ModelInfo>()

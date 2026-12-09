@@ -5,6 +5,7 @@ import type { Schema } from './openapi.ts'
 import { described, objectOf } from './openapi.ts'
 import type { Doc } from './openapi-inputs.ts'
 import { searched } from './openapi-inputs.ts'
+import { valued } from './views.ts'
 
 /** `PostOrderByInput`, an object or a list of them (D-94, D-134). */
 export function orderByOf(doc: Doc, model: string): Schema {
@@ -28,8 +29,8 @@ export function orderByOf(doc: Doc, model: string): Schema {
 					fields[field.name] = orderByOf(doc, field.target)
 				}
 			} else if (field.kind === 'many') {
-				// An exists and a count sort as a value (D-438).
-				if (field.exists || field.count) {
+				// A view read as a value sorts as one (D-438, D-440).
+				if (valued(field)) {
 					fields[field.name] = order
 					continue
 				}

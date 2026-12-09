@@ -1,5 +1,6 @@
 // An `exists` (D-246) and a count (D-438) over REST: read, filtered and
-// sorted as a boolean and an integer, in no data input.
+// sorted as a boolean and an integer, in no data input. An aggregate (D-440)
+// as its value, `null` without one.
 import { allow, defineModel, memory } from 'ultimabase'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { rest } from './index.ts'
@@ -13,12 +14,26 @@ const Writer = defineModel({
 		notes: f.many(() => Note, { inverse: 'writer' }),
 		hasPinned: f.exists(() => Note, { from: 'notes' }),
 		pinnedCount: f.count(() => Note, { from: 'notes' }),
+		words: f.sum(() => Note, { from: 'notes', field: 'words' }),
+		meanWords: f.avg(() => Note, { from: 'notes', field: 'words' }),
+		longest: f.max(() => Note, { from: 'notes', field: 'words' }),
+		firstTitle: f.min(() => Note, { from: 'notes', field: 'title' }),
+		spent: f.sum(() => Note, { from: 'notes', field: 'price' }),
+		lastNote: f.max(() => Note, { from: 'notes', field: 'createdAt' }),
+		firstId: f.min(() => Note, { from: 'notes', field: 'id' }),
 	}),
 }).with({
 	access: allow.public,
 	relations: {
 		hasPinned: { where: ({ where }) => where({ pinned: true }) },
 		pinnedCount: { where: ({ where }) => where({ pinned: true }) },
+		words: { where: ({ where }) => where({}) },
+		meanWords: { where: ({ where }) => where({}) },
+		longest: { where: ({ where }) => where({}) },
+		firstTitle: { where: ({ where }) => where({}) },
+		spent: { where: ({ where }) => where({}) },
+		lastNote: { where: ({ where }) => where({}) },
+		firstId: { where: ({ where }) => where({}) },
 	},
 })
 
@@ -28,6 +43,8 @@ const Note = defineModel({
 	fields: (f) => ({
 		title: f.string(),
 		pinned: f.boolean({ default: false }),
+		words: f.number({ integer: true, optional: true }),
+		price: f.decimal({ precision: 8, scale: 2, optional: true }),
 		writer: f.one(() => Writer),
 	}),
 }).with({ access: allow.public })
@@ -36,7 +53,10 @@ let running: Awaited<ReturnType<typeof started>>
 beforeAll(async () => {
 	running = await started({}, memory(), [], [Writer, Note])
 	const notes = {
-		Ada: [{ title: 'Top', pinned: true }, { title: 'Other' }],
+		Ada: [
+			{ title: 'Top', pinned: true, words: 10, price: '1.50' },
+			{ title: 'Other', words: 4, price: '2.25' },
+		],
 		Bob: [{ title: 'Draft' }],
 		Cy: [
 			{ title: 'One', pinned: true },
@@ -60,6 +80,7 @@ const nodes = async (params: Record<string, unknown>): Promise<unknown> => {
 }
 
 const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` })
+const nullable = (schema: object) => ({ anyOf: [schema, { type: 'null' }] })
 
 const names = async (params: Record<string, unknown>): Promise<string> => {
 	const found = await nodes({ select: { name: true }, ...params })
@@ -126,5 +147,86 @@ describe('an exists and a count over REST', () => {
 		for (const field of ['hasPinned', 'pinnedCount']) {
 			expect(property('WriterOrderByInput', field)).toEqual(ref('SortOrder'))
 		}
+	})
+})
+
+describe('an aggregate over REST', () => {
+	it('is read as its value, null with no value', async () => {
+		const select = {
+			name: true,
+			words: true,
+			meanWords: true,
+			longest: true,
+			firstTitle: true,
+			spent: true,
+		}
+		expect(await nodes({ select })).toStrictEqual([
+			{
+				name: 'Ada',
+				words: 14,
+				meanWords: 7,
+				longest: 10,
+				firstTitle: 'Other',
+				spent: '3.75',
+			},
+			{
+				name: 'Bob',
+				words: null,
+				meanWords: null,
+				longest: null,
+				firstTitle: 'Draft',
+				spent: null,
+			},
+			{
+				name: 'Cy',
+				words: null,
+				meanWords: null,
+				longest: null,
+				firstTitle: 'One',
+				spent: null,
+			},
+		])
+		const dated = await nodes({ include: { lastNote: true } })
+		expect(at(dated, 0, 'lastNote')).toMatch(/^\d{4}-/u)
+	})
+
+	it('filters and sorts as its value', async () => {
+		expect(await names({ where: { words: { gt: 10 } } })).toBe('Ada')
+		const where = { firstTitle: { startsWith: 'On' } }
+		expect(await names({ where })).toBe('Cy')
+		expect(await names({ where: { spent: { gte: '3' } } })).toBe('Ada')
+		expect(await names({ where: { longest: null } })).toBe('Bob,Cy')
+		const since = { lastNote: { gt: '2000-01-01T00:00:00.000Z' } }
+		expect(await names({ where: since })).toBe('Ada,Bob,Cy')
+		expect(await names({ orderBy: { firstTitle: 'desc' } })).toBe('Ada,Cy,Bob')
+	})
+
+	it('is its value in OpenAPI, null with no value', async () => {
+		const { body } = await call(running.url, 'GET', '/api/openapi.json')
+		const property = (name: string, field: string) =>
+			at(body, 'components', 'schemas', name, 'properties', field)
+		expect(property('Writer', 'words')).toEqual(nullable({ type: 'number' }))
+		expect(property('Writer', 'longest')).toEqual(
+			nullable({ type: 'integer', format: 'int32' }),
+		)
+		expect(property('Writer', 'firstId')).toEqual(nullable({ type: 'string' }))
+		expect(property('Writer', 'lastNote')).toEqual(
+			nullable({ type: 'string', format: 'date-time' }),
+		)
+		const filters = {
+			words: 'FloatFilter',
+			meanWords: 'FloatFilter',
+			longest: 'IntFilter',
+			firstTitle: 'StringFilter',
+			spent: 'DecimalFilter',
+			lastNote: 'DateTimeFilter',
+			firstId: 'IDFilter',
+		}
+		for (const [field, filter] of Object.entries(filters)) {
+			expect(property('WriterWhereInput', field)).toEqual(ref(filter))
+		}
+		expect(property('WriterOrderByInput', 'words')).toEqual(ref('SortOrder'))
+		expect(property('WriterSelect', 'words')).toEqual({ type: 'boolean' })
+		expect(property('WriterCreateInput', 'words')).toBeUndefined()
 	})
 })

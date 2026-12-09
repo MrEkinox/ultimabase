@@ -1,7 +1,7 @@
 // The filter of a `many` relation or a `one` view, from its model's
 // `.with({ relations })` (D-151, D-240): every read of the relation sees only
 // the rows it keeps, Master's too, and a filtered relation takes no `set`.
-import type { Filter } from './adapter.ts'
+import type { Filter, ViewAggregate } from './adapter.ts'
 import type { FieldOptions } from './definition.ts'
 import { InvalidQuery, Refused } from './errors.ts'
 import type { Models, Scope } from './query-where.ts'
@@ -32,6 +32,13 @@ export function relationsOf(model: ModelInfo): {
 	return isObject(relations) ? relations : {}
 }
 
+/** A view read as a value: an exists, a count or an aggregate (D-440). */
+export const valued = (field: FieldInfo | undefined): boolean =>
+	field?.kind === 'many' &&
+	(field.exists === true ||
+		field.count === true ||
+		field.aggregate !== undefined)
+
 const isView = (field: FieldInfo | undefined): boolean =>
 	(field?.kind === 'many' || (field?.kind === 'one' && !field.stored)) &&
 	field.from !== undefined
@@ -52,14 +59,19 @@ export function checkRelations(model: ModelInfo): void {
 		}
 	}
 	for (const field of model.fields.values()) {
-		const whole = field.kind === 'many' && (field.exists || field.count)
-		if (!whole && isView(field) && !isFiltered(model, field.name)) {
+		if (!valued(field) && isView(field) && !isFiltered(model, field.name)) {
 			throw new Refused(
 				`${model.name}.${field.name} is a view; filter it in .with({ relations }).`,
 			)
 		}
 	}
 }
+
+/** What a `many` view reads: its rows, or a value of them (D-246, D-438, D-440). */
+export type ViewKind = 'many' | 'exists' | 'count' | ViewAggregate['operation']
+
+const aggregated = (kind: ViewKind): kind is ViewAggregate['operation'] =>
+	kind !== 'many' && kind !== 'exists' && kind !== 'count'
 
 /**
  * A view (D-151): `source`, the `many` its `from` names, under its own name
@@ -75,7 +87,7 @@ export function viewField(
 	},
 	from: string,
 	source: FieldInfo | 'view' | undefined,
-	kind: 'many' | 'exists' | 'count',
+	kind: ViewKind,
 ): FieldInfo {
 	const { model, name, target, options } = view
 	const at = `${model}.${name}`
@@ -83,10 +95,15 @@ export function viewField(
 		throw new Refused(`${at} is a view and takes no inverse.`)
 	}
 	sizeOf(at, options, false)
-	if (kind !== 'exists' && options['readRule'] !== undefined) {
+	// Only a view read as a value skips its target's read rule (D-359, D-440).
+	if (kind === 'many' && options['readRule'] !== undefined) {
 		throw new Refused(
-			`${at}: readRule is an exists' option; ${kind === 'count' ? "a count counts the rows its target's read rule keeps" : 'a view returns rows'}.`,
+			`${at}: readRule is an option of a view read as a value; a view returns rows.`,
 		)
+	}
+	const { field } = options
+	if (aggregated(kind) && typeof field !== 'string') {
+		throw new Refused(`${at} names the field it aggregates with field.`)
 	}
 	if (source === 'view') {
 		throw new Refused(`${at}: from '${from}' is a view; name its relation.`)
@@ -99,7 +116,12 @@ export function viewField(
 			`${at}: from '${from}' relates to ${source.target}, not ${target}.`,
 		)
 	}
-	const marked = kind === 'many' ? {} : { [kind]: true as const }
+	const marked =
+		kind === 'many'
+			? {}
+			: aggregated(kind)
+				? { aggregate: { operation: kind, field: String(field) } }
+				: { [kind]: true as const }
 	return { ...source, name, from, options, ...marked }
 }
 

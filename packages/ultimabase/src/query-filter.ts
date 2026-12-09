@@ -1,6 +1,11 @@
 // A scalar's and a list's filter operators (D-20, D-140, D-149): a decimal
 // (D-145) or a day (D-150) is a string compared in order, without `contains`.
+// A view read as a value: its value, filter and sort (D-246, D-438, D-440).
 import type { JsonValue } from './fields.ts'
+import type { IsOrdered } from './query-aggregate.ts'
+import type { SortOrder } from './query-group.ts'
+import type { StoredValue, SystemFields, TargetFields } from './record.ts'
+import type { fieldType } from './symbols.ts'
 
 export type ScalarFilter<V, Ordered = false> = {
 	readonly equals?: V | null | undefined
@@ -61,8 +66,81 @@ export type CountFilter = {
 	>
 }
 
-/** What a view read as a value filters on: an exists' boolean, a count's number. */
-export type ViewFilter<K> = K extends 'exists' ? boolean : number | CountFilter
+/** The kinds of the views read as a value. */
+export type ViewKind = 'exists' | 'count' | 'aggregate'
 
-/** What a view read as a value reads (D-246, D-438). */
-export type ViewValue<K> = K extends 'exists' ? boolean : number
+type Aggregation<X> = X extends {
+	readonly [fieldType]: {
+		readonly kind: 'aggregate'
+		readonly target: infer T
+		readonly options: { readonly field: infer N }
+		readonly operation: infer P
+	}
+}
+	? { readonly field: Field<TargetFields<T>, N>; readonly operation: P }
+	: never
+
+// The aggregated field; a system field has no options (D-22).
+type Field<F, N> = N extends keyof SystemFields
+	? { readonly [fieldType]: { readonly options: object } }
+	: N extends keyof F
+		? F[N]
+		: never
+
+type Value<F, N> = N extends keyof SystemFields
+	? SystemFields[N]
+	: N extends keyof F
+		? NonNullable<StoredValue<F[N]>>
+		: never
+
+/** An aggregate's value, `null` aside: an average's a number, else its field's. */
+type AggregateValue<X> = X extends {
+	readonly [fieldType]: {
+		readonly target: infer T
+		readonly options: { readonly field: infer N }
+		readonly operation: infer P
+	}
+}
+	? P extends 'avg'
+		? number
+		: Value<TargetFields<T>, N>
+	: never
+
+/** What a view read as a value filters on: an exists' boolean, a count's number. */
+export type ViewFilter<X> = X extends {
+	readonly [fieldType]: { readonly kind: infer K }
+}
+	? K extends 'exists'
+		? boolean
+		: K extends 'count'
+			? number | CountFilter
+			: | AggregateValue<X>
+				| null
+				| ScalarFilter<
+						AggregateValue<X>,
+						Aggregation<X>['operation'] extends 'avg'
+							? false
+							: IsOrdered<Aggregation<X>['field']>
+				  >
+	: never
+
+/** What a view read as a value reads (D-246, D-438, D-440). */
+export type ViewValue<X> = X extends {
+	readonly [fieldType]: { readonly kind: infer K }
+}
+	? K extends 'exists'
+		? boolean
+		: K extends 'count'
+			? number
+			: AggregateValue<X> | null
+	: never
+
+/**
+ * How a `many` sorts, by its count (D-134), and a view read as a value, by
+ * its value: an aggregate's `null`s where `nulls` says (D-440).
+ */
+export type ViewSort<X> = X extends {
+	readonly [fieldType]: { readonly kind: 'many' }
+}
+	? { readonly _count: 'asc' | 'desc' }
+	: SortOrder<ViewValue<X>>

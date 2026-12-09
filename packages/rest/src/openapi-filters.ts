@@ -7,6 +7,8 @@ import { entryOf } from './entries.ts'
 import type { Doc, Scalar } from './openapi-inputs.ts'
 import { item, searched } from './openapi-inputs.ts'
 import { oneOfFilter } from './openapi-one-ofs.ts'
+import type { Many } from './views.ts'
+import { aggregated, valued, viewValue } from './views.ts'
 import type { Schema } from './openapi.ts'
 import {
 	arrayOf,
@@ -108,14 +110,36 @@ function scalarFilter(doc: Doc, model: string, field: Scalar): Schema {
 	return filter(doc, name, schema, operators[field.type])
 }
 
+/** A system field's filter: `id` unordered, the dates ordered. */
+const systemFilter = (doc: Doc, name: string): Schema =>
+	name === 'id'
+		? filter(doc, 'ID', id, base)
+		: filter(doc, 'DateTime', dateTime, ordered)
+
+/**
+ * A view's filter: an exists' a boolean, a count's an integer's, a minimum's
+ * or a maximum's its field's, a sum's or an average's a number's (D-440).
+ */
+function viewFilter(doc: Doc, field: Many): Schema {
+	const aggregate = field.aggregate
+	if (field.exists === true) return { type: 'boolean' }
+	if (aggregate === undefined) return filter(doc, 'Int', integer, ordered)
+	const read = aggregated(doc, field)
+	if (read === undefined) return systemFilter(doc, aggregate.field)
+	if (aggregate.operation === 'min' || aggregate.operation === 'max') {
+		return scalarFilter(doc, field.target, read)
+	}
+	const { name, schema } = viewValue(doc, field)
+	return filter(doc, name, schema, ordered)
+}
+
 /** Each filter of `PostWhereInput`, by its field. */
 function filtersOf(doc: Doc, model: string): { [name: string]: Schema } {
 	const entry = entryOf(doc.api, model)
-	const dates = filter(doc, 'DateTime', dateTime, ordered)
 	const fields: { [name: string]: Schema } = {
-		id: filter(doc, 'ID', id, base),
-		createdAt: dates,
-		updatedAt: dates,
+		id: systemFilter(doc, 'id'),
+		createdAt: systemFilter(doc, 'createdAt'),
+		updatedAt: systemFilter(doc, 'updatedAt'),
 	}
 	if (searched(readable(entry))) fields['_search'] = { type: 'string' }
 	for (const field of readable(entry)) {
@@ -131,11 +155,9 @@ function filtersOf(doc: Doc, model: string): { [name: string]: Schema } {
 		fields[field.name] =
 			field.kind === 'scalar'
 				? scalarFilter(doc, model, field)
-				: field.kind === 'many' && field.exists
-					? { type: 'boolean' }
-					: field.kind === 'many' && field.count
-						? filter(doc, 'Int', integer, ordered)
-						: relationFilter(doc, field)
+				: field.kind === 'many' && valued(field)
+					? viewFilter(doc, field)
+					: relationFilter(doc, field)
 	}
 	// A `oneOf` by its kind, a kind, or the fields they share (D-247).
 	for (const oneOf of readableOneOfs(entry)) {

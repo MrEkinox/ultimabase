@@ -185,7 +185,7 @@ const start = async (kind: 'one' | 'many'): Promise<void> => {
 describe('the start of a view with readRule', () => {
 	it('refuses it on a view that returns rows', async () => {
 		await expect(start('many')).rejects.toThrow(
-			"Story.seen: readRule is an exists' option; a view returns rows.",
+			'Story.seen: readRule is an option of a view read as a value; a view returns rows.',
 		)
 		await expect(start('one')).rejects.toThrow(
 			'Story.seen is a view and takes no readRule.',

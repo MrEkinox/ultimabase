@@ -327,9 +327,7 @@ describe('the start of a count', () => {
 		await expect(start({ from: undefined })).rejects.toThrow(
 			'Story.tally: a count names its many with from.',
 		)
-		await expect(start({ readRule: false })).rejects.toThrow(
-			"Story.tally: readRule is an exists' option; a count counts the rows its target's read rule keeps.",
-		)
+		await expect(start({ readRule: false })).resolves.toBeUndefined()
 		await expect(start({ distinct: [] })).rejects.toThrow(
 			'Story.tally.distinct must be a non-empty list of fields.',
 		)

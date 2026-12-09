@@ -2,6 +2,7 @@
 // (D-134).
 import type { Filter } from './adapter.ts'
 import { and } from './access.ts'
+import { valued } from './relations.ts'
 import type { FieldInfo, ModelInfo } from './schema.ts'
 import type { Models, Scope } from './query-where.ts'
 import { entries, modelOf, normalizeWhere, unknownKey } from './query-where.ts'
@@ -22,12 +23,7 @@ export function counted(
 	if (value === true) {
 		for (const field of model.fields.values()) {
 			// A one-sided many-to-many's hidden side is no field (D-248).
-			if (
-				field.kind === 'many' &&
-				!field.exists &&
-				!field.count &&
-				!field.hidden
-			) {
+			if (field.kind === 'many' && !valued(field) && !field.hidden) {
 				counts.set(field.name, filter(field))
 			}
 		}
@@ -41,7 +37,7 @@ export function counted(
 	for (const [name, chosen] of entries(given.get('select'), select)) {
 		const at = `${select}.${name}`
 		const field = model.fields.get(name)
-		if (field?.kind !== 'many' || field.exists || field.count || field.hidden) {
+		if (field?.kind !== 'many' || valued(field) || field.hidden) {
 			throw unknownKey(at, model.name)
 		}
 		if (chosen === false) continue

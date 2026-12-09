@@ -26,6 +26,7 @@ import {
 	Series,
 	Task,
 	Video,
+	Volume,
 } from './shapes.ts'
 
 testApplication(app)
@@ -264,6 +265,20 @@ it('reads only the released volumes of a series through its view', async () => {
 		as,
 	)
 	expect(counted).toEqual([{ title: 'Earthsea', releasedCount: 1 }])
+	//#endregion
+
+	await Volume.updateMany({ where: {}, data: { pages: 183 } }, as)
+	//#region aggregate-read
+	// A sum reads the total of its field, `null` with no row.
+	const paged = await Series.findMany(
+		{
+			where: { releasedPages: { gt: 100 } },
+			orderBy: { releasedPages: 'desc' },
+			select: { title: true, releasedPages: true },
+		},
+		as,
+	)
+	expect(paged).toEqual([{ title: 'Earthsea', releasedPages: 183 }])
 	//#endregion
 
 	//#region one-view-read

@@ -1,6 +1,6 @@
 // A live read follows a count (D-438) as it follows an exists, and its
-// `distinct` keys too: a write that changes the number sends it again, and a
-// filter on it adds or removes the row.
+// `distinct` keys too, and an aggregate's field (D-440): a write that changes
+// the value sends it again, and a filter on it adds or removes the row.
 import { asUser } from '@ultimabase/testing'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PluginTypes } from 'ultimabase'
@@ -53,6 +53,7 @@ const Case = defineModel({
 			from: 'reports',
 			distinct: ['topic'],
 		}),
+		weight: f.sum(() => Report, { from: 'reports', field: 'weight' }),
 	}),
 }).with({
 	access: allow.public,
@@ -60,6 +61,7 @@ const Case = defineModel({
 		openCount: { where: ({ where }) => where({ open: true }) },
 		reporterCount: { where: ({ where }) => where({}) },
 		topicCount: { where: ({ where }) => where({}) },
+		weight: { where: ({ where }) => where({}) },
 	},
 })
 
@@ -69,6 +71,7 @@ const Report = defineModel({
 	fields: (f) => ({
 		open: f.boolean(),
 		topic: f.string({ default: 'misc' }),
+		weight: f.number({ default: 1 }),
 		case: f.one(() => Case),
 		reporter: f.one(() => Account, { optional: true }),
 	}),
@@ -198,6 +201,24 @@ describe('a live list of a count', () => {
 		await Report.update({ where: { id }, data: { topic: 'noise' } }, M)
 		await vi.waitFor(() => expect(shown).toHaveLength(6))
 		expect(upserted(shown, 5, 'Loom')).toContain('"topicCount":2')
+	})
+
+	it('sends an aggregate again when its field changes', async () => {
+		const shown = await followed({ select: { title: true, weight: true } })
+		expect(shown[0]).toMatchObject({
+			rows: [
+				{ title: 'Loom', weight: 3 },
+				{ title: 'Mill', weight: null },
+			],
+		})
+		// A flush of its own, past the setup's writes.
+		await Case.update({ where: { id: mill }, data: { title: 'Mint' } }, M)
+		await vi.waitFor(() => expect(shown).toHaveLength(2))
+		const [report] = await Report.findMany({}, M)
+		const where = { id: report?.id ?? '' }
+		await Report.update({ where, data: { weight: 5 } }, M)
+		await vi.waitFor(() => expect(shown).toHaveLength(3))
+		expect(upserted(shown, 2, 'Loom')).toContain('"weight":7')
 	})
 
 	it('sorts an included list again when a count changes', async () => {

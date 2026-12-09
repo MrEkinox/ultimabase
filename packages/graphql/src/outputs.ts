@@ -30,6 +30,7 @@ import { oneOfType } from './one-ofs.ts'
 import type { Args, Context, Registry } from './registry.ts'
 import { described, valueType } from './registry.ts'
 import { DateTime } from './scalars.ts'
+import { valued, viewType } from './filters.ts'
 
 const required = <T extends GraphQLObjectType>(type: T) =>
 	new GraphQLNonNull(type)
@@ -266,11 +267,13 @@ export function objectType(
 								type: objectType(registry, field.target),
 								resolve: (source) => readOf(source, model, field.name, ruled),
 							}
-						} else if (field.kind === 'many' && (field.exists || field.count)) {
-							// Whether its view keeps a row (D-246), or how many (D-438).
-							const type = field.exists ? GraphQLBoolean : GraphQLInt
+						} else if (field.kind === 'many' && valued(field)) {
+							// Whether its view keeps a row (D-246), how many (D-438), or
+							// an aggregate of them, `null` without one (D-440).
+							const type = viewType(registry, field)
+							const nullable = ruled || field.aggregate !== undefined
 							fields[field.name] = {
-								type: ruled ? type : new GraphQLNonNull(type),
+								type: nullable ? type : new GraphQLNonNull(type),
 								resolve: (source) => readOf(source, model, field.name, ruled),
 							}
 						} else if (field.kind === 'many') {

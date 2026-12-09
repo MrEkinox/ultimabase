@@ -18,6 +18,7 @@ import { entryOf, system } from './entries.ts'
 import { oneOfRead } from './one-ofs.ts'
 import type { Out, Shape } from './shapes.ts'
 import { isArgs, unknownKey, whereOf } from './values.ts'
+import { valued } from './views.ts'
 
 /** A row's fields and its relations' reads, as the kernel takes them. */
 export type Read = {
@@ -161,9 +162,8 @@ class Reader {
 			}
 			if (value === false) continue
 			const plain = field === undefined || field.kind === 'scalar'
-			// An exists reads a boolean, a count an integer, as a scalar (D-246,
-			// D-438).
-			if (plain || (field.kind === 'many' && (field.exists || field.count))) {
+			// A view read as a value is read as a scalar (D-246, D-438, D-440).
+			if (plain || valued(field)) {
 				if (value !== true)
 					throw new InvalidQuery(where, `${where} must be a boolean.`)
 				kernel[name] = true

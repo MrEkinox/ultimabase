@@ -21,6 +21,7 @@ import { oneOfsOf, sortDepth } from '@ultimabase/http/internal'
 import type { Info, Selecting } from './select.ts'
 import { grouped } from './select.ts'
 import type { Entry, Registry } from './registry.ts'
+import { valued } from './filters.ts'
 
 /**
  * What a field reads: one row, a list of a model's rows, or a function's
@@ -81,10 +82,7 @@ export function rowBudget(
 		if (oneOfsOf(entry.model).some((o) => o.name === name)) return one
 		const field = entry.model.fields.find((f) => f.name === name)
 		if (field === undefined || field.kind === 'scalar') return undefined
-		if (
-			field.kind === 'one' ||
-			(field.kind === 'many' && (field.exists || field.count))
-		) {
+		if (field.kind === 'one' || valued(field)) {
 			return one
 		}
 		return { kind: 'many', entry: registry.entry(field.target) }

@@ -32,6 +32,7 @@ The full example, with its tests: [`examples/relations`](https://github.com/MrEk
 | show some of a `many`'s rows            | [a view](#views-and-filtered-relations)                                                                |
 | read the caller's own row               | [`viewer`](#the-signed-in-user-viewer), [`f.exists`](#does-a-row-exist-fexists)                        |
 | count the rows of a view                | [`f.count`](#how-many-rows-fcount)                                                                     |
+| sum a field of a view's rows            | [`f.sum`, `f.avg`, `f.min`, `f.max`](#an-aggregate-of-the-rows-fsum-favg-fmin-fmax)                    |
 | keep a link inside one parent           | [`within`](#a-relation-kept-within-a-parent)                                                           |
 | link to an article or a video           | [`f.oneOf`](#a-relation-to-one-of-several-models)                                                      |
 | use relations over GraphQL              | [Over GraphQL](#over-graphql)                                                                          |
@@ -558,7 +559,30 @@ every row of the `many`. A `where` takes it with the number operators, and
 `distinct: ['reporter']` counts the different reporters of the rows instead,
 as `Model.count` with `distinct` does. The rows with no reporter count as one
 more key, and so do those whose reporter the caller cannot read. A count counts
-only the rows the caller can read.
+only the rows the caller can read, unless it takes `readRule: false`, as an
+exists does.
+
+#### An aggregate of the rows: `f.sum`, `f.avg`, `f.min`, `f.max`
+
+An aggregate, declared with `f.sum(target, { from, field })`, reads the total
+of a field of the rows a view keeps: `releasedPages` above adds the pages of
+the released volumes. `f.avg` reads their average, `f.min` and `f.max` their
+smallest and largest value. With no row, or no value, it reads `null`.
+
+Its filter is given in `.with({ relations })` as a count's, and a `where` and
+an `orderBy` take it as a field of its type:
+
+<include cwd meta='title="src/shapes.test.ts"'>
+	../examples/relations/src/shapes.test.ts#aggregate-read
+</include>
+
+It takes the fields `Model.aggregate` takes: a sum and an average a number or
+a decimal, a minimum and a maximum a string, an enum or a date too, and `id`,
+`createdAt` and `updatedAt`. It aggregates only the rows the caller can read,
+unless it takes `readRule: false`; a field with a read rule stops startup.
+
+Nothing is stored: the database computes it on each read, so no hook has to
+keep a total on the parent row.
 
 ### A relation kept within a parent
 
@@ -793,8 +817,9 @@ nested more than 32 levels deep.`
 - In `f.exists`, `select` and `include` take `true`, and the field reads `true`
   or `false`.
 - The target's read rule applies: a row the caller cannot read is not
-  counted, unless the exists takes `readRule: false`. A `many` or `one` view,
-  which returns rows, refuses `readRule`.
+  counted, unless the exists takes `readRule: false`, as a count and an
+  aggregate may. A `many` or `one` view, which returns rows, refuses
+  `readRule`.
 - Its filter in `.with({ relations })` is optional, unlike a `many` or `one`
   view's: without one, it reads whether the `many` keeps a row.
 - An exists is not written and is not in `_count`. It sorts `false` before
@@ -808,14 +833,37 @@ nested more than 32 levels deep.`
   `lte`, `gt` and `gte`. `orderBy` takes `'asc'` or `'desc'`.
 - Its filter in `.with({ relations })` is optional, unlike a `many` or `one`
   view's: without one, it counts every row of the `many`.
-- The target's read rule and `beforeFind` select the rows it counts. A count
-  takes no `readRule`, and a `distinct` field with a read rule stops startup.
+- The target's read rule and `beforeFind` select the rows it counts;
+  `readRule: false` counts the rows the read rule hides too, and `beforeFind`
+  still applies. A `distinct` field with a read rule stops startup.
 - A count is not written, and `_count`, `aggregate`, `groupBy` and a query's
   `distinct` do not take it. Over GraphQL it is an `Int!`, filtered with
   `IntFilter`; over REST an `integer`.
 - A filter or a sort on it counts the related rows of every row the other
   filters keep, as a sort by `_count` does: no index holds the number. A list
   too long to count on each read keeps a stored column.
+
+### `f.sum`, `f.avg`, `f.min`, `f.max`
+
+- `select` and `include` take `true`. The field reads `null` when the view
+  keeps no row with a value; otherwise a minimum or a maximum reads a value of
+  its field's type, a sum a number (a decimal string for a decimal field), an
+  average a number.
+- `where` takes the operators of that type, `null` included, and `orderBy`
+  takes `'asc'`, `'desc'` or `{ sort, nulls }`.
+- `field` names a field of the target `Model.aggregate` takes: a number or a
+  decimal for `f.sum` and `f.avg`, also a string, an enum, a `dateTime`, a
+  `date`, `id`, `createdAt` or `updatedAt` for `f.min` and `f.max`. A list, a
+  `json`, a relation or a field with a read rule stops startup.
+- Its filter in `.with({ relations })` is optional: without one, it aggregates
+  every row of the `many`. The target's read rule and `beforeFind` select the
+  rows; `readRule: false` takes the rows the read rule hides too.
+- An aggregate is not written, and `_count`, `aggregate`, `groupBy` and a
+  query's `distinct` do not take it. Over GraphQL and REST, it has its value's
+  type, nullable: a sum of numbers and an average are a `Float`, a sum of
+  decimals a `Decimal`.
+- Like a count, a filter or a sort on it computes it for every row the other
+  filters keep.
 
 ### `within`
 
@@ -925,7 +973,17 @@ a view; `where` is `({ caller, where }) => where({ ... }) | boolean`. On a
 | ------------- | ---------- | -------- | ------------------------------------------------------------------------ |
 | `from`        | `string`   | required | The `many` of the same model whose rows, filtered, the field counts.     |
 | `distinct`    | `string[]` | none     | Counts the different values of these fields of the target, not its rows. |
+| `readRule`    | `false`    | applied  | Counts the rows the target's read rule hides from the caller too.        |
 | `description` | `string`   | none     | Shown in GraphQL and REST schemas.                                       |
+
+### `f.sum(target, options)`, `f.avg`, `f.min`, `f.max`
+
+| Option        | Type     | Default  | Effect                                                                   |
+| ------------- | -------- | -------- | ------------------------------------------------------------------------ |
+| `from`        | `string` | required | The `many` of the same model whose rows, filtered, the field aggregates. |
+| `field`       | `string` | required | The field of the target it aggregates.                                   |
+| `readRule`    | `false`  | applied  | Aggregates the rows the target's read rule hides from the caller too.    |
+| `description` | `string` | none     | Shown in GraphQL and REST schemas.                                       |
 
 ### Nested writes
 
@@ -1017,10 +1075,14 @@ is declared wrongly:
 | `Task.milestone: within names project, a required one relation of Milestone to Project.`                                                                                    | Make the target's field a required `one` to the row's parent.    |
 | `Series.released is a view; filter it in .with({ relations }).`                                                                                                             | Give the view its filter.                                        |
 | `Poll.hasVoted: an exists names its many with from.`                                                                                                                        | Name a `many` of the same model with `from`.                     |
-| `Case.reportCount: readRule is an exists' option; a count counts the rows its target's read rule keeps.`                                                                    | Remove `readRule`: the count follows the target's read rule.     |
+| `Story.score: an aggregate names its many with from.`                                                                                                                       | Name a `many` of the same model with `from`.                     |
+| `Story.score names the field it aggregates with field.`                                                                                                                     | Name a field of the target with `field`.                         |
+| `Story.score.field: Vote.note is a string field; sum takes number, decimal fields.`                                                                                         | Aggregate a field of a type the operation takes.                 |
+| `Story.score.field is a list, which cannot be aggregated.`                                                                                                                  | Aggregate a scalar field; a list, `json` or relation is refused. |
+| `Story.score.field: Vote.weight has a read rule, so its sum would show what its caller may not read.`                                                                       | Aggregate another field, or drop the field's read rule.          |
 | `Case.reporterCount.distinct must be a non-empty list of fields.`                                                                                                           | Name one field of the target or more.                            |
 | `Case.reporterCount.distinct.0: Report.note has a read rule, so the count cannot tell its values apart.`                                                                    | Count another field, or drop the field's read rule.              |
-| `Feed.posts: readRule is an exists' option; a view returns rows.`                                                                                                           | Remove `readRule` from the `many` view, or make it an exists.    |
+| `Feed.posts: readRule is an option of a view read as a value; a view returns rows.`                                                                                         | Remove `readRule` from the `many` view, or make it an exists.    |
 | `Series.with.relations.title: title is not a many relation.`                                                                                                                | Filter only a `many`.                                            |
 | `Series.upcoming reads one Volume: give Volume a unique index on series whose where the filter keeps, as { fields: ['series'], unique: true, where: { released: false } }.` | Add the index the message shows.                                 |
 | `Poll.myVote reads one Vote: give Vote a unique index on poll and voter, as { fields: ['poll', 'voter'], unique: true }.`                                                   | Add the index the message shows.                                 |

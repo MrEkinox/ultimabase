@@ -1,28 +1,28 @@
 // The read inputs (D-107), as the query API spells them (D-20): filters,
 // `where`, `orderBy` and the `@oneOf` unique target.
 import { readable, readableOneOfs } from '@ultimabase/http/internal'
-import type {
-	GraphQLInputFieldConfigMap,
-	GraphQLInputType,
-	GraphQLNamedInputType,
-	GraphQLScalarType,
-} from 'graphql'
+import type { GraphQLInputFieldConfigMap, GraphQLNamedInputType } from 'graphql'
 import {
 	GraphQLBoolean,
 	GraphQLEnumType,
 	GraphQLID,
 	GraphQLInputObjectType,
-	GraphQLInt,
-	GraphQLList,
 	GraphQLNonNull,
 	GraphQLString,
 } from 'graphql'
 import type { SchemaField } from 'ultimabase'
 import { upper } from './names.ts'
 import { oneOfFilter } from './one-ofs.ts'
+import {
+	list,
+	presenceFilter,
+	scalarFilter,
+	systemFilter,
+	valued,
+	viewFilter,
+} from './filters.ts'
 import type { Args, Registry, Scalar } from './registry.ts'
 import { deprecated, scalarType } from './registry.ts'
-import { DateTime, JSONScalar } from './scalars.ts'
 
 /** An input object's value, as the kernel's arguments. */
 export const objectOf = (value: unknown): Args =>
@@ -31,131 +31,6 @@ export const objectOf = (value: unknown): Args =>
 /** Whether a model has fields its `_search` matches (D-148). */
 const searched = (fields: readonly SchemaField[]): boolean =>
 	fields.some((field) => field.kind === 'scalar' && field.search === true)
-
-const list = <T extends GraphQLNamedInputType>(
-	type: T,
-): GraphQLList<GraphQLNonNull<T>> => new GraphQLList(new GraphQLNonNull(type))
-
-const base = ['equals', 'not', 'in', 'notIn']
-const ordered = [...base, 'lt', 'lte', 'gt', 'gte']
-const text = [...base, 'contains', 'startsWith', 'endsWith']
-
-/** `QueryMode`: a string filter's operators ignore case (D-140). */
-const queryMode = (registry: Registry): GraphQLEnumType =>
-	registry.enum(
-		'QueryMode',
-		() =>
-			new GraphQLEnumType({
-				name: 'QueryMode',
-				values: { insensitive: { value: 'insensitive' } },
-			}),
-	)
-
-/** The input type of a filter's operator. */
-function operand(
-	registry: Registry,
-	type: GraphQLNamedInputType,
-	operator: string,
-): GraphQLInputType {
-	if (operator === 'mode') return queryMode(registry)
-	if (operator === 'path') return list(GraphQLString)
-	if (operator.startsWith('string')) return GraphQLString
-	return operator === 'in' || operator === 'notIn' ? list(type) : type
-}
-
-/** `StringFilter`, `FloatFilter`, `PostStatusFilter`: the kernel's operators. */
-function filter(
-	registry: Registry,
-	type: GraphQLNamedInputType,
-	operators: readonly string[],
-): GraphQLInputObjectType {
-	const name = `${type.name}Filter`
-	return registry.input(
-		name,
-		() =>
-			new GraphQLInputObjectType({
-				name,
-				fields: Object.fromEntries(
-					operators.map((operator) => [
-						operator,
-						{ type: operand(registry, type, operator) },
-					]),
-				),
-			}),
-	)
-}
-
-/**
- * `PresenceFilter`: a plugin field, `null` or `{ not: null }` (D-404). `not`
- * is JSON so it may be `null`; the kernel refuses any other value.
- */
-const presenceFilter = (registry: Registry): GraphQLInputObjectType =>
-	registry.input(
-		'PresenceFilter',
-		() =>
-			new GraphQLInputObjectType({
-				name: 'PresenceFilter',
-				description: 'A plugin field: null, or { not: null }.',
-				fields: { not: { type: JSONScalar } },
-			}),
-	)
-
-/** Each scalar type's operators: no order on strings, as the kernel. */
-const operators: { readonly [T in Scalar['type']]: readonly string[] } = {
-	string: [...text, 'mode'],
-	number: ordered,
-	decimal: ordered,
-	dateTime: ordered,
-	date: ordered,
-	boolean: base,
-	// Any JSON, a path into it or not, typed field or not (D-149).
-	json: [
-		'path',
-		...ordered,
-		'stringContains',
-		'stringStartsWith',
-		'stringEndsWith',
-		'mode',
-		'arrayContains',
-		'arrayStartsWith',
-		'arrayEndsWith',
-	],
-	enum: base,
-}
-
-/**
- * `StringListFilter`, `FloatListFilter`, `ProductSizesListFilter`: no
- * shorthand, `NOT` gives the opposite (D-120, D-127, D-149).
- */
-const listFilter = (
-	registry: Registry,
-	item: GraphQLScalarType | GraphQLEnumType,
-): GraphQLInputObjectType => {
-	const name = `${item.name}ListFilter`
-	return registry.input(
-		name,
-		() =>
-			new GraphQLInputObjectType({
-				name,
-				fields: {
-					has: { type: item },
-					hasSome: { type: list(item) },
-					hasEvery: { type: list(item) },
-					isEmpty: { type: GraphQLBoolean },
-				},
-			}),
-	)
-}
-
-const scalarFilter = (
-	registry: Registry,
-	model: string,
-	field: Scalar,
-): GraphQLInputObjectType => {
-	const item = scalarType(registry, model, field)
-	if (field.list) return listFilter(registry, item)
-	return filter(registry, item, operators[field.type])
-}
 
 export const relationFilter = (
 	registry: Registry,
@@ -203,9 +78,9 @@ export function whereInput(
 						AND: { type: list(self) },
 						OR: { type: list(self) },
 						NOT: { type: list(self) },
-						id: { type: filter(registry, GraphQLID, base) },
-						createdAt: { type: filter(registry, DateTime, ordered) },
-						updatedAt: { type: filter(registry, DateTime, ordered) },
+						id: { type: systemFilter(registry, 'id') },
+						createdAt: { type: systemFilter(registry, 'createdAt') },
+						updatedAt: { type: systemFilter(registry, 'updatedAt') },
 					}
 					const entry = registry.entry(model)
 					if (searched(readable(entry))) {
@@ -225,11 +100,9 @@ export function whereInput(
 							type:
 								field.kind === 'scalar'
 									? scalarFilter(registry, model, field)
-									: field.kind === 'many' && field.exists
-										? GraphQLBoolean
-										: field.kind === 'many' && field.count
-											? filter(registry, GraphQLInt, ordered)
-											: relationFilter(registry, field),
+									: field.kind === 'many' && valued(field)
+										? viewFilter(registry, field)
+										: relationFilter(registry, field),
 						}
 					}
 					// A `oneOf` by its kind, a kind, or the fields they share (D-247).
@@ -274,7 +147,7 @@ const countOrderBy = (registry: Registry): GraphQLInputObjectType =>
 /**
  * `PostOrderByInput`: scalar fields but json, lists and plugin fields, as
  * the kernel sorts (D-94, D-120, D-122); a `one` relation as its target's,
- * a `many` one by its count (D-134), an exists or a count as a value (D-438).
+ * a `many` one by its count (D-134), a view read as a value as one (D-440).
  */
 export function orderByInput(
 	registry: Registry,
@@ -305,10 +178,9 @@ export function orderByInput(
 								}
 							}
 						} else if (field.kind === 'many') {
-							// An exists and a count sort as a value (D-438).
-							const valued = field.exists === true || field.count === true
+							// A view read as a value sorts as one (D-438, D-440).
 							fields[field.name] = {
-								type: valued ? type : countOrderBy(registry),
+								type: valued(field) ? type : countOrderBy(registry),
 							}
 						} else if (
 							field.type !== 'json' &&

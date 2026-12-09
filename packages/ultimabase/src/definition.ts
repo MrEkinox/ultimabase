@@ -1,6 +1,6 @@
 // What `defineModel`, the field builders and `definePlugin` record at run
 // time: the values behind the types.
-import type { ScalarType } from './adapter.ts'
+import type { ScalarType, ViewAggregate } from './adapter.ts'
 import type { Enum, StandardSchema } from './fields.ts'
 import type { OutputForm } from './exposed-output.ts'
 import type { Manifest } from './plugin.ts'
@@ -43,9 +43,13 @@ export type FieldDefinition =
 			readonly codec?: Codec
 	  }
 	| {
-			/** Views: whether a `many` keeps a row (D-246), and how many (D-438). */
-			readonly kind: 'one' | 'many' | 'exists' | 'count'
+			/**
+			 * Views: whether a `many` keeps a row (D-246), how many (D-438),
+			 * and an `operation` of a field of its rows (D-440).
+			 */
+			readonly kind: 'one' | 'many' | 'exists' | 'count' | 'aggregate'
 			readonly target: () => unknown
+			readonly operation?: ViewAggregate['operation']
 			readonly options: FieldOptions
 			readonly rules?: object
 	  }
@@ -321,6 +325,11 @@ const relation =
 	(target: () => unknown, options?: FieldOptions): object =>
 		build({ kind, target, options: options ?? {} })
 
+const aggregate =
+	(operation: ViewAggregate['operation']) =>
+	(target: () => unknown, options?: FieldOptions): object =>
+		build({ kind: 'aggregate', target, operation, options: options ?? {} })
+
 function enumOf(values: unknown, options?: FieldOptions): object {
 	const shared = isObject(values) ? sharedEnums.get(values) : undefined
 	if (shared !== undefined) {
@@ -348,6 +357,10 @@ export const fieldBuilders: object = Object.freeze({
 	many: relation('many'),
 	exists: relation('exists'),
 	count: relation('count'),
+	max: aggregate('max'),
+	min: aggregate('min'),
+	sum: aggregate('sum'),
+	avg: aggregate('avg'),
 	oneOf: (targets: unknown, options?: FieldOptions): object =>
 		build({ kind: 'oneOf', targets: kindsOf(targets), options: options ?? {} }),
 	virtual: (output: unknown, options?: FieldOptions): object =>

@@ -1,9 +1,13 @@
 // What a read's JSON holds, back as the rows the kernel expects (D-73): a
-// date arrives as its milliseconds since the epoch, everything else as
-// written.
+// date arrives as its milliseconds since the epoch, an aggregate's too
+// (D-440), everything else as written.
 import type { Nested, Row } from 'ultimabase'
 import { isRow } from 'ultimabase/internal'
+import { aggregateKind } from './keys.ts'
 import type { Catalog, Table } from './names.ts'
+
+const isObject = (value: unknown): value is { [key: string]: unknown } =>
+	typeof value === 'object' && value !== null
 
 /** Each table's date fields, listed once rather than on each row. */
 const dated = new WeakMap<Table, readonly string[]>()
@@ -33,7 +37,15 @@ function decodeRow(
 		const item = row[name]
 		if (typeof item === 'number') row[name] = new Date(item)
 	}
-	const { include } = nested
+	const { include, countAggregate = {} } = nested
+	const counts = row['_count']
+	for (const [name, aggregate] of Object.entries(countAggregate)) {
+		const item = isObject(counts) ? counts[name] : undefined
+		if (typeof item !== 'number' || !isObject(counts)) continue
+		if (aggregateKind(catalog, table, name, aggregate) === 'dateTime') {
+			counts[name] = new Date(item)
+		}
+	}
 	if (include === undefined) return row
 	for (const [name, inner] of Object.entries(include)) {
 		const field = table.fields.get(name)

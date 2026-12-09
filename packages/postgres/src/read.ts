@@ -3,6 +3,7 @@
 // cost no extra round trip (D-285).
 import { sql } from './text.ts'
 import type {
+	Aggregate,
 	CountRead,
 	GroupKey,
 	Lock,
@@ -13,7 +14,7 @@ import type {
 } from 'ultimabase'
 import type { Reach, Sql } from './filter.ts'
 import { all, Filters } from './filter.ts'
-import { countOf, sortKey } from './keys.ts'
+import { aggregateKind, countOf, sortKey } from './keys.ts'
 import { idsAlone, linked } from './ids.ts'
 import type { Catalog, Table } from './names.ts'
 
@@ -191,6 +192,21 @@ export class Compiler {
 			: column
 	}
 
+	/** An aggregate as `scalar` shows a column; an average as a float. */
+	private shown(
+		table: Table,
+		name: string,
+		aggregate: Aggregate,
+		value: Sql,
+	): Sql {
+		const kind = aggregateKind(this.catalog, table, name, aggregate)
+		if (kind === 'decimal') return sql`cast(${value} as text)`
+		if (kind === 'number') return sql`cast(${value} as float8)`
+		return kind === 'dateTime'
+			? sql`floor(extract(epoch from ${value}) * 1000)`
+			: value
+	}
+
 	/** A stored `one` as `{ id }`, from its key. */
 	private keyed(table: Table, alias: string, name: string): Sql {
 		const key = this.filters.column(table, alias, name)
@@ -250,10 +266,13 @@ export class Compiler {
 				sql`(select ${row} from ${reach.from} where ${reach.on} and ${where})`,
 			)
 		}
-		const counts = Object.entries(nested.count ?? {}).map(([name, where]) => {
+		const counts = Object.entries(nested.count ?? {}).map(([name, count]) => {
 			const distinct = nested.countDistinct?.[name]
-			const counted = countOf(this.filters, table, alias, name, where, distinct)
-			return [name, counted] as const
+			const aggregate = nested.countAggregate?.[name]
+			const tally = { count, distinct, aggregate }
+			const counted = countOf(this.filters, table, alias, name, tally)
+			if (aggregate === undefined) return [name, counted] as const
+			return [name, this.shown(table, name, aggregate, counted)] as const
 		})
 		if (counts.length > 0) pairs.set('_count', object(counts))
 		return object([...pairs])

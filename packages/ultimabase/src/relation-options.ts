@@ -1,5 +1,5 @@
 // A relation's options (D-37, D-54, D-151, D-220, D-236, D-237, D-240,
-// D-242, D-246, D-248), and the views read as a value (D-246, D-438).
+// D-242, D-246, D-248), and the views read as a value (D-246, D-438, D-440).
 import type { Described } from './described.ts'
 import type { DefaultFunction } from './fields.ts'
 import type { fieldType } from './symbols.ts'
@@ -19,7 +19,7 @@ type OneView = {
 	readonly inverse?: undefined
 	readonly dbName?: undefined
 	readonly within?: undefined
-	/** An exists' option: a view returns rows (D-359). */
+	/** A value view's option: a view returns rows (D-359, D-440). */
 	readonly readRule?: undefined
 }
 
@@ -84,7 +84,7 @@ export type ManyOptions = Described &
 				readonly from: string
 				readonly inverse?: undefined
 				readonly size?: undefined
-				/** An exists' option: a view returns rows (D-359). */
+				/** A value view's option: a view returns rows (D-359, D-440). */
 				readonly readRule?: undefined
 		  }
 	)
@@ -119,6 +119,8 @@ export interface Exists<T, O> {
 export type CountOptions = Described & {
 	readonly from: string
 	readonly distinct?: readonly [string, ...string[]]
+	/** `false` counts the rows the caller cannot read too (D-440). */
+	readonly readRule?: false
 }
 
 /** How many rows of the target, `T`, its view keeps (D-438). */
@@ -128,4 +130,68 @@ export interface Count<T, O> {
 		readonly target: T
 		readonly options: O
 	}
+}
+
+/**
+ * What shapes an aggregate view (D-440): `from` names this other `many` of
+ * the model, whose rows its filter keeps; `field`, the target's field it
+ * aggregates.
+ */
+export type AggregateOptions = Described & {
+	readonly from: string
+	readonly field: string
+	/** `false` aggregates the rows the caller cannot read too (D-440). */
+	readonly readRule?: false
+}
+
+/** An aggregate view's operation (D-440). */
+export type Operation = 'max' | 'min' | 'sum' | 'avg'
+
+/** The `P` of a field of the rows of the target, `T`, its view keeps (D-440). */
+export interface Aggregated<T, O, P extends Operation> {
+	readonly [fieldType]: {
+		readonly kind: 'aggregate'
+		readonly target: T
+		readonly options: O
+		readonly operation: P
+	}
+}
+
+type AggregateBuilder<P extends Operation> = <
+	M extends object,
+	const O extends AggregateOptions,
+>(
+	target: M,
+	options: O,
+) => Aggregated<M, O, P>
+
+/** The builders of the views read as a value (D-246, D-438, D-440). */
+export interface ViewBuilders {
+	/**
+	 * `true` when the filter of its `.with({ relations })` keeps a row of the
+	 * `many` its `from` names, else `false` (D-246).
+	 */
+	readonly exists: <M extends object, const O extends ExistsOptions>(
+		target: M,
+		options: O,
+	) => Exists<M, O>
+	/**
+	 * How many rows of the `many` its `from` names the filter of its
+	 * `.with({ relations })` keeps; with `distinct`, how many keys (D-438).
+	 */
+	readonly count: <M extends object, const O extends CountOptions>(
+		target: M,
+		options: O,
+	) => Count<M, O>
+	/**
+	 * The largest `field` of the rows of the `many` its `from` names that the
+	 * filter of its `.with({ relations })` keeps, `null` without one (D-440).
+	 */
+	readonly max: AggregateBuilder<'max'>
+	/** The smallest `field` of the rows its view keeps, as `max` (D-440). */
+	readonly min: AggregateBuilder<'min'>
+	/** The total of `field` of the rows its view keeps, as `max` (D-440). */
+	readonly sum: AggregateBuilder<'sum'>
+	/** The average of `field` of the rows its view keeps, as `max` (D-440). */
+	readonly avg: AggregateBuilder<'avg'>
 }

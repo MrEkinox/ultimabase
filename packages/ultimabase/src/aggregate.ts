@@ -20,7 +20,7 @@ export type Key = keyof typeof operations
 export const keys: readonly Key[] = ['_count', '_sum', '_avg', '_min', '_max']
 
 /** The types each aggregate takes; `_count` takes every scalar. */
-const takes: { readonly [K in Key]?: readonly string[] } = {
+export const takes: { readonly [K in Key]?: readonly string[] } = {
 	_sum: ['number', 'decimal'],
 	_avg: ['number', 'decimal'],
 	_min: ['number', 'decimal', 'string', 'enum', 'dateTime', 'date'],

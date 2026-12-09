@@ -26,7 +26,8 @@ const whole: Operand = {
 	},
 }
 
-const finite: Operand = {
+/** A sum's or an average's operand: a finite number. */
+export const finite: Operand = {
 	type: 'number',
 	check: (item, at) => {
 		if (typeof item !== 'number' || !Number.isFinite(item)) {
@@ -37,7 +38,7 @@ const finite: Operand = {
 }
 
 /** A decimal's sum, exact at its field's scale, of any precision (D-145). */
-const sum = (scale: number): Operand => ({
+export const decimalSum = (scale: number): Operand => ({
 	type: 'decimal',
 	check: (item, at) => {
 		if (typeof item !== 'string' || !decimal.test(item)) {
@@ -64,7 +65,7 @@ function operandOf(
 	if (key === '_min' || key === '_max') return undefined
 	const field = context.model.fields.get(name)
 	return key === '_sum' && field?.kind === 'scalar' && field.type === 'decimal'
-		? sum(field.scale ?? 0)
+		? decimalSum(field.scale ?? 0)
 		: finite
 }
 

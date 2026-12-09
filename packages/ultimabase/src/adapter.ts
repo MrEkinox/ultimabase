@@ -6,6 +6,13 @@ import type { Migrations } from './adapter-migrations.ts'
 import type { OneOfKey } from './adapter-one-of.ts'
 import type { Logger } from './app-options.ts'
 import type { Feed } from './adapter-feed.ts'
+import type {
+	Aggregate,
+	AggregateRead,
+	CountRead,
+	GroupKey,
+	ViewAggregate,
+} from './adapter-aggregate.ts'
 
 export type {
 	Counted,
@@ -18,6 +25,13 @@ export type {
 export type { Changed, Feed } from './adapter-feed.ts'
 export { feedFields, feedIds } from './adapter-feed.ts'
 export type { OneOfKey } from './adapter-one-of.ts'
+export type {
+	Aggregate,
+	AggregateRead,
+	CountRead,
+	GroupKey,
+	ViewAggregate,
+} from './adapter-aggregate.ts'
 export {
 	CheckFailed,
 	Conflict,
@@ -110,6 +124,8 @@ export type SchemaField =
 			readonly exists?: true
 			/** A view read as how many rows it keeps (D-438). */
 			readonly count?: true
+			/** A view read as an aggregate of a field of its rows (D-440). */
+			readonly aggregate?: ViewAggregate
 			/** Facing a `many`, declaring it: the `one` each pair shares (D-236). */
 			readonly within?: string
 			/** The other side of a `many` declared with `inverse: false` (D-248). */
@@ -170,6 +186,8 @@ export type Condition = JsonCondition & {
 	readonly count?: Filter
 	/** With `count`, the keys counted, `null` one of them (D-421, D-438). */
 	readonly distinct?: readonly GroupKey[]
+	/** With `count`, the operators compare this aggregate of the rows (D-440). */
+	readonly aggregate?: Aggregate
 	/**
 	 * A stored `one` key names a row that the delete at this index of the
 	 * write's changes removed, a change before this one (D-102).
@@ -205,6 +223,8 @@ export type Order = {
 	readonly count?: Filter
 	/** With `count`, the keys counted, `null` one; none counts 1 if a row is (D-438). */
 	readonly distinct?: readonly GroupKey[]
+	/** With `count`, this aggregate of the rows sorts, not their number (D-440). */
+	readonly aggregate?: Aggregate
 	/** `field` is `_relevance`: how well the row matches this text (D-148). */
 	readonly relevance?: string
 }
@@ -231,6 +251,11 @@ export type Nested = {
 	readonly count?: { readonly [field: string]: Filter }
 	/** The keys a count of `count` counts in place of its rows (D-438). */
 	readonly countDistinct?: { readonly [field: string]: readonly GroupKey[] }
+	/**
+	 * The aggregate a count of `count` holds in place of its number, `null`
+	 * without a value, a date as a `Date`, a decimal as its text (D-440).
+	 */
+	readonly countAggregate?: { readonly [field: string]: Aggregate }
 }
 
 /**
@@ -248,40 +273,6 @@ export type Read = Nested & {
 	 * before `skip` and `take` (D-147).
 	 */
 	readonly distinct?: readonly GroupKey[]
-}
-
-/** The rows `where` selects, which a count or an aggregate reads. */
-type Selected = { readonly model: string; readonly where?: Filter }
-
-/** With `distinct`, counts the keys, `null` one of them (D-421). */
-export type CountRead = Selected & { readonly distinct?: readonly GroupKey[] }
-
-/** One aggregate: `count` without a field counts the rows (D-143). */
-export type Aggregate = {
-	readonly operation: 'count' | 'sum' | 'avg' | 'min' | 'max'
-	/** A scalar field, neither a list nor `json`. */
-	readonly field?: string
-}
-
-/** A group's key: a field, or the `id` of the row `through` reaches (D-146). */
-export type GroupKey = {
-	readonly field: string
-	readonly through?: readonly Step[]
-}
-
-/**
- * Aggregates of the rows `where` selects, one value each, in order: a count
- * is a number, the others `null` without a value (D-143). With `by`, of each
- * group of rows with the same keys; an absent row gives `null` (D-146).
- */
-export type AggregateRead = Selected & {
-	readonly aggregates: readonly Aggregate[]
-	readonly by?: readonly GroupKey[]
-	/** A position, `orderBy`'s `at` or a `having` key (D-149): keys, then aggregates. */
-	readonly having?: Filter
-	readonly orderBy?: readonly ({ readonly at: number } & Sort)[]
-	readonly skip?: number
-	readonly take?: number
 }
 
 /**

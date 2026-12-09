@@ -122,12 +122,15 @@ export const Series = defineModel({
 		upcoming: f.one(() => Volume, { from: 'volumes' }),
 		// A count: how many volumes its filter keeps.
 		releasedCount: f.count(() => Volume, { from: 'volumes' }),
+		// An aggregate: the pages of the volumes its filter keeps.
+		releasedPages: f.sum(() => Volume, { from: 'volumes', field: 'pages' }),
 	}),
 }).with({
 	relations: {
 		released: { where: ({ where }) => where({ released: true }) },
 		upcoming: { where: ({ where }) => where({ released: false }) },
 		releasedCount: { where: ({ where }) => where({ released: true }) },
+		releasedPages: { where: ({ where }) => where({ released: true }) },
 	},
 })
 
@@ -139,6 +142,7 @@ export const Volume = defineModel({
 	fields: (f) => ({
 		title: f.string(),
 		released: f.boolean({ default: false }),
+		pages: f.number({ integer: true, optional: true }),
 		series: f.one(() => Series, { onDelete: 'cascade' }),
 	}),
 	// One unreleased volume per series: what keeps `upcoming` single.

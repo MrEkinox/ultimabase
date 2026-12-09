@@ -61,11 +61,17 @@ const Author = defineModel({
 		// A count of a model which is not live.
 		members: f.many(() => Member, { inverse: 'author' }),
 		memberCount: f.count(() => Member, { from: 'members' }),
+		hasMember: f.exists(() => Member, { from: 'members' }),
+		lastMember: f.max(() => Member, { from: 'members', field: 'user' }),
 	}),
 	use: [realtime()],
 }).with({
 	access: { read: () => true },
-	relations: { memberCount: { where: ({ where }) => where({}) } },
+	relations: {
+		memberCount: { where: ({ where }) => where({}) },
+		hasMember: { where: ({ where }) => where({}) },
+		lastMember: { where: ({ where }) => where({}) },
+	},
 })
 /** A user reads the posts of the teams they belong to. */
 const Post = defineModel({
@@ -769,9 +775,11 @@ describe('a viewer', () => {
 				select: { _count: { select: { members: true } } },
 			}),
 		).rejects.toMatchObject(issue('include._count.members'))
-		await expect(
-			refused('Author', { first: 1, select: { memberCount: true } }),
-		).rejects.toMatchObject(issue('include.memberCount'))
+		for (const name of ['memberCount', 'hasMember', 'lastMember']) {
+			await expect(
+				refused('Author', { first: 1, select: { [name]: true } }),
+			).rejects.toMatchObject(issue(`include.${name}`))
+		}
 		await expect(
 			refused('Comment', { first: 1, orderBy: { post: { rank: 'asc' } } }),
 		).rejects.toThrow("A live list sorts by Comment's own fields")
