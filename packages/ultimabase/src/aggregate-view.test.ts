@@ -268,7 +268,7 @@ describe('an aggregate', () => {
 			'where.total.gt must be a finite number.',
 		)
 		await expect(read({ where: { total: { contains: 'a' } } })).rejects.toThrow(
-			"Unknown key 'where.total.contains' on Report.",
+			"Unknown key 'where.total.contains' on Case.",
 		)
 		await expect(
 			read({ where: { lastSeen: { gt: 3 } } }, master),
