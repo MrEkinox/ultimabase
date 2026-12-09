@@ -1,7 +1,7 @@
 // The filter of a `many` relation or a `one` view, from its model's
 // `.with({ relations })` (D-151, D-240): every read of the relation sees only
 // the rows it keeps, Master's too, and a filtered relation takes no `set`.
-import type { Filter, ViewAggregate } from './adapter.ts'
+import type { Filter, SchemaField, ViewAggregate } from './adapter.ts'
 import type { FieldOptions } from './definition.ts'
 import { InvalidQuery, Refused } from './errors.ts'
 import type { Models, Scope } from './query-where.ts'
@@ -33,7 +33,7 @@ export function relationsOf(model: ModelInfo): {
 }
 
 /** A view read as a value: an exists, a count or an aggregate (D-440). */
-export const valued = (field: FieldInfo | undefined): boolean =>
+export const valued = (field: SchemaField | undefined): boolean =>
 	field?.kind === 'many' &&
 	(field.exists === true ||
 		field.count === true ||
@@ -165,6 +165,10 @@ export class Relations {
 		if (field.kind === 'one' && !viewerViews.has(field)) {
 			return viewFilters.get(field)
 		}
+		// A view read as a value with no filter reads its `many`'s (D-441).
+		const own = !valued(field) || isFiltered(model, field.name)
+		const many = own ? undefined : model.fields.get(field.from ?? '')
+		if (many?.kind === 'many') return this.filter(model, many)
 		const key = `${model.name}.${field.name}`
 		const known = this.filters.get(key)
 		if (known === pending) {

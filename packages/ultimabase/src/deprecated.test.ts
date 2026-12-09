@@ -41,6 +41,14 @@ const Author = defineModel({
 			inverse: 'author',
 			deprecated: 'Use articles.',
 		}),
+		// A view read as a value has no create to send it (D-440).
+		hasPosts: f.exists(() => Post, { from: 'posts', deprecated: 'Use count.' }),
+		postCount: f.count(() => Post, { from: 'posts', deprecated: 'Use reads.' }),
+		allViews: f.sum(() => Post, {
+			from: 'posts',
+			field: 'views',
+			deprecated: 'Use reads.',
+		}),
 	}),
 })
 const Post = defineModel({
@@ -106,7 +114,12 @@ describe('deprecated', () => {
 		const app = defineApp(options)
 		await app.start()
 		const [author, post] = seen.models
-		expect(author?.deprecations).toStrictEqual({ posts: 'Use articles.' })
+		expect(author?.deprecations).toStrictEqual({
+			posts: 'Use articles.',
+			hasPosts: 'Use count.',
+			postCount: 'Use reads.',
+			allViews: 'Use reads.',
+		})
 		expect(post?.deprecations).toStrictEqual({
 			name: 'Use title.',
 			tags: 'Use topics.',

@@ -25,7 +25,10 @@ function date(value: unknown, path: string): unknown {
 	)
 }
 
-/** Whether `key` holds a date: a date field, or an aggregate of one (D-440). */
+/**
+ * Whether `key` holds a date: a date field, or an aggregate of one, which
+ * only a minimum or a maximum can be (D-440).
+ */
 function isDate(
 	api: Api,
 	field: SchemaField | undefined,
@@ -35,9 +38,6 @@ function isDate(
 	if (field?.kind === 'scalar') return field.type === 'dateTime'
 	const aggregate = field?.kind === 'many' ? field.aggregate : undefined
 	if (field === undefined || aggregate === undefined) return false
-	if (aggregate.operation !== 'min' && aggregate.operation !== 'max') {
-		return false
-	}
 	const fields = entryOf(api, field.target).model.fields
 	const read = fields.find(({ name }) => name === aggregate.field)
 	return isDate(api, read, aggregate.field)

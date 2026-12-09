@@ -152,6 +152,13 @@ function keyFields(
 	})
 }
 
+/** The keys a count reads: its `distinct` ones, an aggregate's field (D-440). */
+function keysOf(count: Pick<Condition, 'distinct' | 'aggregate'>) {
+	const { distinct = [], aggregate } = count
+	const field = aggregate?.field
+	return field === undefined ? distinct : [...distinct, { field }]
+}
+
 /**
  * Adds the levels of `filter`, read on `model`'s rows, to `levels`; returns
  * the fields it reads on them, and those of a count's `keys`.
@@ -192,16 +199,8 @@ export function walk(
 			}
 			// A count's number goes either way: a lost row may add one.
 			if (value.count !== undefined) {
-				const { count, distinct } = value
-				walk(
-					models,
-					step.target,
-					count,
-					[...steps, step],
-					true,
-					levels,
-					distinct,
-				)
+				const [next, read] = [[...steps, step], keysOf(value)]
+				walk(models, step.target, value.count, next, true, levels, read)
 			}
 		}
 	}

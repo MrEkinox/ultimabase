@@ -1,5 +1,6 @@
 // The read inputs (D-107), as the query API spells them (D-20): filters,
 // `where`, `orderBy` and the `@oneOf` unique target.
+import { valued } from 'ultimabase/internal'
 import { readable, readableOneOfs } from '@ultimabase/http/internal'
 import type { GraphQLInputFieldConfigMap, GraphQLNamedInputType } from 'graphql'
 import {
@@ -18,7 +19,6 @@ import {
 	presenceFilter,
 	scalarFilter,
 	systemFilter,
-	valued,
 	viewFilter,
 } from './filters.ts'
 import type { Args, Registry, Scalar } from './registry.ts'

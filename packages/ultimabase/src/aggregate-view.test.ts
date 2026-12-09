@@ -268,7 +268,7 @@ describe('an aggregate', () => {
 			'where.total.gt must be a finite number.',
 		)
 		await expect(read({ where: { total: { contains: 'a' } } })).rejects.toThrow(
-			"Unknown key 'where.total.contains' on Report.",
+			"Unknown key 'where.total.contains' on Case.",
 		)
 		await expect(
 			read({ where: { lastSeen: { gt: 3 } } }, master),
@@ -290,6 +290,14 @@ describe('an aggregate', () => {
 		await expect(
 			query('Case', 'aggregate', { _sum: { total: true } }, M),
 		).rejects.toThrow('_sum.total is a relation, which cannot be aggregated.')
+	})
+
+	it('stays out of _count: true, which counts the relations only', async () => {
+		const rows = await Case.findMany(
+			{ where: { title: 'Loom' }, select: { _count: true } },
+			M,
+		)
+		expect(rows).toEqual([{ _count: { reports: 3 } }])
 	})
 
 	it('reads past the read rule with readRule false, beforeFind still narrows', async () => {

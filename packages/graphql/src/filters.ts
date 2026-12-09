@@ -148,13 +148,6 @@ export const scalarFilter = (
 
 type Many = Extract<SchemaField, { kind: 'many' }>
 
-/** Whether a field is a view read as a value: an exists, a count, an aggregate. */
-export const valued = (field: SchemaField | undefined): boolean =>
-	field?.kind === 'many' &&
-	(field.exists === true ||
-		field.count === true ||
-		field.aggregate !== undefined)
-
 /**
  * The type of a view's value: an exists' a boolean, a count's an integer, an
  * aggregate's its field's, but a sum is a decimal or a float, an average a

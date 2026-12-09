@@ -8,13 +8,6 @@ import type { Schema } from './openapi.ts'
 
 export type Many = Extract<SchemaField, { readonly kind: 'many' }>
 
-/** Whether `field` is a view read as a value. */
-export const valued = (field: SchemaField | undefined): boolean =>
-	field?.kind === 'many' &&
-	(field.exists === true ||
-		field.count === true ||
-		field.aggregate !== undefined)
-
 /** The field an aggregate reads, `undefined` for a system field. */
 export const aggregated = (
 	doc: Doc,

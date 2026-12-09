@@ -108,6 +108,20 @@ export function aggregates(create: () => Adapter): void {
 			})
 		})
 
+		it('counts the ids and takes their minimum and maximum', async () => {
+			const rows = await Sale.findMany({ select: { id: true } }, M)
+			const ids = rows.map((row) => row.id).toSorted()
+			const result = await Sale.aggregate(
+				{ _count: { id: true }, _min: { id: true }, _max: { id: true } },
+				M,
+			)
+			expect(result).toStrictEqual({
+				_count: { id: 4 },
+				_min: { id: ids[0] },
+				_max: { id: ids.at(-1) },
+			})
+		})
+
 		it('takes more aggregates than a function takes arguments', async () => {
 			const all = Object.fromEntries(names.map((name) => [name, true] as const))
 			const row = Object.fromEntries(names.map((name, at) => [name, at]))

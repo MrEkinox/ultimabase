@@ -49,6 +49,13 @@ export type Tally = {
 	readonly aggregate?: Aggregate | undefined
 }
 
+/** `operation` of `column`; a uuid has no minimum or maximum, its text has. */
+export function aggregated(operation: string, column: Sql, kind?: Kind): Sql {
+	const text = kind === 'id' && (operation === 'min' || operation === 'max')
+	const value = sql`${sql.raw(operation)}(${text ? sql`cast(${column} as text)` : column})`
+	return text ? sql`cast(${value} as uuid)` : value
+}
+
 /** The kind of an aggregate's value: a minimum's or a maximum's field's. */
 export function valueKind(
 	operation: Aggregate['operation'],
@@ -95,8 +102,10 @@ export function countOf(
 	const rows = sql`${reach.from} where ${reach.on} and ${filter}`
 	const target = filters.catalog.table(field.target)
 	if (aggregate !== undefined) {
-		const column = filters.column(target, to, aggregate.field ?? 'id')
-		return sql`(select ${sql.raw(aggregate.operation)}(${column}) from ${rows})`
+		const on = aggregate.field ?? 'id'
+		const column = filters.column(target, to, on)
+		const kind = filters.catalog.kind(target, on)
+		return sql`(select ${aggregated(aggregate.operation, column, kind)} from ${rows})`
 	}
 	const counted = sql`select cast(count(*) as integer) from`
 	if (distinct === undefined) return sql`(${counted} ${rows})`

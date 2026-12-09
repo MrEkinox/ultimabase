@@ -3,7 +3,8 @@
 
 /** A decimal string's shape, as transports describe it. */
 export const decimalPattern = '^-?\\d+(\\.\\d+)?$'
-const shape = new RegExp(decimalPattern)
+/** The same, compiled once. */
+export const decimalShape: RegExp = new RegExp(decimalPattern)
 
 /** A decimal's digits as a whole number, and how many follow its point. */
 type Exact = { readonly units: bigint; readonly scale: number }
@@ -43,7 +44,7 @@ export function decimalIssue(
 ): string | undefined {
 	const digits = { precision: field.precision ?? 0, scale: field.scale ?? 0 }
 	const expected = `Expected a decimal string of at most ${digits.precision} digits, ${digits.scale} after the point, such as '12.50'.`
-	if (typeof value !== 'string' || !shape.test(value)) return expected
+	if (typeof value !== 'string' || !decimalShape.test(value)) return expected
 	const [whole = '', fraction = ''] = value.replace('-', '').split('.')
 	const significant = whole.replace(/^0+/, '').length
 	const decimals = fraction.replace(/0+$/, '').length

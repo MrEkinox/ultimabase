@@ -26609,7 +26609,7 @@ Example:
 
 ## D-438: `f.count` reads how many rows a view keeps
 
-Amended by D-440.
+Amended by D-440, D-441.
 
 Choice: completes D-134 and D-421; amends D-151 point 3 and D-246 points 1
 and 5.
@@ -26818,6 +26818,8 @@ Rejected:
 
 ## D-440: `f.max`, `f.min`, `f.sum` and `f.avg` read an aggregate of a view's rows
 
+Amended by D-441.
+
 Choice: completes D-143 and D-438; amends D-359 point 2 and D-438's
 rejection of `readRule: false`.
 
@@ -26969,7 +26971,7 @@ const queue = await Case.findMany(
 
 ```graphql
 query {
-	cases(orderBy: { lastReportAt: { sort: desc, nulls: last } }) {
+	cases(orderBy: { lastReportAt: desc }) {
 		edges {
 			node {
 				id
@@ -26979,3 +26981,50 @@ query {
 	}
 }
 ```
+
+## D-441: A view with no filter of its own reads what its `many` reads
+
+Choice: amends D-438 point 1 and D-440 point 1.
+
+1. An exists, a count or an aggregate with no filter in
+   `.with({ relations })` reads the rows its `many` reads: the `many`'s own
+   filter (D-151), when it has one, selects them, as it selects `_count`.
+   With a filter of its own, a view reads what that filter keeps of the
+   rows the link holds, as before (D-151 point 3): `where: () => true`
+   reads them all.
+
+```ts
+// Before: hasPosts true, postCount 2, allViews 15, while posts and
+// _count.posts show the one live post.
+// After: hasPosts true, postCount 1, allViews 10, as _count.posts.
+const Author = defineModel({
+	name: 'Author',
+	fields: (f) => ({
+		posts: f.many(() => Post, { inverse: 'author' }),
+		hasPosts: f.exists(() => Post, { from: 'posts' }),
+		postCount: f.count(() => Post, { from: 'posts' }),
+		allViews: f.sum(() => Post, { from: 'posts', field: 'views' }),
+		everyPost: f.count(() => Post, { from: 'posts' }),
+	}),
+}).with({
+	relations: {
+		posts: { where: ({ where }) => where({ deleted: false }) },
+		// Deleted posts included.
+		everyPost: { where: () => true },
+	},
+})
+```
+
+Why: the audit since `1.3.0-canary.20261209093000` found that an
+unfiltered count of a soft-deleting `many` counted the deleted rows, and
+that a maximum returned one of their values, while the documentation's
+"every row of the `many`" read as the rows `posts` shows. Hiding deleted
+or archived rows is the most common filter of a `many`, and a count of
+them is what a view without a filter is asked. None of these views is
+released yet, so no application changes.
+
+Rejected:
+
+- Keeping the physical rows and saying so in the documentation: every view
+  over a filtered `many` would have to repeat that filter, and forgetting it
+  leaks hidden rows into a total that looks like the visible list's.

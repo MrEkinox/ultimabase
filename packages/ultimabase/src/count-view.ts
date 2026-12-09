@@ -14,7 +14,7 @@ import type {
 import { fieldRule } from './access.ts'
 import { takes, typeOf } from './aggregate.ts'
 import { InvalidQuery, Refused } from './errors.ts'
-import { decimalSum, finite } from './group-having.ts'
+import { decimalSum, finite } from './query-values.ts'
 import type { Models, Scope } from './query-where.ts'
 import {
 	entries,
@@ -116,21 +116,20 @@ const integerOperand = {
  * `having`'s; `equals` and `not` take `null`, the value without a row.
  */
 function aggregateCondition(
-	models: Models,
-	field: Many,
+	model: ModelInfo,
+	target: ModelInfo,
 	{ operation, field: name }: ViewAggregate,
 	value: unknown,
 	path: string,
 ): Condition | undefined {
-	const target = modelOf(models, field.target)
 	if (operation === 'min' || operation === 'max') {
-		return fieldCondition(target, name, value, path)
+		return fieldCondition(target, name, value, path, undefined, model.name)
 	}
 	const known = target.fields.get(name)
 	const decimal =
 		operation === 'sum' && known?.kind === 'scalar' && known.type === 'decimal'
 	const operand = decimal ? decimalSum(known.scale ?? 0) : finite
-	return fieldCondition(target, name, value, path, operand)
+	return fieldCondition(target, name, value, path, operand, model.name)
 }
 
 /**
@@ -159,7 +158,8 @@ export function viewWhere(
 		return { [field.name]: rows }
 	}
 	if (field.aggregate !== undefined) {
-		const at = aggregateCondition(models, field, field.aggregate, value, path)
+		const target = modelOf(models, field.target)
+		const at = aggregateCondition(model, target, field.aggregate, value, path)
 		return { [field.name]: { ...at, ...tally(models, model, field, scope) } }
 	}
 	if (field.count !== true) return undefined

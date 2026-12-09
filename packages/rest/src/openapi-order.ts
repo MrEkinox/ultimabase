@@ -1,11 +1,11 @@
 // `orderBy` in the document (D-144), named and typed as GraphQL's (D-129).
+import { valued } from 'ultimabase/internal'
 import { readable } from '@ultimabase/http/internal'
 import { entryOf } from './entries.ts'
 import type { Schema } from './openapi.ts'
 import { described, objectOf } from './openapi.ts'
 import type { Doc } from './openapi-inputs.ts'
 import { searched } from './openapi-inputs.ts'
-import { valued } from './views.ts'
 
 /** `PostOrderByInput`, an object or a list of them (D-94, D-134). */
 export function orderByOf(doc: Doc, model: string): Schema {

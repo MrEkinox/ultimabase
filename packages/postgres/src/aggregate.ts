@@ -9,7 +9,7 @@ import type { Aggregate, AggregateRead, Filter, GroupKey } from 'ultimabase'
 import type { Sql } from './filter.ts'
 import { all, any, isFilters } from './filter.ts'
 import type { Catalog, Kind, Table } from './names.ts'
-import { valueKind } from './keys.ts'
+import { aggregated, valueKind } from './keys.ts'
 import { Compiler, sorted } from './read.ts'
 
 /** A value as jsonb keeps it: a decimal as text, a date in UTC. */
@@ -19,14 +19,14 @@ function shown(kind: Kind | undefined, item: Sql): Sql {
 }
 
 /** The aggregate of `column`, as PostgreSQL computes it. */
-function computed({ operation, field }: Aggregate, column: Sql): Sql {
-	if (field === undefined) return sql`count(*)`
-	return sql`${sql.raw(operation)}(${column})`
+function computed(each: Aggregate, column: Sql, kind?: Kind): Sql {
+	if (each.field === undefined) return sql`count(*)`
+	return aggregated(each.operation, column, kind)
 }
 
 /** The aggregate as jsonb keeps it; a sum and an average as float8. */
 function value(kind: Kind | undefined, asked: Aggregate, column: Sql): Sql {
-	const result = computed(asked, column)
+	const result = computed(asked, column, kind)
 	const { operation, field } = asked
 	if (field === undefined || operation === 'count') return result
 	if (kind === 'decimal' && operation !== 'avg') return shown(kind, result)
@@ -112,7 +112,7 @@ export function compileAggregate(
 			return { item: sql.id(grouped, `k${index}`), kind }
 		}
 		const kind = valueKind(found.each.operation, found.kind)
-		return { item: computed(found.each, found.column), kind }
+		return { item: computed(found.each, found.column, found.kind), kind }
 	}
 	const kept = (filter: Filter): Sql =>
 		all(Object.entries(filter).map(([key, part]) => condition(key, part)))

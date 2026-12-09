@@ -531,7 +531,8 @@ other member, and `null` for anyone else, Master included.
 An exists, declared with `f.exists(target, { from })`, reads whether a view
 keeps a row: `hasVoted` above reads `true` once the caller voted, and `false`
 otherwise. Its filter is given in `.with({ relations })` as a `many` view's,
-`viewer` included; without one, it reads whether the `many` keeps any row.
+`viewer` included; without one, it reads whether the `many` has a row, as its
+own filter sees it.
 
 `where: { hasVoted: true }` keeps the rows whose view keeps a row, `false`
 those whose view keeps none.
@@ -549,8 +550,9 @@ trash's, still applies.
 A count, declared with `f.count(target, { from })`, reads how many rows a view
 keeps: `releasedCount` above counts the released volumes, `0` for none. Its
 filter is given in `.with({ relations })` as a view's; without one, it counts
-every row of the `many`. A `where` takes it with the number operators, and
-`orderBy` sorts by it:
+the rows the `many` reads, its own filter included.
+
+A `where` takes it with the number operators, and `orderBy` sorts by it:
 
 <include cwd meta='title="src/shapes.test.ts"'>
 	../examples/relations/src/shapes.test.ts#count-read
@@ -821,7 +823,8 @@ nested more than 32 levels deep.`
   aggregate may. A `many` or `one` view, which returns rows, refuses
   `readRule`.
 - Its filter in `.with({ relations })` is optional, unlike a `many` or `one`
-  view's: without one, it reads whether the `many` keeps a row.
+  view's: without one, it reads whether the `many` has a row, as its own
+  filter sees it.
 - An exists is not written and is not in `_count`. It sorts `false` before
   `true`. Over GraphQL it is a `Boolean!`, over REST a `boolean`.
 
@@ -832,7 +835,8 @@ nested more than 32 levels deep.`
 - `where` takes `equals` (or the number alone), `not`, `in`, `notIn`, `lt`,
   `lte`, `gt` and `gte`. `orderBy` takes `'asc'` or `'desc'`.
 - Its filter in `.with({ relations })` is optional, unlike a `many` or `one`
-  view's: without one, it counts every row of the `many`.
+  view's: without one, it counts the rows the `many` reads, its own filter
+  included, and `where: () => true` counts every row the link holds.
 - The target's read rule and `beforeFind` select the rows it counts;
   `readRule: false` counts the rows the read rule hides too, and `beforeFind`
   still applies. A `distinct` field with a read rule stops startup.
@@ -856,8 +860,10 @@ nested more than 32 levels deep.`
   `date`, `id`, `createdAt` or `updatedAt` for `f.min` and `f.max`. A list, a
   `json`, a relation or a field with a read rule stops startup.
 - Its filter in `.with({ relations })` is optional: without one, it aggregates
-  every row of the `many`. The target's read rule and `beforeFind` select the
-  rows; `readRule: false` takes the rows the read rule hides too.
+  the rows the `many` reads, its own filter included. The target's read rule
+  and `beforeFind` select the rows; `readRule: false` takes the rows the read
+  rule hides too, so a minimum or a maximum then shows a value of a row its
+  caller cannot read.
 - An aggregate is not written, and `_count`, `aggregate`, `groupBy` and a
   query's `distinct` do not take it. Over GraphQL and REST, it has its value's
   type, nullable: a sum of numbers and an average are a `Float`, a sum of

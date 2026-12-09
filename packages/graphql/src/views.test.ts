@@ -24,19 +24,14 @@ const Writer = defineModel({
 		spent: f.sum(() => Note, { from: 'notes', field: 'price' }),
 		lastNote: f.max(() => Note, { from: 'notes', field: 'createdAt' }),
 		firstId: f.min(() => Note, { from: 'notes', field: 'id' }),
+		meanPrice: f.avg(() => Note, { from: 'notes', field: 'price' }),
+		topStatus: f.max(() => Note, { from: 'notes', field: 'status' }),
 	}),
 }).with({
 	access: allow.public,
 	relations: {
 		hasPinned: { where: ({ where }) => where({ pinned: true }) },
 		pinnedCount: { where: ({ where }) => where({ pinned: true }) },
-		words: { where: ({ where }) => where({}) },
-		meanWords: { where: ({ where }) => where({}) },
-		longest: { where: ({ where }) => where({}) },
-		firstTitle: { where: ({ where }) => where({}) },
-		spent: { where: ({ where }) => where({}) },
-		lastNote: { where: ({ where }) => where({}) },
-		firstId: { where: ({ where }) => where({}) },
 	},
 })
 
@@ -48,6 +43,7 @@ const Note = defineModel({
 		pinned: f.boolean({ default: false }),
 		words: f.number({ integer: true, optional: true }),
 		price: f.decimal({ precision: 8, scale: 2, optional: true }),
+		status: f.enumOf(['draft', 'done'], { optional: true }),
 		writer: f.one(() => Writer),
 	}),
 }).with({ access: allow.public })
@@ -216,7 +212,7 @@ describe('an aggregate over GraphQL', () => {
 	it("is its value's nullable type, null with no value", async () => {
 		const writer = schema?.getType('Writer')
 		expect(isObjectType(writer) && printType(writer)).toContain(
-			'  words: Float\n  meanWords: Float\n  longest: Int\n  firstTitle: String\n  spent: Decimal\n  lastNote: DateTime\n  firstId: ID\n',
+			'  words: Float\n  meanWords: Float\n  longest: Int\n  firstTitle: String\n  spent: Decimal\n  lastNote: DateTime\n  firstId: ID\n  meanPrice: Float\n  topStatus: NoteStatus\n',
 		)
 		const found = await read(`orderBy: { name: asc }`, aggregates)
 		expect(found).toStrictEqual({
@@ -264,12 +260,15 @@ describe('an aggregate over GraphQL', () => {
 	it('filters as its value', async () => {
 		const where = schema?.getType('WriterWhereInput')
 		expect(isInputObjectType(where) && printType(where)).toContain(
-			'  words: FloatFilter\n  meanWords: FloatFilter\n  longest: IntFilter\n  firstTitle: StringFilter\n  spent: DecimalFilter\n  lastNote: DateTimeFilter\n  firstId: IDFilter\n',
+			'  words: FloatFilter\n  meanWords: FloatFilter\n  longest: IntFilter\n  firstTitle: StringFilter\n  spent: DecimalFilter\n  lastNote: DateTimeFilter\n  firstId: IDFilter\n  meanPrice: FloatFilter\n  topStatus: NoteStatusFilter\n',
 		)
 		expect(await names('{ words: { gt: 10 } }')).toBe('Ada')
 		expect(await names('{ firstTitle: { startsWith: "P" } }')).toBe('Cy')
 		expect(await names('{ spent: { gte: "3" } }')).toBe('Ada')
 		expect(await names('{ longest: { equals: null } }')).toBe('Bob,Cy')
+		// A date operand is a `Date`, kept whole on its way to the kernel.
+		const after = '{ lastNote: { gt: "2000-01-01T00:00:00Z" } }'
+		expect(await names(after)).toBe('Ada,Bob,Cy')
 	})
 
 	it('sorts by its value', async () => {

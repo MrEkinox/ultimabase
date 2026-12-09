@@ -8,7 +8,7 @@ import type {
 } from 'graphql'
 import type { ServedOneOf } from '@ultimabase/http/internal'
 import { oneOfsOf } from '@ultimabase/http/internal'
-import { maxFilterDepth } from 'ultimabase/internal'
+import { maxFilterDepth, valued } from 'ultimabase/internal'
 import type { Path, Typed } from './data.ts'
 import { dataType, scopesOf } from './data.ts'
 import { exportOf } from './json-schema.ts'
@@ -96,8 +96,9 @@ export function plainWhere(
 			)
 		} else if (field?.kind === 'scalar') {
 			plained[key] = field.type === 'json' ? plain(value) : value
-		} else if (field !== undefined) {
-			// `is`, `some` and the others each take the target's filter.
+		} else if (field !== undefined && !valued(field)) {
+			// `is`, `some` and the others each take the target's filter;
+			// a view read as a value, its value's operators, as they are.
 			plained[key] = each(value, (operators) =>
 				Object.fromEntries(
 					Object.entries(operators).map(([operator, inner]) => [

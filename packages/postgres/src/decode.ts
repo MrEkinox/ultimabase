@@ -37,14 +37,13 @@ function decodeRow(
 		const item = row[name]
 		if (typeof item === 'number') row[name] = new Date(item)
 	}
-	const { include, countAggregate = {} } = nested
-	const counts = row['_count']
-	for (const [name, aggregate] of Object.entries(countAggregate)) {
-		const item = isObject(counts) ? counts[name] : undefined
-		if (typeof item !== 'number' || !isObject(counts)) continue
-		if (aggregateKind(catalog, table, name, aggregate) === 'dateTime') {
-			counts[name] = new Date(item)
-		}
+	const { include, countAggregate } = nested
+	const counts = isObject(row['_count']) ? row['_count'] : {}
+	for (const [name, each] of Object.entries(countAggregate ?? {})) {
+		const item = counts[name]
+		if (typeof item !== 'number') continue
+		const kind = aggregateKind(catalog, table, name, each)
+		if (kind === 'dateTime') counts[name] = new Date(item)
 	}
 	if (include === undefined) return row
 	for (const [name, inner] of Object.entries(include)) {

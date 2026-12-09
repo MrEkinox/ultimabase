@@ -133,6 +133,7 @@ function scalarCondition(
 	value: unknown,
 	path: string,
 	other?: Operand['check'],
+	owner = model.name,
 ): Condition | undefined {
 	const field = model.fields.get(name)
 	const fit = (item: unknown, at: string): unknown => {
@@ -154,7 +155,7 @@ function scalarCondition(
 	let insensitive = false
 	for (const [operator, operand] of entries(value, path)) {
 		const at = `${path}.${operator}`
-		if (!allowed.has(operator)) throw unknownKey(at, model.name)
+		if (!allowed.has(operator)) throw unknownKey(at, owner)
 		if (operator === 'in' || operator === 'notIn') {
 			if (!Array.isArray(operand)) {
 				throw new InvalidQuery(at, `${at} must be a list.`)
@@ -178,17 +179,18 @@ function scalarCondition(
 	return insensitive ? { ...condition, mode: 'insensitive' } : condition
 }
 
-/** A scalar field's condition, or with `operand` another value's of it. */
+/** A field's condition, or `operand`'s; an unknown key is on `owner`. */
 export function fieldCondition(
 	model: ModelInfo,
 	name: string,
 	value: unknown,
 	path: string,
 	operand?: Operand,
+	owner: string = model.name,
 ): Condition | undefined {
 	const type = operand?.type ?? typeOf(model, name)
-	if (type === undefined) throw unknownKey(path, model.name)
-	return scalarCondition(model, name, type, value, path, operand?.check)
+	if (type === undefined) throw unknownKey(path, owner)
+	return scalarCondition(model, name, type, value, path, operand?.check, owner)
 }
 
 /**

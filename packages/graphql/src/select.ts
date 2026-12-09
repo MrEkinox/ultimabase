@@ -1,5 +1,6 @@
 // A query's selection as one kernel read (D-107): the fields asked for, and
 // each `many` relation's own page and count, read with its parent's rows.
+import { valued } from 'ultimabase/internal'
 import type { Page } from '@ultimabase/http/internal'
 import { oneOfsOf, readable, readsNoRow } from '@ultimabase/http/internal'
 import type {
@@ -22,7 +23,6 @@ import { objectType } from './outputs.ts'
 import { plain } from './scalars.ts'
 import { listRead } from './pages.ts'
 import type { Args, Registry } from './registry.ts'
-import { valued } from './filters.ts'
 
 export type Info = Pick<GraphQLResolveInfo, 'fragments' | 'variableValues'>
 /** A field's name, or its alias: the key of its value in the response. */

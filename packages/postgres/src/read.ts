@@ -192,7 +192,7 @@ export class Compiler {
 			: column
 	}
 
-	/** An aggregate as `scalar` shows a column; an average as a float. */
+	/** An aggregate as `scalar` shows a column; a number as JSON reads it. */
 	private shown(
 		table: Table,
 		name: string,
@@ -201,7 +201,6 @@ export class Compiler {
 	): Sql {
 		const kind = aggregateKind(this.catalog, table, name, aggregate)
 		if (kind === 'decimal') return sql`cast(${value} as text)`
-		if (kind === 'number') return sql`cast(${value} as float8)`
 		return kind === 'dateTime'
 			? sql`floor(extract(epoch from ${value}) * 1000)`
 			: value

@@ -5,7 +5,7 @@
 import type { Condition, Filter } from './adapter.ts'
 import type { Asked, Key } from './aggregate.ts'
 import { checked, keys, typeOf } from './aggregate.ts'
-import { decimalPattern, normalized } from './decimal.ts'
+import { decimalSum, finite } from './query-values.ts'
 import { InvalidQuery } from './errors.ts'
 import type { Context } from './query-context.ts'
 import type { Operand } from './query-where.ts'
@@ -13,8 +13,6 @@ import { checkDepth, entries, fieldCondition, isObject } from './query-where.ts'
 
 /** An aggregate's position in the group's values, added if not asked. */
 export type Position = (asked: Asked) => number
-
-const decimal = new RegExp(decimalPattern)
 
 const whole: Operand = {
 	type: 'number',
@@ -25,31 +23,6 @@ const whole: Operand = {
 		return item
 	},
 }
-
-/** A sum's or an average's operand: a finite number. */
-export const finite: Operand = {
-	type: 'number',
-	check: (item, at) => {
-		if (typeof item !== 'number' || !Number.isFinite(item)) {
-			throw new InvalidQuery(at, `${at} must be a finite number.`)
-		}
-		return item
-	},
-}
-
-/** A decimal's sum, exact at its field's scale, of any precision (D-145). */
-export const decimalSum = (scale: number): Operand => ({
-	type: 'decimal',
-	check: (item, at) => {
-		if (typeof item !== 'string' || !decimal.test(item)) {
-			throw new InvalidQuery(
-				at,
-				`${at} must be a decimal string, such as '12.50'.`,
-			)
-		}
-		return normalized(item, scale)
-	},
-})
 
 /**
  * The operands of aggregate `key` of a field: a count's a whole number, a
