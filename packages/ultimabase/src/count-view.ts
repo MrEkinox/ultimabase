@@ -78,19 +78,6 @@ export function countRead(
 	return { count, countDistinct: distinct }
 }
 
-/**
- * An exists' sort key: the count of no key, `0` without a row and `1` with
- * one, so `false` sorts before `true` (D-438).
- */
-export function kept(
-	_models: Models,
-	model: ModelInfo,
-	field: Many,
-	scope: Scope | undefined,
-): Tally {
-	return { count: scope?.related(model, field) ?? {}, distinct: [] }
-}
-
 /** A count's operand: an integer. */
 const integerOperand = {
 	type: 'number',

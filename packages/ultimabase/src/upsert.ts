@@ -55,7 +55,7 @@ export async function upsert(
 	const creation = readData(models, model, found.get('create'), true)
 	const draft = readData(models, model, found.get('update'), false)
 	const operations = operationsOf(model, draft)
-	const { unique, where } = await targets(context, found, 'update', false)
+	const { targetOnly, where } = await targets(context, found, 'update')
 	const data = { draft, operations }
 	// Another create of the row meanwhile fails on its unique index: the
 	// upsert runs once more, and finds it (D-417).
@@ -71,7 +71,7 @@ export async function upsert(
 			},
 			async () => upsert(context, store, commits, args),
 		)
-	const by = unloadedBy(model, found.get('where'), unique, draft)
+	const by = unloadedBy(model, found.get('where'), targetOnly, draft)
 	// A missing row costs a failed check, then the create.
 	// The rules run last: they record the checks the write then runs.
 	if (by !== undefined && !checks(model, draft) && unloads(context, data, by)) {

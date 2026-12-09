@@ -2,7 +2,7 @@
 // `one` relations, or the number of a `many` relation's rows (D-134), or
 // how well the row matches the read's `_search` (D-148).
 import type { Order, Sort, Step } from './adapter.ts'
-import { kept, tally } from './count-view.ts'
+import { tally } from './count-view.ts'
 import { InvalidQuery } from './errors.ts'
 import type { ModelInfo } from './schema.ts'
 import { concealed } from './one-sided.ts'
@@ -129,13 +129,11 @@ function keys(
 		// An exists sorts `false` first, a count by its number (D-438).
 		if (known.exists === true || known.count === true) {
 			const sorted = direction(value, where)
-			const by = known.count ? tally : kept
-			order.push({
-				field,
-				direction: sorted,
-				...path,
-				...by(models, model, known, scope),
-			})
+			// An exists counts no key: `0` without a row, `1` with one.
+			const by = known.count
+				? tally(models, model, known, scope)
+				: { count: scope?.related(model, known) ?? {}, distinct: [] }
+			order.push({ field, direction: sorted, ...path, ...by })
 			continue
 		}
 		const [only, ...rest] = isObject(value) ? Object.entries(value) : []

@@ -245,4 +245,26 @@ describe('a live list of a count', () => {
 		await vi.waitFor(() => expect(kept).toHaveLength(4))
 		expect(kept[3]).toMatchObject({ changes: [{ remove: mill }] })
 	})
+
+	it('reads the list again when a delete lowers a count it filters', async () => {
+		const zed = await Case.create({ data: { title: 'Zed' } }, M)
+		const kept = await followed({
+			first: 2,
+			where: { openCount: { lte: 1 } },
+			select: { title: true },
+		})
+		// A flush of its own, past the setup's writes.
+		await Case.update({ where: { id: zed.id }, data: { title: 'Zoe' } }, M)
+		await vi.waitFor(() => expect(kept).toHaveLength(2))
+		expect(JSON.stringify(kept[1])).not.toContain('"title":"Loom"')
+		// Loom, before the full window, keeps one open report: it now passes,
+		// though no row of the window had its deleted reports.
+		const where = { case: { is: { id: loom } }, reporter: { isNot: null } }
+		await Report.deleteMany({ where }, M)
+		await vi.waitFor(() => expect(kept).toHaveLength(3))
+		expect(kept[2]).toMatchObject({
+			kind: 'reset',
+			rows: [{ title: 'Loom' }, { title: 'Mill' }],
+		})
+	})
 })

@@ -295,8 +295,8 @@ export async function update(
 	// The data's shape is checked whether or not the row is found.
 	const draft = readData(models, model, found.get('data'), false)
 	const operations = operationsOf(model, draft)
-	const { unique, where } = await targets(context, found, 'update')
-	const by = unloadedBy(model, found.get('where'), unique, draft)
+	const { targetOnly, where } = await targets(context, found, 'update', store)
+	const by = unloadedBy(model, found.get('where'), targetOnly, draft)
 	const data = { draft, operations }
 	if (by !== undefined && unloads(context, data, by)) {
 		const result = await unloaded(context, store, commits, data, {
@@ -322,7 +322,7 @@ export async function remove(
 	const { models, model, scope } = context
 	const found = given(args, model.name, ['where', ...oneKeys], ['where'])
 	const { read, shape } = await returned(context, found)
-	const { unique, where } = await targets(context, found, 'delete')
+	const { unique, where } = await targets(context, found, 'delete', store)
 	// Its relations, counts and virtuals, as the caller reads them, before
 	// the delete removes any: one read in its transaction (D-135, D-151).
 	const reaches =
