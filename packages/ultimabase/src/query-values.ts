@@ -1,9 +1,10 @@
 // The values a query or a write may hold, checked against a field (D-94,
 // D-139): what PostgreSQL stores as written, in each scalar type.
 import type { ScalarType } from './adapter.ts'
-import { decimalIssue } from './decimal.ts'
+import { decimalIssue, decimalShape, normalized } from './decimal.ts'
 import { InvalidQuery } from './errors.ts'
 import type { FieldInfo } from './schema.ts'
+import type { Operand } from './query-where.ts'
 
 export type Scalar = Extract<FieldInfo, { readonly kind: 'scalar' }>
 
@@ -161,3 +162,28 @@ export const misfit = (
 	value: unknown,
 	field: ScalarCheck,
 ): string | undefined => misfits[field.type](value, field)
+
+/** A sum's or an average's operand: a finite number. */
+export const finite: Operand = {
+	type: 'number',
+	check: (item, at) => {
+		if (typeof item !== 'number' || !Number.isFinite(item)) {
+			throw new InvalidQuery(at, `${at} must be a finite number.`)
+		}
+		return item
+	},
+}
+
+/** A decimal's sum, exact at its field's scale, of any precision (D-145). */
+export const decimalSum = (scale: number): Operand => ({
+	type: 'decimal',
+	check: (item, at) => {
+		if (typeof item !== 'string' || !decimalShape.test(item)) {
+			throw new InvalidQuery(
+				at,
+				`${at} must be a decimal string, such as '12.50'.`,
+			)
+		}
+		return normalized(item, scale)
+	},
+})

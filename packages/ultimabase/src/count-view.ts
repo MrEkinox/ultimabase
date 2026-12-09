@@ -14,7 +14,7 @@ import type {
 import { fieldRule } from './access.ts'
 import { takes, typeOf } from './aggregate.ts'
 import { InvalidQuery, Refused } from './errors.ts'
-import { decimalSum, finite } from './group-having.ts'
+import { decimalSum, finite } from './query-values.ts'
 import type { Models, Scope } from './query-where.ts'
 import {
 	entries,
