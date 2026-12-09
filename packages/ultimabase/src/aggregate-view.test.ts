@@ -292,6 +292,14 @@ describe('an aggregate', () => {
 		).rejects.toThrow('_sum.total is a relation, which cannot be aggregated.')
 	})
 
+	it('stays out of _count: true, which counts the relations only', async () => {
+		const rows = await Case.findMany(
+			{ where: { title: 'Loom' }, select: { _count: true } },
+			M,
+		)
+		expect(rows).toEqual([{ _count: { reports: 3 } }])
+	})
+
 	it('reads past the read rule with readRule false, beforeFind still narrows', async () => {
 		const as = asUser({ id: 'u' })
 		const read = async () =>
