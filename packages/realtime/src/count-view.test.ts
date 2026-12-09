@@ -267,6 +267,22 @@ describe('a live list of a count', () => {
 		expect(kept[3]).toMatchObject({ changes: [{ remove: mill }] })
 	})
 
+	it('removes the row an aggregate it filters no longer keeps', async () => {
+		const kept = await followed({
+			where: { weight: { gte: 3 } },
+			select: { title: true },
+		})
+		expect(kept[0]).toMatchObject({ rows: [{ title: 'Loom' }] })
+		// A flush of its own, past the setup's writes.
+		await Case.update({ where: { id: loom }, data: { title: 'Loft' } }, M)
+		await vi.waitFor(() => expect(kept).toHaveLength(2))
+		// Only the summed field changes: Loom's weight goes from 3 to 0.
+		const where = { case: { is: { id: loom } } }
+		await Report.updateMany({ where, data: { weight: 0 } }, M)
+		await vi.waitFor(() => expect(kept).toHaveLength(3))
+		expect(kept[2]).toMatchObject({ changes: [{ remove: loom }] })
+	})
+
 	it('reads the list again when a delete lowers a count it filters', async () => {
 		const zed = await Case.create({ data: { title: 'Zed' } }, M)
 		const kept = await followed({
