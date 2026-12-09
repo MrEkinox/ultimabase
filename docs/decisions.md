@@ -26971,7 +26971,7 @@ const queue = await Case.findMany(
 
 ```graphql
 query {
-	cases(orderBy: { lastReportAt: { sort: desc, nulls: last } }) {
+	cases(orderBy: { lastReportAt: desc }) {
 		edges {
 			node {
 				id
