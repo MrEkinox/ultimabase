@@ -21,19 +21,14 @@ const Writer = defineModel({
 		spent: f.sum(() => Note, { from: 'notes', field: 'price' }),
 		lastNote: f.max(() => Note, { from: 'notes', field: 'createdAt' }),
 		firstId: f.min(() => Note, { from: 'notes', field: 'id' }),
+		meanPrice: f.avg(() => Note, { from: 'notes', field: 'price' }),
+		topStatus: f.max(() => Note, { from: 'notes', field: 'status' }),
 	}),
 }).with({
 	access: allow.public,
 	relations: {
 		hasPinned: { where: ({ where }) => where({ pinned: true }) },
 		pinnedCount: { where: ({ where }) => where({ pinned: true }) },
-		words: { where: ({ where }) => where({}) },
-		meanWords: { where: ({ where }) => where({}) },
-		longest: { where: ({ where }) => where({}) },
-		firstTitle: { where: ({ where }) => where({}) },
-		spent: { where: ({ where }) => where({}) },
-		lastNote: { where: ({ where }) => where({}) },
-		firstId: { where: ({ where }) => where({}) },
 	},
 })
 
@@ -45,6 +40,7 @@ const Note = defineModel({
 		pinned: f.boolean({ default: false }),
 		words: f.number({ integer: true, optional: true }),
 		price: f.decimal({ precision: 8, scale: 2, optional: true }),
+		status: f.enumOf(['draft', 'done'], { optional: true }),
 		writer: f.one(() => Writer),
 	}),
 }).with({ access: allow.public })
@@ -210,6 +206,10 @@ describe('an aggregate over REST', () => {
 			nullable({ type: 'integer', format: 'int32' }),
 		)
 		expect(property('Writer', 'firstId')).toEqual(nullable({ type: 'string' }))
+		// A decimal's average is a number, not a decimal's string.
+		expect(property('Writer', 'meanPrice')).toEqual(
+			nullable({ type: 'number' }),
+		)
 		expect(property('Writer', 'lastNote')).toEqual(
 			nullable({ type: 'string', format: 'date-time' }),
 		)
@@ -221,6 +221,8 @@ describe('an aggregate over REST', () => {
 			spent: 'DecimalFilter',
 			lastNote: 'DateTimeFilter',
 			firstId: 'IDFilter',
+			meanPrice: 'FloatFilter',
+			topStatus: 'NoteStatusFilter',
 		}
 		for (const [field, filter] of Object.entries(filters)) {
 			expect(property('WriterWhereInput', field)).toEqual(ref(filter))
