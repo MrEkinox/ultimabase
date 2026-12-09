@@ -1,6 +1,7 @@
 // An `exists` (D-246) and a count (D-438) over GraphQL: a `Boolean!` and an
 // `Int!` with no arguments, a `Boolean` and an `IntFilter` in `where`, a
-// `SortOrder` in `orderBy`, in no data input.
+// `SortOrder` in `orderBy`, in no data input. An aggregate (D-440) is its
+// value's nullable type, and filters as it.
 import type { GraphQLSchema } from 'graphql'
 import { isInputObjectType, isObjectType, printType } from 'graphql'
 import { allow, defineFunction, defineModel, memory } from 'ultimabase'
@@ -16,12 +17,26 @@ const Writer = defineModel({
 		notes: f.many(() => Note, { inverse: 'writer' }),
 		hasPinned: f.exists(() => Note, { from: 'notes' }),
 		pinnedCount: f.count(() => Note, { from: 'notes' }),
+		words: f.sum(() => Note, { from: 'notes', field: 'words' }),
+		meanWords: f.avg(() => Note, { from: 'notes', field: 'words' }),
+		longest: f.max(() => Note, { from: 'notes', field: 'words' }),
+		firstTitle: f.min(() => Note, { from: 'notes', field: 'title' }),
+		spent: f.sum(() => Note, { from: 'notes', field: 'price' }),
+		lastNote: f.max(() => Note, { from: 'notes', field: 'createdAt' }),
+		firstId: f.min(() => Note, { from: 'notes', field: 'id' }),
 	}),
 }).with({
 	access: allow.public,
 	relations: {
 		hasPinned: { where: ({ where }) => where({ pinned: true }) },
 		pinnedCount: { where: ({ where }) => where({ pinned: true }) },
+		words: { where: ({ where }) => where({}) },
+		meanWords: { where: ({ where }) => where({}) },
+		longest: { where: ({ where }) => where({}) },
+		firstTitle: { where: ({ where }) => where({}) },
+		spent: { where: ({ where }) => where({}) },
+		lastNote: { where: ({ where }) => where({}) },
+		firstId: { where: ({ where }) => where({}) },
 	},
 })
 
@@ -31,6 +46,8 @@ const Note = defineModel({
 	fields: (f) => ({
 		title: f.string(),
 		pinned: f.boolean({ default: false }),
+		words: f.number({ integer: true, optional: true }),
+		price: f.decimal({ precision: 8, scale: 2, optional: true }),
 		writer: f.one(() => Writer),
 	}),
 }).with({ access: allow.public })
@@ -78,7 +95,12 @@ beforeAll(async () => {
 		{
 			data: {
 				name: 'Ada',
-				notes: { create: [{ title: 'Top', pinned: true }, { title: 'Other' }] },
+				notes: {
+					create: [
+						{ title: 'Top', pinned: true, words: 10, price: '1.50' },
+						{ title: 'Other', words: 4, price: '2.25' },
+					],
+				},
 			},
 		},
 		M,
@@ -100,10 +122,13 @@ const keysOf = (name: string): string[] => {
 	return isInputObjectType(type) ? Object.keys(type.getFields()) : []
 }
 
-const read = async (args: string): Promise<unknown> =>
+const read = async (
+	args: string,
+	fields = 'hasPinned pinnedCount',
+): Promise<unknown> =>
 	post(
 		`${running.url}/graphql`,
-		`{ writers(first: 3, ${args}) { edges { node { name hasPinned pinnedCount } } } }`,
+		`{ writers(first: 3, ${args}) { edges { node { name ${fields} } } } }`,
 	)
 
 const names = async (where: string, orderBy = '{ name: asc }') => {
@@ -180,6 +205,90 @@ describe('an exists over GraphQL', () => {
 		).toStrictEqual({
 			data: {
 				ghostWriter: { name: 'Ghost', hasPinned: false, pinnedCount: 0 },
+			},
+		})
+	})
+})
+
+const aggregates = 'words meanWords longest firstTitle spent'
+
+describe('an aggregate over GraphQL', () => {
+	it("is its value's nullable type, null with no value", async () => {
+		const writer = schema?.getType('Writer')
+		expect(isObjectType(writer) && printType(writer)).toContain(
+			'  words: Float\n  meanWords: Float\n  longest: Int\n  firstTitle: String\n  spent: Decimal\n  lastNote: DateTime\n  firstId: ID\n',
+		)
+		const found = await read(`orderBy: { name: asc }`, aggregates)
+		expect(found).toStrictEqual({
+			data: {
+				writers: {
+					edges: [
+						{
+							node: {
+								name: 'Ada',
+								words: 14,
+								meanWords: 7,
+								longest: 10,
+								firstTitle: 'Other',
+								spent: '3.75',
+							},
+						},
+						{
+							node: {
+								name: 'Bob',
+								words: null,
+								meanWords: null,
+								longest: null,
+								firstTitle: 'Draft',
+								spent: null,
+							},
+						},
+						{
+							node: {
+								name: 'Cy',
+								words: null,
+								meanWords: null,
+								longest: null,
+								firstTitle: 'Pin 0',
+								spent: null,
+							},
+						},
+					],
+				},
+			},
+		})
+		const dated = await read('orderBy: { name: asc }', 'lastNote firstId')
+		expect(JSON.stringify(dated)).toMatch(/"lastNote":"\d{4}-/u)
+	})
+
+	it('filters as its value', async () => {
+		const where = schema?.getType('WriterWhereInput')
+		expect(isInputObjectType(where) && printType(where)).toContain(
+			'  words: FloatFilter\n  meanWords: FloatFilter\n  longest: IntFilter\n  firstTitle: StringFilter\n  spent: DecimalFilter\n  lastNote: DateTimeFilter\n  firstId: IDFilter\n',
+		)
+		expect(await names('{ words: { gt: 10 } }')).toBe('Ada')
+		expect(await names('{ firstTitle: { startsWith: "P" } }')).toBe('Cy')
+		expect(await names('{ spent: { gte: "3" } }')).toBe('Ada')
+		expect(await names('{ longest: { equals: null } }')).toBe('Bob,Cy')
+	})
+
+	it('sorts by its value', async () => {
+		expect(await names('{}', '{ firstTitle: desc }')).toBe('Cy,Ada,Bob')
+		const type = schema?.getType('WriterOrderByInput')
+		expect(isInputObjectType(type) && printType(type)).toContain(
+			'  words: SortOrder\n',
+		)
+	})
+
+	it('is in no data input, and re-read in a function output', async () => {
+		for (const name of ['WriterCreateInput', 'WriterUpdateInput']) {
+			expect(keysOf(name)).not.toContain('words')
+		}
+		const query = '{ firstWriter { words } ghostWriter { words firstTitle } }'
+		expect(await post(`${running.url}/graphql`, query)).toStrictEqual({
+			data: {
+				firstWriter: { words: 14 },
+				ghostWriter: { words: null, firstTitle: null },
 			},
 		})
 	})

@@ -122,7 +122,10 @@ export function stores(models: Models, model: string, name: string): boolean {
 const relationKeys = ['is', 'isNot', 'some', 'every', 'none'] as const
 
 /** What a nested read selects. */
-type Read = Pick<Nested, 'include' | 'count' | 'countDistinct' | 'fields'>
+type Read = Pick<
+	Nested,
+	'include' | 'count' | 'countDistinct' | 'countAggregate' | 'fields'
+>
 
 export const isList = (
 	value: Condition | readonly Filter[],
@@ -348,7 +351,10 @@ function walkShown(
 			deep,
 			keys,
 		)
-		const fields = union(new Set(facingOf(step)), filtered)
+		// An aggregate reads its field too (D-440).
+		const field = nested.countAggregate?.[name]?.field
+		const facing = [...facingOf(step), ...(field === undefined ? [] : [field])]
+		const fields = union(new Set(facing), filtered)
 		shown.push({ steps, model: step.target, fields })
 	}
 }

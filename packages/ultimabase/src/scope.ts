@@ -8,7 +8,7 @@ import { beforeFind } from './hooks.ts'
 import { commandRunning, outsideCommands } from './plugin-code.ts'
 import type { FindOperation } from './model.ts'
 import type { Caller } from './rules.ts'
-import { Relations } from './relations.ts'
+import { Relations, valued } from './relations.ts'
 import type { FieldInfo, ModelInfo } from './schema.ts'
 import type { Models, Scope, Verb } from './query-where.ts'
 import { modelOf } from './query-where.ts'
@@ -67,14 +67,12 @@ export class QueryScope implements Scope {
 		model: ModelInfo,
 		field: Extract<FieldInfo, { readonly kind: 'one' | 'many' }>,
 	): Filter | undefined {
-		// An exists may skip its target's read rule, not its hooks (D-359).
-		// A command reads its root rows only: the rows under them are read as
-		// any query reads them (D-89).
+		// A view read as a value may skip its target's read rule, not its
+		// hooks (D-359, D-440). A command reads its root rows only: the rows
+		// under them are read as any query reads them (D-89).
 		const hooked = this.narrowing(field.target, 'read', true)
 		const rows =
-			field.kind === 'many' &&
-			field.exists &&
-			field.options['readRule'] === false
+			valued(field) && field.options['readRule'] === false
 				? hooked
 				: and(hooked, this.access?.readable(field.target))
 		return and(this.relations.filter(model, field), rows)

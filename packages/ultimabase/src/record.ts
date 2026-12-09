@@ -17,7 +17,7 @@ type Scalar<V = unknown, O = unknown> = {
 		readonly options: O
 	}
 }
-type RelationKind = 'one' | 'many' | 'exists' | 'count'
+type RelationKind = 'one' | 'many' | 'exists' | 'count' | 'aggregate'
 type Relation<K extends RelationKind, T = unknown, O = unknown> = {
 	readonly [fieldType]: {
 		readonly kind: K

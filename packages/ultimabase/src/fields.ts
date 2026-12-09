@@ -10,13 +10,10 @@ import type {
 	RelationValue,
 } from './field-rules.ts'
 import type {
-	Count,
-	CountOptions,
-	Exists,
-	ExistsOptions,
 	ManyOptions,
 	OneCheck,
 	OneOptions,
+	ViewBuilders,
 } from './relation-options.ts'
 import type { OneOf, OneOfKinds, OneOfOptions } from './one-of-types.ts'
 import type { Caller } from './rules.ts'
@@ -288,7 +285,7 @@ export interface Many<T, O, U = never> {
  * typed by the model's `use`, a field's `.with` takes those plugins' rules
  * (D-12, D-57).
  */
-export interface FieldBuilders<T> {
+export interface FieldBuilders<T> extends ViewBuilders {
 	/**
 	 * With `list: true`, a list of strings, `[]` when empty (D-120); with
 	 * `search: true`, matched by its model's `_search` (D-148); with
@@ -370,22 +367,6 @@ export interface FieldBuilders<T> {
 		target: M,
 		options: O,
 	) => Many<M, O, T>
-	/**
-	 * `true` when the filter of its `.with({ relations })` keeps a row of the
-	 * `many` its `from` names, else `false` (D-246).
-	 */
-	readonly exists: <M extends object, const O extends ExistsOptions>(
-		target: M,
-		options: O,
-	) => Exists<M, O>
-	/**
-	 * How many rows of the `many` its `from` names the filter of its
-	 * `.with({ relations })` keeps; with `distinct`, how many keys (D-438).
-	 */
-	readonly count: <M extends object, const O extends CountOptions>(
-		target: M,
-		options: O,
-	) => Count<M, O>
 	/**
 	 * Computed on read by the model's `.with({ virtuals })` (D-151): a
 	 * Standard Schema, or a model or a type behind an arrow, `() => [Image]`.

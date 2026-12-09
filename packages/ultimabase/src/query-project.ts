@@ -98,7 +98,12 @@ export function project(
 			isCount(shape.model.fields.get(name)),
 		)
 		const seen = (name: string) => !unseen?.has(name)
-		for (const name of tallies.filter(seen)) result[name] = counts[name] ?? 0
+		// An aggregate is `null` without a row (D-440).
+		for (const name of tallies.filter(seen)) {
+			const field = shape.model.fields.get(name)
+			const none = field?.kind === 'many' && field.aggregate ? null : 0
+			result[name] = counts[name] ?? none
+		}
 		if (relations.length > 0) {
 			result['_count'] = Object.fromEntries(
 				relations.filter(seen).map((name) => [name, counts[name] ?? 0]),

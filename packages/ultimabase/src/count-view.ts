@@ -1,10 +1,20 @@
 // A count (D-438): how many rows its view keeps, as the caller reads them;
 // with `distinct`, how many different keys of those fields, where a `one`
-// whose target the caller cannot read is one `null` key (D-421).
-import type { Filter, GroupKey, Nested } from './adapter.ts'
+// whose target the caller cannot read is one `null` key (D-421). An
+// aggregate (D-440): the sum, average, minimum or maximum of a field of
+// those rows, `null` without one.
+import type {
+	Aggregate,
+	Condition,
+	Filter,
+	GroupKey,
+	Nested,
+	ViewAggregate,
+} from './adapter.ts'
 import { fieldRule } from './access.ts'
-import { typeOf } from './aggregate.ts'
+import { takes, typeOf } from './aggregate.ts'
 import { InvalidQuery, Refused } from './errors.ts'
+import { decimalSum, finite } from './group-having.ts'
 import type { Models, Scope } from './query-where.ts'
 import {
 	entries,
@@ -18,15 +28,20 @@ import type { FieldInfo, ModelInfo } from './schema.ts'
 
 type Many = Extract<FieldInfo, { readonly kind: 'many' }>
 
-/** What a count counts: its view's rows, or the keys of their `distinct`. */
+/**
+ * What a count counts: its view's rows, or the keys of their `distinct`; or
+ * what an aggregate computes of those rows.
+ */
 export type Tally = {
 	readonly count: Filter
 	readonly distinct?: readonly GroupKey[]
+	readonly aggregate?: Aggregate
 }
 
-/** Whether `field` is a count. */
+/** Whether `field` is a count or an aggregate: a view read as a number. */
 export const isCount = (field: FieldInfo | undefined): field is Many =>
-	field?.kind === 'many' && field.count === true
+	field?.kind === 'many' &&
+	(field.count === true || field.aggregate !== undefined)
 
 /** The fields of a count's `distinct`, which startup checked. */
 const distinctNames = (field: FieldInfo): readonly string[] | undefined => {
@@ -55,6 +70,9 @@ export function tally(
 	scope: Scope | undefined,
 ): Tally {
 	const count = scope?.related(model, field) ?? {}
+	if (field.aggregate !== undefined) {
+		return { count, aggregate: field.aggregate }
+	}
 	const names = distinctNames(field)
 	if (names === undefined) return { count }
 	const target = modelOf(models, field.target)
@@ -66,16 +84,21 @@ export function tally(
 export function countRead(
 	relations: ReadonlyMap<string, Filter>,
 	tallies: ReadonlyMap<string, Tally>,
-): Pick<Nested, 'count' | 'countDistinct'> {
+): Pick<Nested, 'count' | 'countDistinct' | 'countAggregate'> {
 	if (relations.size === 0 && tallies.size === 0) return {}
 	const count = Object.fromEntries(relations)
 	const distinct: { [name: string]: readonly GroupKey[] } = {}
+	const aggregates: { [name: string]: Aggregate } = {}
 	for (const [name, tallied] of tallies) {
 		count[name] = tallied.count
 		if (tallied.distinct !== undefined) distinct[name] = tallied.distinct
+		if (tallied.aggregate !== undefined) aggregates[name] = tallied.aggregate
 	}
-	if (Object.keys(distinct).length === 0) return { count }
-	return { count, countDistinct: distinct }
+	return {
+		count,
+		...(Object.keys(distinct).length > 0 && { countDistinct: distinct }),
+		...(Object.keys(aggregates).length > 0 && { countAggregate: aggregates }),
+	}
 }
 
 /** A count's operand: an integer. */
@@ -86,6 +109,29 @@ const integerOperand = {
 		throw new InvalidQuery(at, `${at} must be an integer.`)
 	},
 } as const
+
+/**
+ * An aggregate's condition (D-440): a minimum's and a maximum's operands are
+ * its field's, a decimal's sum's a decimal string, the others' a number, as
+ * `having`'s; `equals` and `not` take `null`, the value without a row.
+ */
+function aggregateCondition(
+	models: Models,
+	field: Many,
+	{ operation, field: name }: ViewAggregate,
+	value: unknown,
+	path: string,
+): Condition | undefined {
+	const target = modelOf(models, field.target)
+	if (operation === 'min' || operation === 'max') {
+		return fieldCondition(target, name, value, path)
+	}
+	const known = target.fields.get(name)
+	const decimal =
+		operation === 'sum' && known?.kind === 'scalar' && known.type === 'decimal'
+	const operand = decimal ? decimalSum(known.scale ?? 0) : finite
+	return fieldCondition(target, name, value, path, operand)
+}
 
 /**
  * The filter of a view read as a value, `undefined` for another relation:
@@ -112,6 +158,10 @@ export function viewWhere(
 				: restricted(operator, {}, readable)
 		return { [field.name]: rows }
 	}
+	if (field.aggregate !== undefined) {
+		const at = aggregateCondition(models, field, field.aggregate, value, path)
+		return { [field.name]: { ...at, ...tally(models, model, field, scope) } }
+	}
 	if (field.count !== true) return undefined
 	// A count is never `null`: no operator takes it (D-438).
 	const operands: ReadonlyArray<readonly [string, unknown]> = isObject(value)
@@ -134,6 +184,10 @@ export function checkCounts(models: Models): void {
 	for (const model of models.values()) {
 		for (const field of model.fields.values()) {
 			if (!isCount(field)) continue
+			if (field.aggregate !== undefined) {
+				checkAggregate(models, model, field, field.aggregate)
+				continue
+			}
 			const at = `${model.name}.${field.name}.distinct`
 			const names = field.options['distinct']
 			if (names === undefined) continue
@@ -158,16 +212,47 @@ function checkKey(
 	if (repeated) throw new Refused(`${at} repeats ${name}.`)
 	const known = target.fields.get(name)
 	if (known?.kind !== 'one' || !known.stored || known.of !== undefined) {
-		try {
-			typeOf(target, name, at, 'counted')
-		} catch (error) {
-			if (error instanceof InvalidQuery) throw new Refused(error.message)
-			throw error
-		}
+		refusing(() => typeOf(target, name, at, 'counted'))
 	}
 	if (fieldRule(target, name, 'read') !== undefined) {
 		throw new Refused(
 			`${at}: ${target.name}.${name} has a read rule, so the count cannot tell its values apart.`,
 		)
+	}
+}
+
+/**
+ * Stops startup on an aggregate of no field its operation takes, or of one
+ * with a read rule, whose values its caller may not see (D-440).
+ */
+function checkAggregate(
+	models: Models,
+	model: ModelInfo,
+	field: Many,
+	{ operation, field: name }: ViewAggregate,
+): void {
+	const at = `${model.name}.${field.name}.field`
+	const target = modelOf(models, field.target)
+	const type = refusing(() => typeOf(target, name, at))
+	const types = takes[`_${operation}`] ?? []
+	if (!types.includes(type)) {
+		throw new Refused(
+			`${at}: ${target.name}.${name} is a ${type} field; ${operation} takes ${types.join(', ')} fields.`,
+		)
+	}
+	if (fieldRule(target, name, 'read') !== undefined) {
+		throw new Refused(
+			`${at}: ${target.name}.${name} has a read rule, so its ${operation} would show what its caller may not read.`,
+		)
+	}
+}
+
+/** `check`'s value, its InvalidQuery a startup failure. */
+function refusing<T>(check: () => T): T {
+	try {
+		return check()
+	} catch (error) {
+		if (error instanceof InvalidQuery) throw new Refused(error.message)
+		throw error
 	}
 }

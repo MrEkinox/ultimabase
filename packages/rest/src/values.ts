@@ -25,10 +25,23 @@ function date(value: unknown, path: string): unknown {
 	)
 }
 
-const isDate = (field: SchemaField | undefined, key: string): boolean =>
-	key === 'createdAt' ||
-	key === 'updatedAt' ||
-	(field?.kind === 'scalar' && field.type === 'dateTime')
+/** Whether `key` holds a date: a date field, or an aggregate of one (D-440). */
+function isDate(
+	api: Api,
+	field: SchemaField | undefined,
+	key: string,
+): boolean {
+	if (key === 'createdAt' || key === 'updatedAt') return true
+	if (field?.kind === 'scalar') return field.type === 'dateTime'
+	const aggregate = field?.kind === 'many' ? field.aggregate : undefined
+	if (field === undefined || aggregate === undefined) return false
+	if (aggregate.operation !== 'min' && aggregate.operation !== 'max') {
+		return false
+	}
+	const fields = entryOf(api, field.target).model.fields
+	const read = fields.find(({ name }) => name === aggregate.field)
+	return isDate(api, read, aggregate.field)
+}
 
 /** A date field's filter: a value, or operators whose values are dates. */
 function dateFilter(value: unknown, path: string): unknown {
@@ -87,7 +100,7 @@ export function whereOf(
 					whereOf(api, model, inner, to, depth + 1),
 				),
 			])
-		} else if (isDate(field, key)) read.push([key, dateFilter(value, at)])
+		} else if (isDate(api, field, key)) read.push([key, dateFilter(value, at)])
 		else if (field !== undefined && field.kind !== 'scalar' && isArgs(value)) {
 			read.push([key, related(api, field.target, value, at, depth)])
 		} else {

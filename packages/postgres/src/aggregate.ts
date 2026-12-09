@@ -9,6 +9,7 @@ import type { Aggregate, AggregateRead, Filter, GroupKey } from 'ultimabase'
 import type { Sql } from './filter.ts'
 import { all, any, isFilters } from './filter.ts'
 import type { Catalog, Kind, Table } from './names.ts'
+import { valueKind } from './keys.ts'
 import { Compiler, sorted } from './read.ts'
 
 /** A value as jsonb keeps it: a decimal as text, a date in UTC. */
@@ -110,13 +111,7 @@ export function compileAggregate(
 			const kind = kindOf(catalog, table, key)
 			return { item: sql.id(grouped, `k${index}`), kind }
 		}
-		const { operation } = found.each
-		const kind =
-			operation === 'min' || operation === 'max'
-				? (found.kind ?? 'number')
-				: operation === 'sum' && found.kind === 'decimal'
-					? 'decimal'
-					: 'number'
+		const kind = valueKind(found.each.operation, found.kind)
 		return { item: computed(found.each, found.column), kind }
 	}
 	const kept = (filter: Filter): Sql =>

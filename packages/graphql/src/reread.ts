@@ -10,6 +10,7 @@ import type { Args, Context, Registry } from './registry.ts'
 import { as } from './registry.ts'
 import type { Fields } from './select.ts'
 import { grouped, selectOf } from './select.ts'
+import { valued } from './filters.ts'
 
 type Row = { [field: string]: unknown }
 type Named = Exclude<ExposedOutput, { readonly kind: 'schema' | 'page' }>
@@ -47,12 +48,7 @@ export async function reread(
 		const select = selectOf(registry, info, type, nodes, master)
 		// A virtual is computed when its row is read (D-151), a view's value too.
 		const { exposed, model: schema } = registry.entry(model)
-		const computed = [
-			...exposed.virtuals,
-			...schema.fields.filter(
-				(field) => field.kind === 'many' && (field.exists || field.count),
-			),
-		]
+		const computed = [...exposed.virtuals, ...schema.fields.filter(valued)]
 		const found = Object.fromEntries(
 			Object.entries(select).filter(
 				([name, read]) =>
@@ -162,8 +158,15 @@ export async function reread(
 				// A row the caller cannot read has no relations (D-109).
 				const field = entry.model.fields.find((f) => f.name === name)
 				const many = field?.kind === 'many'
-				const view = many && field.exists ? false : many && field.count ? 0 : []
-				const empty = many ? view : null
+				const empty = !many
+					? null
+					: field.exists === true
+						? false
+						: field.count === true
+							? 0
+							: field.aggregate === undefined
+								? []
+								: null
 				const relation = found === undefined ? empty : Reflect.get(found, name)
 				for (const copy of copies) {
 					if (wanted !== true || !Object.hasOwn(copy, name))

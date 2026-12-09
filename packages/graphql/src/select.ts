@@ -22,6 +22,7 @@ import { objectType } from './outputs.ts'
 import { plain } from './scalars.ts'
 import { listRead } from './pages.ts'
 import type { Args, Registry } from './registry.ts'
+import { valued } from './filters.ts'
 
 export type Info = Pick<GraphQLResolveInfo, 'fragments' | 'variableValues'>
 /** A field's name, or its alias: the key of its value in the response. */
@@ -206,10 +207,7 @@ export function selectOf(
 			for (const key of system) select[key] = true
 			continue
 		}
-		if (
-			field.kind === 'scalar' ||
-			(field.kind === 'many' && (field.exists || field.count))
-		) {
+		if (field.kind === 'scalar' || valued(field)) {
 			select[name] = true
 			continue
 		}

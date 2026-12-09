@@ -21908,6 +21908,8 @@ alter table "locker" add column "kind" text collate "C" not null;
 
 ## D-359: An exists may look past the target's read rule
 
+Amended by D-440.
+
 Choice: amends D-246, point 4.
 
 1. `f.exists(() => Block, { from: 'sentBlocks', readRule: false })` reads
@@ -26607,6 +26609,8 @@ Example:
 
 ## D-438: `f.count` reads how many rows a view keeps
 
+Amended by D-440.
+
 Choice: completes D-134 and D-421; amends D-151 point 3 and D-246 points 1
 and 5.
 
@@ -26811,3 +26815,167 @@ Rejected:
   own fields are already checked again under the lock.
 - Locking first on any `AND`, `OR` or `NOT`: three statements more, and
   twice the time, for a filter on the row's own fields that needs no lock.
+
+## D-440: `f.max`, `f.min`, `f.sum` and `f.avg` read an aggregate of a view's rows
+
+Choice: completes D-143 and D-438; amends D-359 point 2 and D-438's
+rejection of `readRule: false`.
+
+1. `lastReportAt: f.max(() => Report, { from: 'reports', field: 'createdAt' })`
+   declares a view (D-151) that reads the largest `createdAt` of the rows
+   its filter keeps of the `many` that `from` names; `f.min` reads the
+   smallest, `f.sum` their total, `f.avg` their average. Its filter in
+   `.with({ relations })` is optional, as a count's (D-438 point 1): without
+   one, it reads every row of the `many`.
+2. `field` names a field of the target that the same aggregate of
+   `Model.aggregate` takes (D-143): a number or a decimal for `f.sum` and
+   `f.avg`, also a string, an enum, a `dateTime` or a `date` for `f.min` and
+   `f.max`, `id`, `createdAt` and `updatedAt` included. `app.start()` fails on
+   another field, and on a field with a read rule: every caller but Master
+   would be refused it (D-143 point 3).
+3. It reads what `Model.aggregate` reads: `f.min` and `f.max` a value of the
+   field's type, `f.sum` a number or a decimal as its field, `f.avg` a
+   number. With no row, or no row with a value, it reads `null`, as `_sum`
+   does, a sum included.
+4. A read names it in `select` or `include` with `true`. A `where` takes it
+   with the operators of its value's type, `null` included; `orderBy` sorts
+   by it, `{ lastReportAt: 'desc' }`, and takes `nulls` as on an optional
+   field (D-149).
+5. The rest is a count's (D-438 points 5 to 8): the target's read rule and
+   `beforeFind` select the rows it aggregates; no data writes it, and
+   `aggregate`, `groupBy` and a query's `distinct` refuse it; a filter or a
+   sort on it counts no level of `maxDepth`; a live query sends the row
+   again when its value changes, a write to the aggregated field included.
+   GraphQL serves it as the field's type, a sum and an average of a number
+   as `Float`, nullable, with that type's filter; REST and OpenAPI the same.
+6. `readRule: false`, which an exists takes (D-359), is an option of a
+   count and of these four views too: the view reads the rows its filter
+   keeps past the target's read rule; its `beforeFind` still narrows. Only
+   the value leaves: the rows stay out of every read, and the aggregated
+   field's own read rule still fails `app.start()` (point 2).
+7. The adapter contract: a `many` relation's condition and an `Order` that
+   take `count` take `aggregate` beside it, `{ operation, field }`, whose
+   value of the rows `count` selects is compared or sorted in place of
+   their number; a read's `countAggregate` names, per count of its `count`,
+   the aggregate that `_count` holds in its place, a date as a `Date` and a
+   decimal as its text, `null` without a value. The conformance suite
+   covers each.
+
+Why: a list shows the date of each case's last report, the total of each
+order's lines, and sorts on them. Today an application stores the value and
+writes it from a hook on the child model: a second write on each create, a
+hook for each path that changes it, and a value left behind by the paths the
+hook forgets (a delete, a cascade, a row moved). As a view, the value is
+read from the rows themselves: no hook, nothing to keep in sync. D-143 keeps
+`Model.aggregate` off the transports, since it would let a caller total rows
+it reads one by one; a view is declared by the application, as a count is,
+and its field's rules say who reads it.
+
+Limit: as a count, a filter or a sort on it computes the aggregate of every
+row the other filters keep; no index holds it. An index on the target's key
+and the aggregated field, `[case, createdAt]`, serves `f.max` and `f.min`.
+A value that a read rule must hide from the target's rows while showing it
+on the model (a public plan computed from private subscriptions) still needs
+a stored column, which #328 may derive.
+
+Measured on PostgreSQL, 1,000 cases of 20 reports each, a `f.max` of
+`createdAt` and a `f.sum` of a number against two stored columns a hook
+keeps, medians of 200 reads and 300 writes, three runs:
+
+| Case                         | Stored column | View        |
+| ---------------------------- | ------------- | ----------- |
+| Read 50 cases with the value | 1.0–1.1 ms    | 1.8–1.9 ms  |
+| Sort 1,000, read 50          | 2.1–2.2 ms    | 5.7–6.0 ms  |
+| Filter, read 50              | 0.85–0.93 ms  | 1.1–1.2 ms  |
+| Write a report               | 1.8–2.0 ms    | 0.90–1.0 ms |
+
+A read costs under a millisecond more and a sort of 1,000 rows about 4 ms
+more, while a write costs half, with no hook and nothing to drift.
+
+Implicit choices:
+
+- One builder per aggregate, as `f.count` and `f.exists`, rather than one
+  `f.aggregate` taking the operation.
+- A sum with no row is `null`, not `0`: `Model.aggregate` reads the same.
+- No `distinct`: a sum or an average of distinct values has no need yet.
+- `readRule: false` skips the target's read rule for the rows only: a
+  count's `distinct` key through a `one` still reads one `null` key for the
+  targets the caller cannot read (D-421).
+
+Rejected:
+
+- A stored column the kernel keeps in sync (#328): see Limit; for the values
+  a view reads, the view never drifts.
+- `0` for an empty sum: two answers to one question, `aggregate`'s and the
+  view's.
+
+D-438 rejected `readRule: false` on a count, since a number tells more than
+an exists' bit. An application then showed a count no rule can give
+otherwise: the friends a user shares with the viewer, each user reading
+their own friendships only. A virtual reading them as Master gives the same
+number, but neither filters nor sorts nor follows a live query. The option
+is declared on the field by the application, as an exists' is; the view's
+filter is server code a caller cannot change, so a caller learns the value
+the application chose to show, nothing more.
+
+Example:
+
+Before:
+
+```ts
+const Case = defineModel({
+	name: 'Case',
+	fields: (f) => ({
+		reports: f.many(() => Report, { inverse: 'case' }),
+		lastReportAt: f.dateTime({ optional: true }),
+	}),
+})
+
+Report.with({
+	hooks: {
+		afterCreate: ({ record }) =>
+			Case.update(
+				{
+					where: { id: record.case.id },
+					data: { lastReportAt: record.createdAt },
+				},
+				M,
+			),
+		// A deleted report leaves the date of a report that no longer exists.
+	},
+})
+```
+
+After:
+
+```ts
+const Case = defineModel({
+	name: 'Case',
+	fields: (f) => ({
+		reports: f.many(() => Report, { inverse: 'case' }),
+		lastReportAt: f.max(() => Report, { from: 'reports', field: 'createdAt' }),
+	}),
+})
+
+const queue = await Case.findMany(
+	{
+		where: { lastReportAt: { gte: weekAgo } },
+		orderBy: { lastReportAt: { sort: 'desc', nulls: 'last' } },
+		select: { id: true, lastReportAt: true },
+	},
+	{ as: caller },
+)
+```
+
+```graphql
+query {
+	cases(orderBy: { lastReportAt: { sort: desc, nulls: last } }) {
+		edges {
+			node {
+				id
+				lastReportAt
+			}
+		}
+	}
+}
+```

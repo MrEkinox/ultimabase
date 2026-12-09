@@ -22,6 +22,8 @@ import type {
 	ListFilter,
 	ScalarFilter,
 	ViewFilter,
+	ViewKind,
+	ViewSort,
 	ViewValue,
 } from './query-filter.ts'
 import type { Relevance, SearchWhere } from './query-search.ts'
@@ -80,8 +82,8 @@ export type FilterOf<X> =
 					>
 				: | StoredValue<X>
 					| ScalarFilter<NonNullable<StoredValue<X>>, IsOrdered<X>>
-			: KindOf<X> extends 'exists' | 'count'
-				? ViewFilter<KindOf<X>>
+			: KindOf<X> extends ViewKind
+				? ViewFilter<X>
 				: KindOf<X> extends 'oneOf'
 					? OneOfFilter<X>
 					: KindOf<X> extends 'one'
@@ -148,7 +150,6 @@ type Beside<U, F> = U extends unknown ? U & Where<F> : never
 /** A unique target, and filters the row must also match (D-437). */
 export type TargetWhere<F, X = never> = Beside<UniqueWhere<F, X>, F>
 
-type Direction = 'asc' | 'desc'
 /**
  * A json field is not sorted: each database orders json its own way (D-94);
  * nor is a list (D-120), nor a plugin field (D-122).
@@ -167,8 +168,8 @@ export type KeysOf<F, Kind> = {
 }[keyof F]
 
 // An optional field sorts with its `null`s first or last (D-149), a `one` but
-// a view by its target's fields, a `many` by its count, an exists or a count
-// by its value (D-134, D-240, D-438).
+// a view by its target's fields, a `many` by its count, a view read as a
+// value by its value (D-134, D-240, D-438, D-440).
 type Sorts<F> = {
 	readonly [K in SortedKeys<F> | keyof SystemFields]?:
 		SortOrder<K extends keyof RecordOf<F> ? RecordOf<F>[K] : never> | undefined
@@ -176,16 +177,14 @@ type Sorts<F> = {
 	readonly [K in Exclude<KeysOf<F, 'one'>, ViewKeys<F>>]?:
 		Sorts<TargetFields<TargetOf<F[K]>>> | undefined
 } & {
-	readonly [K in KeysOf<F, 'many'>]?: { readonly _count: Direction } | undefined
-} & {
-	readonly [K in KeysOf<F, 'exists' | 'count'>]?: Direction | undefined
+	readonly [K in KeysOf<F, 'many' | ViewKind>]?: ViewSort<F[K]> | undefined
 }
 /** A read's sort, by its `_search`'s relevance too (D-148). */
 export type OrderBy<F> = Sorts<F> & Relevance<F>
 
 // Nothing shapes an exists or a count (D-246, D-438), kind a `oneOf` (D-247).
 export type RelationArgs<X> =
-	KindOf<X> extends 'exists' | 'count'
+	KindOf<X> extends ViewKind
 		? never
 		: KindOf<X> extends 'oneOf'
 			? OneOfArgs<X>
@@ -234,8 +233,8 @@ type Output<X, A> =
 		? StoredValue<X>
 		: KindOf<X> extends 'virtual'
 			? VirtualOutput<X, A>
-			: KindOf<X> extends 'exists' | 'count'
-				? ViewValue<KindOf<X>>
+			: KindOf<X> extends ViewKind
+				? ViewValue<X>
 				: KindOf<X> extends 'oneOf'
 					? OneOfOutput<X, A>
 					: KindOf<X> extends 'one'

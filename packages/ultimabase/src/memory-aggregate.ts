@@ -72,6 +72,48 @@ export function keysOf(
 	})
 }
 
+/** A count sorts by its number as it is. */
+const asIs = (value: unknown): unknown => value
+
+/** What a count or an aggregate view reads: its rows, keys or aggregate. */
+type Counted = {
+	readonly count: Filter
+	readonly distinct: readonly GroupKey[] | undefined
+	readonly aggregate: Aggregate | undefined
+}
+
+/**
+ * The rows of `many` relation `name` of `row` that `count` selects, or with
+ * `distinct` their keys, `null` one of them (D-438), or their aggregate
+ * (D-440); with how the value sorts.
+ */
+export function tallied(
+	reader: Reader,
+	model: string,
+	row: StoredRow,
+	name: string,
+	{ count, distinct: keyed, aggregate }: Counted,
+): { value: unknown; sorted: (value: unknown) => unknown } {
+	const field = reader.field(model, name)
+	if (field === undefined || field.kind === 'scalar') {
+		return { value: 0, sorted: asIs }
+	}
+	const rows = reader
+		.related(model, field, row)
+		.filter((other) => reader.matches(field.target, other, count) === true)
+	if (aggregate !== undefined) {
+		const fieldOf = (key: string) => reader.field(field.target, key)
+		const [value] = aggregated(rows, [aggregate], fieldOf)
+		const by = fieldOf(aggregate.field ?? '')
+		return { value, sorted: (item) => sortable(item, by) }
+	}
+	if (keyed === undefined) return { value: rows.length, sorted: asIs }
+	const keys = rows.map((other) =>
+		JSON.stringify(keysOf(reader, field.target, other, keyed)),
+	)
+	return { value: new Set(keys).size, sorted: asIs }
+}
+
 /** Of the rows with the same keys, the first in `read`'s order (D-147). */
 export function distinct(
 	reader: Reader,

@@ -2,6 +2,7 @@
 // alike, checked through the kernel's public API.
 import type { Adapter } from 'ultimabase'
 import { describe } from 'vitest'
+import { aggregateFields } from './aggregate-fields.ts'
 import { aggregates } from './aggregates.ts'
 import { bulkReturns } from './bulk-returns.ts'
 import { calendarDays } from './days.ts'
@@ -70,6 +71,7 @@ export function testAdapter(
 		oneOfs(create)
 		exists(create)
 		countFields(create)
+		aggregateFields(create)
 		virtuals(create)
 		aggregates(create)
 		groups(create)
