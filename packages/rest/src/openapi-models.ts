@@ -1,5 +1,6 @@
 // A model's part of the document (D-144): its row, as GraphQL's type, its
 // pages, and its `select` and `include`.
+import { valued } from 'ultimabase/internal'
 import {
 	isNode,
 	jsonSchemaOf,
@@ -26,7 +27,7 @@ import {
 	objectOf,
 	orNull,
 } from './openapi.ts'
-import { valued, viewValue } from './views.ts'
+import { viewValue } from './views.ts'
 
 const upper = (name: string): string =>
 	name.charAt(0).toUpperCase() + name.slice(1)

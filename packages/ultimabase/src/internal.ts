@@ -46,6 +46,7 @@ export {
 } from './live.ts'
 export { compareKeys } from './memory-values.ts'
 export { maxFilterDepth } from './query-where.ts'
+export { valued } from './relations.ts'
 export { maxWriteDepth } from './write-data.ts'
 export { logFailure } from './traced.ts'
 export { appLogger } from './running.ts'

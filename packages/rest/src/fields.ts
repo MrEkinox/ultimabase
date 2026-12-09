@@ -1,6 +1,7 @@
 // `select` and `include` (D-129): what a request asks of a model's rows, as
 // one kernel read, and the rows shaped as GraphQL returns them. Without
 // either, a row holds its readable scalar fields and no relation.
+import { valued } from 'ultimabase/internal'
 import type { Relay } from '@ultimabase/http/internal'
 import {
 	pageArgs,
@@ -18,7 +19,6 @@ import { entryOf, system } from './entries.ts'
 import { oneOfRead } from './one-ofs.ts'
 import type { Out, Shape } from './shapes.ts'
 import { isArgs, unknownKey, whereOf } from './values.ts'
-import { valued } from './views.ts'
 
 /** A row's fields and its relations' reads, as the kernel takes them. */
 export type Read = {

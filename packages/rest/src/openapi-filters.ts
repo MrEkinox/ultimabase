@@ -1,6 +1,7 @@
 // The filters of the document (D-144), named and typed as GraphQL's
 // (D-129): each scalar type's operators, the relations' and `oneOf`s'
 // filters, and `where`.
+import { valued } from 'ultimabase/internal'
 import { readable, readableOneOfs } from '@ultimabase/http/internal'
 import type { SchemaField } from 'ultimabase'
 import { entryOf } from './entries.ts'
@@ -8,7 +9,7 @@ import type { Doc, Scalar } from './openapi-inputs.ts'
 import { item, searched } from './openapi-inputs.ts'
 import { oneOfFilter } from './openapi-one-ofs.ts'
 import type { Many } from './views.ts'
-import { aggregated, valued, viewValue } from './views.ts'
+import { aggregated, viewValue } from './views.ts'
 import type { Schema } from './openapi.ts'
 import {
 	arrayOf,

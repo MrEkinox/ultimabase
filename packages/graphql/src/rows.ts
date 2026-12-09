@@ -6,6 +6,7 @@
 // no connection or edge (D-185). Each field counts one value per row above
 // it: past 50 values a row of `maxRows`, or a row a live list reads, the
 // document is refused (D-349).
+import { valued } from 'ultimabase/internal'
 import type {
 	FieldNode,
 	GraphQLObjectType,
@@ -21,7 +22,6 @@ import { oneOfsOf, sortDepth } from '@ultimabase/http/internal'
 import type { Info, Selecting } from './select.ts'
 import { grouped } from './select.ts'
 import type { Entry, Registry } from './registry.ts'
-import { valued } from './filters.ts'
 
 /**
  * What a field reads: one row, a list of a model's rows, or a function's

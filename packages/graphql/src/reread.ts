@@ -2,6 +2,7 @@
 // virtuals as `run` returned them, its rows' relations and the virtuals and
 // exists `run` left out re-read by id as the caller, in one query per model
 // and only when one is selected.
+import { valued } from 'ultimabase/internal'
 import { badInput, rowsOf, run } from '@ultimabase/http/internal'
 import type { FieldNode, GraphQLResolveInfo } from 'graphql'
 import type { ExposedOutput } from 'ultimabase'
@@ -10,7 +11,6 @@ import type { Args, Context, Registry } from './registry.ts'
 import { as } from './registry.ts'
 import type { Fields } from './select.ts'
 import { grouped, selectOf } from './select.ts'
-import { valued } from './filters.ts'
 
 type Row = { [field: string]: unknown }
 type Named = Exclude<ExposedOutput, { readonly kind: 'schema' | 'page' }>

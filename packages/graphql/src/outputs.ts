@@ -1,5 +1,6 @@
 // The output types (D-107): each model's object type, its edges and
 // connections, and the arguments of its lists.
+import { valued } from 'ultimabase/internal'
 import {
 	connection,
 	countedPage,
@@ -30,7 +31,7 @@ import { oneOfType } from './one-ofs.ts'
 import type { Args, Context, Registry } from './registry.ts'
 import { described, valueType } from './registry.ts'
 import { DateTime } from './scalars.ts'
-import { valued, viewType } from './filters.ts'
+import { viewType } from './filters.ts'
 
 const required = <T extends GraphQLObjectType>(type: T) =>
 	new GraphQLNonNull(type)
