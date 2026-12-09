@@ -59,9 +59,6 @@ const Case = defineModel({
 	access: allow.public,
 	relations: {
 		openCount: { where: ({ where }) => where({ open: true }) },
-		reporterCount: { where: ({ where }) => where({}) },
-		topicCount: { where: ({ where }) => where({}) },
-		weight: { where: ({ where }) => where({}) },
 	},
 })
 

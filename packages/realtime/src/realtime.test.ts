@@ -67,11 +67,6 @@ const Author = defineModel({
 	use: [realtime()],
 }).with({
 	access: { read: () => true },
-	relations: {
-		memberCount: { where: ({ where }) => where({}) },
-		hasMember: { where: ({ where }) => where({}) },
-		lastMember: { where: ({ where }) => where({}) },
-	},
 })
 /** A user reads the posts of the teams they belong to. */
 const Post = defineModel({
