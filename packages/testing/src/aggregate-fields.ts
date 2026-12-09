@@ -25,6 +25,7 @@ const Shop = defineModel({
 		firstDay: f.min(() => Sale, { from: 'sales', field: 'day' }),
 		lastCreated: f.max(() => Sale, { from: 'sales', field: 'createdAt' }),
 		grade: f.max(() => Sale, { from: 'sales', field: 'grade' }),
+		lastSale: f.max(() => Sale, { from: 'sales', field: 'id' }),
 		paidUnits: f.sum(() => Sale, { from: 'sales', field: 'units' }),
 		allUnits: f.sum(() => Sale, {
 			from: 'sales',
@@ -235,6 +236,39 @@ export function aggregateFields(create: () => Adapter): void {
 				const after = await names({ orderBy, cursor, take: 2 })
 				expect(after).toEqual(all.slice(index, index + 2))
 			}
+		})
+
+		it('reads, filters and sorts the maximum of the ids', async () => {
+			const sales = await Sale.findMany(
+				{ select: { id: true, shop: { select: { name: true } } } },
+				{ as: anonymous },
+			)
+			const newest = (name: string) =>
+				sales
+					.filter((each) => each.shop?.name === name)
+					.map((each) => each.id)
+					.toSorted()
+					.at(-1) ?? null
+			const rows = await Shop.findMany(
+				{ orderBy: { name: 'asc' }, select: { name: true, lastSale: true } },
+				{ as: anonymous },
+			)
+			const shops = ['Ada', 'Bob', 'Cy', 'Dee']
+			expect(rows).toEqual(
+				shops.map((name) => ({ name, lastSale: newest(name) })),
+			)
+			const ada = newest('Ada') ?? ''
+			expect(await names({ where: { lastSale: ada } })).toEqual(['Ada'])
+			expect(await names({ where: { lastSale: { not: null } } })).toEqual([
+				'Ada',
+				'Bob',
+			])
+			expect(
+				await by([
+					{ lastSale: { sort: 'desc', nulls: 'last' } },
+					{ name: 'asc' },
+				]),
+			).toEqual(['Bob', 'Ada', 'Cy', 'Dee'])
 		})
 
 		it('reads, filters and sorts through a relation', async () => {
