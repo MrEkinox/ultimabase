@@ -857,7 +857,8 @@ nested more than 32 levels deep.`
   `json`, a relation or a field with a read rule stops startup.
 - Its filter in `.with({ relations })` is optional: without one, it aggregates
   every row of the `many`. The target's read rule and `beforeFind` select the
-  rows; `readRule: false` takes the rows the read rule hides too.
+  rows; `readRule: false` takes the rows the read rule hides too, so a minimum
+  or a maximum then shows a value of a row its caller cannot read.
 - An aggregate is not written, and `_count`, `aggregate`, `groupBy` and a
   query's `distinct` do not take it. Over GraphQL and REST, it has its value's
   type, nullable: a sum of numbers and an average are a `Float`, a sum of
