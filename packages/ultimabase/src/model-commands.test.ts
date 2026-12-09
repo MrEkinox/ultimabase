@@ -118,6 +118,35 @@ const Seat = defineModel({
 	},
 }))
 
+const Thread = defineModel({
+	name: 'Thread',
+	fields: (f) => ({
+		topic: f.string({ unique: true }),
+		posts: f.many(() => Post, { inverse: 'thread' }),
+	}),
+})
+interface PostCommands {
+	/** Posts in a thread found by its topic, and gives the post's id. */
+	postIn(topic: string, body: string): Promise<{ id: string }>
+}
+/**
+ * Its builder reads Thread by a unique target, unannotated, while Thread's
+ * `many` names Post: the target's filters must not need Post's type (#431).
+ */
+const Post = defineModel({
+	name: 'Post',
+	fields: (f) => ({ thread: f.one(() => Thread), body: f.string() }),
+}).commands<PostCommands>(({ queries }) => ({
+	postIn: async (topic, body) => {
+		const thread = await Thread.findUniqueOrThrow(
+			{ where: { topic }, select: { id: true } },
+			M,
+		)
+		const data = { thread: { connect: { id: thread.id } }, body }
+		return queries.create({ data, select: { id: true } }, M)
+	},
+}))
+
 interface Archive extends PluginTypes {
 	readonly name: 'archive'
 	readonly commands: { readonly archive: () => number }
@@ -145,7 +174,7 @@ describe('an application’s commands', () => {
 	beforeEach(async () => {
 		const app = defineApp({
 			database: memory(),
-			models: [Match, Announcement, Note, Game, Seat],
+			models: [Match, Announcement, Note, Game, Seat, Thread, Post],
 		})
 		await app.start()
 		stop = async () => app.stop()
@@ -185,6 +214,19 @@ describe('an application’s commands', () => {
 		expectTypeOf<Parameters<typeof Seat.leave>[0]>().toEqualTypeOf<
 			WhereOf<typeof Game>
 		>()
+	})
+
+	it('reads another model by its target in an unannotated builder', async () => {
+		await Thread.create({ data: { topic: 'news' } }, M)
+		const { id } = await Post.postIn('news', 'hello')
+		const read = await Post.findUnique(
+			{
+				where: { id },
+				select: { body: true, thread: { select: { topic: true } } },
+			},
+			M,
+		)
+		expect(read).toStrictEqual({ body: 'hello', thread: { topic: 'news' } })
 	})
 
 	it('keeps the rules of a `.with` after it', async () => {

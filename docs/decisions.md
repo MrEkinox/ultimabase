@@ -26546,6 +26546,11 @@ Choice: amends D-52.
    `<Model>WhereUniqueInput`, REST's routes and nested writes.
 5. The type of such a `where` is each unique target with the model's
    `Where` on its other fields; TypeScript refuses a `where` with no target.
+   It is written as the target intersected with the whole `Where`, never
+   as the target with an `Omit` of it: with the `Omit`, TypeScript resolved
+   the relation filters while checking a read, so a read of another model
+   in a model's own builder needed that model's type, still being inferred
+   (TS7022, #431).
 
 Why: "change this row only if it is still in the state I expect" (accept a
 pending request, take an item nobody took, close an open ticket) needs the

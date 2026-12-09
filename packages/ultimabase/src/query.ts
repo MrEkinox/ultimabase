@@ -144,7 +144,7 @@ export type UniqueWhere<F, X = never> =
 	  }[UniqueKeys<F>]
 	| IndexTarget<F, X>
 
-type Beside<U, F> = U extends unknown ? U & Omit<Where<F>, keyof U> : never
+type Beside<U, F> = U extends unknown ? U & Where<F> : never
 /** A unique target, and filters the row must also match (D-437). */
 export type TargetWhere<F, X = never> = Beside<UniqueWhere<F, X>, F>
 
