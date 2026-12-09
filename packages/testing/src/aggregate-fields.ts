@@ -258,7 +258,9 @@ export function aggregateFields(create: () => Adapter): void {
 				shops.map((name) => ({ name, lastSale: newest(name) })),
 			)
 			const ada = newest('Ada') ?? ''
-			expect(await names({ where: { lastSale: ada } })).toEqual(['Ada'])
+			// An id compares as its text: a value no id has matches none.
+			const lastSale = { in: [ada, 'none'] }
+			expect(await names({ where: { lastSale } })).toEqual(['Ada'])
 			expect(await names({ where: { lastSale: { not: null } } })).toEqual([
 				'Ada',
 				'Bob',
