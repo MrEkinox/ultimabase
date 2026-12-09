@@ -1,5 +1,17 @@
 # @ultimabase/stripe
 
+## 1.3.0
+
+### Patch Changes
+
+- Updated dependencies [6927cb2]
+- Updated dependencies [9331864]
+- Updated dependencies [527f6a2]
+  - ultimabase@1.3.0
+  - @ultimabase/testing@1.3.0
+  - @ultimabase/http@1.3.0
+  - @ultimabase/jobs@1.3.0
+
 ## 1.2.0
 
 ### Minor Changes
