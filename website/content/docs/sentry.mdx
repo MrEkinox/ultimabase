@@ -77,6 +77,10 @@ An issue comes from each error the server logs at error level: an
 carries the log line's correlation id as the `correlationId` tag, so the
 line and the client's error lead to it.
 
+A `PublicError` the server answers, as a `NOT_FOUND` or an `ACCESS_DENIED`,
+makes none, even when Sentry's Hono integration catches it after the
+request.
+
 <include cwd meta='title="src/app.test.ts"'>
 	../examples/sentry/src/app.test.ts#issue
 </include>

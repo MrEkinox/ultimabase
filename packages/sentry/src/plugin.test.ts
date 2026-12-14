@@ -13,6 +13,7 @@ import {
 	definePlugin,
 	master,
 	memory,
+	PublicError,
 } from 'ultimabase'
 import {
 	afterEach,
@@ -269,6 +270,27 @@ describe('sentryPlugin', () => {
 			attributes: { 'error.type': 'NOT_FOUND' },
 		})
 		expect(issues).toStrictEqual([])
+	})
+
+	it('make no issue of an answer Sentry caught itself, as in Hono (#453)', async () => {
+		// Sentry's Hono integration captures each error a route ended with.
+		const hono = { type: 'auto.http.hono.context_error', handled: false }
+		Sentry.captureException(new PublicError('ACCESS_DENIED', 'Refused.'), {
+			mechanism: hono,
+		})
+		Sentry.captureException(new Error('The disk is full.'), {
+			mechanism: hono,
+		})
+		// A refusal the server logged, as a commit hook's, is still an issue.
+		channel('ultimabase:error').publish({
+			error: new PublicError('ACCESS_DENIED', 'Logged.'),
+			correlationId: 'a',
+			message: 'A commit hook failed; the write is kept.',
+		})
+		await Sentry.flush()
+		expect(
+			issues.map((issue) => issue.exception?.values?.[0]?.value),
+		).toStrictEqual(['The disk is full.', 'Logged.'])
 	})
 
 	it('ignore what is not an error the kernel published', async () => {

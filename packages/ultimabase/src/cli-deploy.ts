@@ -3,6 +3,7 @@
 import type { Counted, Migration, Migrations, Run, Stored } from './adapter.ts'
 import { MigrationFailed } from './adapter.ts'
 import type { Internals } from './app-internals.ts'
+import type { Folder } from './cli-migrate.ts'
 import { create, read } from './cli-migrate.ts'
 import { kernelLogger, schemaOf } from './lifecycle.ts'
 import { Refused } from './errors.ts'
@@ -61,12 +62,16 @@ function planOf(
 }
 
 /** Why the files do not lead to the models whose hash is `hash`, if so. */
-function behind(files: readonly Migration[], hash: string): string | undefined {
+function behind({ files, snapshot }: Folder, hash: string): string | undefined {
 	const last = files.at(-1)
 	if (last === undefined) {
 		return `migrations/ holds no migration: run ${create} first.`
 	}
 	if (last.schema === hash) return undefined
+	// A new migration would be empty, and leave the history out of order.
+	if (snapshot !== undefined && hashOf(snapshot) === hash) {
+		return `migrations/schema.json holds the models, and ${last.name} was written for others: a merge left your pending migration before it. Take the base branch's schema.json, delete your pending migration, then run ${create} again.`
+	}
 	return `The models changed after ${last.name} was written: run ${create}, then deploy again.`
 }
 
@@ -135,8 +140,8 @@ export async function migrateDeploy(
 	const schema = schemaOf(options)
 	const to = migrations.snapshot(schema)
 	const hash = hashOf(to)
-	const { files } = await read(dir)
-	const late = behind(files, hash)
+	const { files, snapshot } = await read(dir)
+	const late = behind({ files, snapshot }, hash)
 	if (late !== undefined) throw new Refused(late)
 	await database.start(schema, kernelLogger(options))
 	try {
@@ -168,11 +173,11 @@ export async function migrateStatus(
 	const migrations = migrationsOf(database)
 	const schema = schemaOf(options)
 	const hash = hashOf(migrations.snapshot(schema))
-	const { files } = await read(dir)
+	const { files, snapshot } = await read(dir)
 	await database.start(schema, kernelLogger(options))
 	try {
 		const stored = await migrations.stored()
-		const late = behind(files, hash)
+		const late = behind({ files, snapshot }, hash)
 		const { pending, later } = planOf(stored, files)
 		const lines = [
 			...(late === undefined ? [] : [late]),
@@ -257,7 +262,8 @@ export async function reset(
 				'reset again',
 			)),
 		)
-		if (behind(files, hashOf(migrations.snapshot(schema))) !== undefined) {
+		const models = hashOf(migrations.snapshot(schema))
+		if (behind({ files, snapshot }, models) !== undefined) {
 			lines.push(
 				`The models changed after ${last.name} was written: the next start syncs them.`,
 			)

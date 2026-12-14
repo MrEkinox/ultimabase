@@ -1,12 +1,12 @@
 {
-	"ultimabase": 23968,
+	"ultimabase": 23989,
 	"testing": 6281,
 	"soft-delete": 150,
 	"maintenance": 281,
 	"postgres": 5928,
-	"http": 2060,
+	"http": 2082,
 	"graphql": 5977,
-	"auth": 1150,
+	"auth": 1153,
 	"password": 2329,
 	"roles": 373,
 	"acl": 353,
@@ -16,6 +16,6 @@
 	"realtime": 4833,
 	"live": 974,
 	"jobs": 1079,
-	"sentry": 265,
+	"sentry": 279,
 	"stripe": 6450
 }

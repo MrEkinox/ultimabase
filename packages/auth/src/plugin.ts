@@ -164,12 +164,18 @@ function usersOf(
 	models: readonly {
 		readonly schema: { readonly name: string }
 		readonly queries: Users['queries']
+		readonly virtuals: readonly { name: string; default: boolean }[]
 	}[],
 ): Users & { readonly name: string } {
 	// The kernel refuses two user models (D-189).
-	const [first] = models.flatMap(({ schema, queries }) => {
+	const [first] = models.flatMap(({ schema, queries, virtuals }) => {
 		const output = userModels.get(queries)
-		return output === undefined ? [] : [{ name: schema.name, queries, output }]
+		// The caller's row is its type: stored fields, no virtual (#442).
+		const defaults = virtuals.filter((v) => v.default)
+		const omit = Object.fromEntries(defaults.map((v) => [v.name, true]))
+		return output === undefined
+			? []
+			: [{ name: schema.name, queries, output, omit }]
 	})
 	if (first === undefined) {
 		throw new Refused(
@@ -188,7 +194,7 @@ async function guarded(
 	return transaction(async () => {
 		// A transport's queries are untyped; this is the user model's row.
 		const user: unknown = await users.queries.findUnique(
-			{ where: { id: userId } },
+			{ where: { id: userId }, omit: users.omit },
 			M,
 		)
 		if (user === null) {
@@ -209,7 +215,7 @@ async function readCaller(
 	if (session === undefined) return undefined
 	// A transport's queries are untyped; this is the user model's row.
 	const user: unknown = await users.queries.findUnique(
-		{ where: { id: session.userId } },
+		{ where: { id: session.userId }, omit: users.omit },
 		M,
 	)
 	if (user === null || typeof user !== 'object') return undefined

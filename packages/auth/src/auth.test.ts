@@ -14,6 +14,7 @@ import { AuthSession } from './sessions.ts'
 import {
 	bearer,
 	callerOf,
+	computed,
 	cookie,
 	day,
 	functionNamed,
@@ -337,6 +338,19 @@ describe('a session’s lifetime', () => {
 				{ model: 'User', ids: [ada.id] },
 			]),
 		)
+	})
+
+	// A default virtual of the user model, read as Master, would run on each
+	// caller and join its recording: its models' writes would rebuild every
+	// signed-in caller (#442).
+	it('reads its user’s stored fields, no default virtual', async () => {
+		const { url, ada } = await server()
+		const { token } = await signIn(url, ada.id)
+		const before = computed.visits
+		const { body } = await callerOf(url, bearer(token))
+		expect(body).toMatchObject({ user: { id: ada.id } })
+		expect(body).not.toHaveProperty('user.visits')
+		expect(computed.visits).toBe(before)
 	})
 
 	it('keeps its end when used with more than 15 days left', async () => {

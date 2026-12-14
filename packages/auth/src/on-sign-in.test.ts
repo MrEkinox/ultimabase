@@ -9,6 +9,7 @@ import { AuthSession } from './sessions.ts'
 import {
 	bearer,
 	callerOf,
+	computed,
 	cookie,
 	given,
 	M,
@@ -36,6 +37,7 @@ describe('onSignIn', () => {
 			seen.push(signing)
 		})
 		await User.update({ where: { id: ada.id }, data: { note: 'kept' } }, M)
+		const before = computed.visits
 		await given.auth?.signIn(ada.id, undefined, 'stand-in')
 		await signIn(url, ada.id)
 		const loopback: unknown = expect.stringMatching(
@@ -46,6 +48,9 @@ describe('onSignIn', () => {
 			{ user: row, client: undefined, method: 'stand-in' },
 			{ user: row, client: { address: loopback }, method: undefined },
 		])
+		// Its row holds the stored fields, as its type says (#442).
+		expect(seen[0]?.user).not.toHaveProperty('visits')
+		expect(computed.visits).toBe(before)
 	})
 
 	it('refuses with its error, and leaves the sessions and rows as they were', async () => {

@@ -385,6 +385,24 @@ describe('migrate deploy', () => {
 		)
 	})
 
+	it('says how to write again a migration a merge left out of order (#447)', async () => {
+		const first = await config('merged', { Locker: ['label'] })
+		await run('migrate', 'create', 'init', '--config', first)
+		const [name] = await migrations()
+		// The base branch's schema.json and the branch's merged cleanly: it
+		// holds the models, which no file's header has.
+		const merged = { models: { Locker: ['label', 'size'] } }
+		await writeFile(
+			join(dir, 'migrations', 'schema.json'),
+			JSON.stringify(merged),
+		)
+		const second = await config('merged', merged.models)
+		expect(await run('migrate', 'deploy', '--config', second)).toBe(1)
+		expect(err[0]).toBe(
+			`migrations/schema.json holds the models, and ${name} was written for others: a merge left your pending migration before it. Take the base branch's schema.json, delete your pending migration, then run \`npx ultimabase migrate create <name>\` again.`,
+		)
+	})
+
 	it('refuses an applied migration that was edited or removed', async () => {
 		const file = await config('edited', { Locker: ['label'] })
 		await run('migrate', 'create', 'init', '--config', file)
