@@ -17,6 +17,8 @@ export const callerTokens: WeakMap<object, string> = new WeakMap()
 export interface Users {
 	readonly queries: ModelQueries
 	readonly output: OutputSpec
+	/** Leaves its default virtuals out of the caller's row (#442). */
+	readonly omit: { readonly [virtual: string]: boolean }
 }
 
 /** Refuses signing in or out over a WebSocket: it sets no cookie (D-354). */

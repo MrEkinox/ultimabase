@@ -12,6 +12,7 @@ import type {
 	PluginTypes,
 } from 'ultimabase'
 import { allow, defineApp, definePlugin, master, memory } from 'ultimabase'
+import { z } from 'zod'
 import type { Auth, AuthApi, AuthOptions } from '../index.ts'
 import { authPlugin, defineUser, signedIn } from '../index.ts'
 
@@ -20,6 +21,9 @@ export const day = 24 * 60 * 60 * 1000
 
 /** The ids of the users a test moves to the trash, as soft-delete does (D-96). */
 export const trashed = new Set<string>()
+
+/** How many rows `visits`, a default virtual only Master reads, computed. */
+export const computed = { visits: 0 }
 
 // Each user reads their own row, but never its note.
 export const User = defineUser({
@@ -30,8 +34,17 @@ export const User = defineUser({
 		note: f.string({ optional: true }).with({
 			access: { read: allow.private },
 		}),
+		visits: f.virtual(z.number()).with({ access: allow.private }),
 	}),
 }).with({
+	virtuals: {
+		visits: {
+			run: () => {
+				computed.visits += 1
+				return 0
+			},
+		},
+	},
 	access: { read: signedIn(({ user, where }) => where({ id: user.id })) },
 	hooks: {
 		beforeFind: ({ where }) => where({ id: { notIn: [...trashed] } }),

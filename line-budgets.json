@@ -6,7 +6,7 @@
 	"postgres": 5928,
 	"http": 2060,
 	"graphql": 5977,
-	"auth": 1150,
+	"auth": 1153,
 	"password": 2329,
 	"roles": 373,
 	"acl": 353,
