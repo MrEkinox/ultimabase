@@ -1,8 +1,10 @@
 // A relation's options (D-37, D-54, D-151, D-220, D-236, D-237, D-240,
 // D-242, D-246, D-248), and the views read as a value (D-246, D-438, D-440).
 import type { Described } from './described.ts'
+import type { Hidden } from './field-rules.ts'
 import type { DefaultFunction } from './fields.ts'
 import type { fieldType } from './symbols.ts'
+import type { VirtualWith } from './virtual.ts'
 
 /** What shapes a `one` relation (D-37, D-54), or a `one` view (D-240). */
 export type OneOptions = Described & (StoredOne | OneView)
@@ -109,6 +111,8 @@ export interface Exists<T, O> {
 		readonly target: T
 		readonly options: O
 	}
+	/** A read rule, which hides it from the rows it refuses (D-44). */
+	with(rules: VirtualWith): Exists<T, O> & Hidden
 }
 
 /**
@@ -130,6 +134,8 @@ export interface Count<T, O> {
 		readonly target: T
 		readonly options: O
 	}
+	/** A read rule, which hides it from the rows it refuses (D-44). */
+	with(rules: VirtualWith): Count<T, O> & Hidden
 }
 
 /**
@@ -155,6 +161,8 @@ export interface Aggregated<T, O, P extends Operation> {
 		readonly options: O
 		readonly operation: P
 	}
+	/** A read rule, which hides it from the rows it refuses (D-44). */
+	with(rules: VirtualWith): Aggregated<T, O, P> & Hidden
 }
 
 type AggregateBuilder<P extends Operation> = <
