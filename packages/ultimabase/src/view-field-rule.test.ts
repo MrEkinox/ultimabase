@@ -1,8 +1,10 @@
 // A view read as a value takes a field read rule in `.with({ access })`, as
 // a virtual does (D-44): an exists, a count or an aggregate it refuses is
 // left out of the row, and typed optional; the model's other fields keep
-// their types (#443).
+// their types (#443). A virtual given one is typed optional too, as the
+// documentation says of every field a read rule hides.
 import { asUser } from '@ultimabase/testing'
+import { z } from 'zod'
 import { afterEach, beforeEach, expect, expectTypeOf, it } from 'vitest'
 import {
 	allow,
@@ -40,8 +42,9 @@ const Team = defineModel({
 		hiddenTop: f
 			.max(() => Member, { from: 'members', field: 'score' })
 			.with({ access: staff }),
+		rank: f.virtual(z.number()).with({ access: staff }),
 	}),
-}).with({ access: allow.public })
+}).with({ access: allow.public, virtuals: { rank: { run: () => 1 } } })
 
 const Member = defineModel({
 	name: 'Member',
@@ -85,4 +88,17 @@ it('hides a view its read rule refuses, and types it optional', async () => {
 	expect(await Team.findMany({ select }, { as: master })).toStrictEqual([
 		{ name: 'Loom', size: 1, hiddenSize: 1, hiddenAny: true, hiddenTop: 3 },
 	])
+})
+
+it('types optional a virtual its read rule may hide', async () => {
+	const user = asUser({ id: 'u' })
+	const [row] = await Team.findMany({}, { as: user })
+	expect(row && 'rank' in row).toBe(false)
+	expectTypeOf(row!.rank).toEqualTypeOf<number | undefined>()
+	expectTypeOf(row!.name).toEqualTypeOf<string>()
+	const [picked] = await Team.findMany({ select: { rank: true } }, { as: user })
+	expect(picked).toStrictEqual({})
+	expectTypeOf(picked!.rank).toEqualTypeOf<number | undefined>()
+	const [shown] = await Team.findMany({}, { as: master })
+	expect(shown?.rank).toBe(1)
 })

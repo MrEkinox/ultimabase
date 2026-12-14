@@ -306,9 +306,9 @@ is planned again when a role, an ACL or a session changes
 
 - The logger receives the details of a refused write, and the caller's id.
 - `updateMany` and `deleteMany` run the write rules on each row.
-- A read rule on a field makes it optional in the rows a query returns, in a
-  `select` or an `include` too: `notes` reads `string | undefined`. A hook's
-  or a rule's `record` still has every field.
+- A read rule on a field, a virtual or a view included, makes it optional in
+  the rows a query returns, in a `select` or an `include` too: `notes` reads
+  `string | undefined`. A hook's or a rule's `record` still has every field.
 - A group's write filter goes through the same relations as a read rule's. It
   is checked in the write's own statement, or by one count per filter in its
   transaction.

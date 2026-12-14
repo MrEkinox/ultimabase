@@ -1,6 +1,7 @@
 // Virtual fields (D-151): a field computed on read by the model's
 // `.with({ virtuals })`, from the fields its `needs` lists, typed by its
 // output and its input.
+import type { Hidden } from './field-rules.ts'
 import type { SchemaTypes, StandardSchema } from './fields.ts'
 import type { OutputValue } from './function.ts'
 import type { Payload, Shaping } from './query.ts'
@@ -48,7 +49,7 @@ export interface Virtual<O, X> {
 		readonly output: O
 		readonly options: X
 	}
-	with(rules: VirtualWith): Virtual<O, X>
+	with(rules: VirtualWith): Virtual<O, X> & Hidden
 }
 
 /** The output a virtual's thunk returns, `[X]` for a list, or its schema. */
@@ -197,7 +198,13 @@ export type VirtualOutput<X, A> =
 
 /** The virtuals of the default row. */
 export type DefaultVirtuals<F> = {
-	readonly [K in DefaultVirtualKeys<F>]: VirtualOutput<F[K], true>
+	readonly [
+		K in DefaultVirtualKeys<F> as F[K] extends Hidden ? never : K
+	]: VirtualOutput<F[K], true>
+} & {
+	readonly [
+		K in DefaultVirtualKeys<F> as F[K] extends Hidden ? K : never
+	]?: VirtualOutput<F[K], true>
 }
 
 /** A row without `select`: its scalars, and its default virtuals. */
