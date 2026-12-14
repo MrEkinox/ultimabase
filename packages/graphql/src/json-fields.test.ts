@@ -462,6 +462,8 @@ describe('a typed json field', () => {
 	})
 })
 
+const role = () => z.enum(['admin', 'editor']).meta({ id: 'Role' })
+
 /** Starts and stops an application of `models`, rejecting a refusal. */
 async function serving(
 	models: Parameters<typeof defineApp>[0]['models'],
@@ -506,6 +508,55 @@ describe('startup', () => {
 		).rejects.toThrow(
 			"User.prefs: the type UserConnection is a generated type's name.",
 		)
+	})
+
+	it('says why a schema it cannot export is served as JSON (#445)', async () => {
+		const warned: unknown[] = []
+		let served: GraphQLSchema | undefined
+		const logger: Logger = {
+			info: () => {},
+			warn: (first) => {
+				warned.push(first)
+			},
+			error: () => {},
+			child: () => logger,
+		}
+		const audited = defineApp({
+			database: memory(),
+			plugins: [
+				httpPlugin({ port: 0 }),
+				graphqlPlugin({ extend: (generated) => (served = generated) }),
+			],
+			models: [
+				defineModel({
+					name: 'Audit',
+					fields: (f) => ({
+						details: f.json({
+							// Zod refuses one id given to two schemas.
+							validate: z.object({ was: role(), is: role() }),
+						}),
+						// A schema without an export is `JSON` by design: no word.
+						checked: f.json({
+							validate: {
+								'~standard': {
+									version: 1,
+									vendor: 'own',
+									validate: (value: unknown) => ({ value }),
+								},
+							},
+						}),
+					}),
+				}),
+			],
+			logger,
+		})
+		await audited.start()
+		await audited.stop()
+		const audit = served?.getType('Audit')
+		expect(audit && printType(audit)).toContain('details: JSON!')
+		expect(warned).toStrictEqual([
+			'Audit.details: Duplicate schema id "Role" detected during JSON Schema conversion. Two different schemas cannot share the same id when converted together. Its transports serve it as JSON.',
+		])
 	})
 
 	it('refuses an id given two shapes, naming both owners', async () => {

@@ -13,6 +13,7 @@ import { limiter } from './limit.ts'
 import type { Probes, ReadyCheck } from './probes.ts'
 import { startingGate } from './probes.ts'
 import { hold } from './request.ts'
+import { warnUntyped } from './transport.ts'
 import {
 	closeStreams,
 	drainOf,
@@ -121,6 +122,7 @@ const http = definePlugin<Http>({
 			checks: new Array<ReadyCheck>(),
 			drain: 0,
 		}
+		warnUntyped(context.models, context.logger)
 		mounts.set(context, mounted)
 		upgrades.set(context, takers)
 		probing.set(context, probes)

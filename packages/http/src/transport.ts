@@ -1,6 +1,7 @@
 // What REST and GraphQL share besides pages (D-129, D-139): their errors as
 // D-106 sends them, a model's names and fields, and a schema's JSON Schema.
-import type { ExposedVirtual, SchemaField, SchemaModel } from 'ultimabase'
+import type { ExposedModel as Exposed, ExposedVirtual } from 'ultimabase'
+import type { Logger, SchemaField, SchemaModel } from 'ultimabase'
 import { InvalidQuery, PublicError, Refused } from 'ultimabase'
 
 /** An argument, a parameter or a body of the client's that the API refuses. */
@@ -129,9 +130,29 @@ export function jsonSchemaOf(
 		if (isNode(node)) return node
 	} catch (error) {
 		const reason = error instanceof Error ? error.message : String(error)
-		throw new Refused(`${where}: ${reason}.`, { cause: error })
+		throw new Refused(`${where}: ${reason.replace(/\.?$/, '.')}`, {
+			cause: error,
+		})
 	}
 	throw new Refused(`${where}'s JSON Schema is not an object.`)
+}
+
+/** Warns of a json field whose schema fails to export (D-125, #445). */
+export function warnUntyped(models: readonly Exposed[], logger: Logger): void {
+	for (const { schema, validators } of models) {
+		for (const field of schema.fields) {
+			const validator = validators[field.name]
+			if (field.kind !== 'scalar' || field.type !== 'json' || !validator)
+				continue
+			try {
+				jsonSchemaOf(validator, 'output', `${schema.name}.${field.name}`)
+			} catch (error) {
+				// A schema without an export is `JSON` by design: no word.
+				if (error instanceof Refused && error.cause !== undefined)
+					logger.warn(`${error.message} Its transports serve it as JSON.`)
+			}
+		}
+	}
 }
 
 /** A DateTime as both transports read it: ISO 8601 text with its offset. */

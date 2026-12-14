@@ -77,6 +77,10 @@ JSON, typed and validated by a schema:
 	../examples/models-and-queries/src/models.ts#field-json
 </include>
 
+The transports type it from its schema's JSON Schema export. When the export
+fails, as zod's does for one `id` given to two schemas, startup warns with
+the reason and the field is served as `JSON`.
+
 ## Defaults and optional fields
 
 A field a write may leave out has a `default`, is `optional`, or is a list. A
