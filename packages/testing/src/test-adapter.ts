@@ -5,6 +5,7 @@ import { describe } from 'vitest'
 import { aggregateFields } from './aggregate-fields.ts'
 import { aggregates } from './aggregates.ts'
 import { bulkReturns } from './bulk-returns.ts'
+import { buckets } from './buckets.ts'
 import { calendarDays } from './days.ts'
 import { cases } from './cases.ts'
 import { cascades } from './cascades.ts'
@@ -15,6 +16,7 @@ import { distincts } from './distincts.ts'
 import { empties } from './empties.ts'
 import { exists } from './exists.ts'
 import { feeds } from './feeds.ts'
+import { firsts } from './firsts.ts'
 import { groups } from './groups.ts'
 import { jsonPaths } from './json-paths.ts'
 import { lists } from './lists.ts'
@@ -75,6 +77,8 @@ export function testAdapter(
 		virtuals(create)
 		aggregates(create)
 		groups(create)
+		buckets(create)
+		firsts(create)
 		distincts(create)
 		sorts(create)
 		searches(create)

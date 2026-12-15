@@ -27290,3 +27290,169 @@ Rejected:
   reads the row: the kernel does not run a rule to learn what it does
   (D-176 point 2);
 - `readEmail` in `passwordPlugin(...)`: far from the user model's fields.
+
+## D-448: `groupBy` groups dates by day, week, month, quarter, year or hour
+
+Choice: completes D-146 and D-150.
+
+1. `groupBy` takes `truncate: { field: unit }`: each field it names is
+   grouped by the start of its `unit`, `'day'`, `'week'`, `'month'`,
+   `'quarter'` or `'year'`, and `'hour'` for an instant. A week is ISO's
+   and starts on Monday. The field is in `by` and is a `date` (D-150) or a
+   `dateTime`, `createdAt` and `updatedAt` included; another field, or one
+   outside `by`, fails with `INVALID_QUERY`.
+2. A group's value is the start of its unit: a day's string,
+   `'2026-12-14'`, for a `date`, and a `Date` for a `dateTime`, as the
+   field's value. `having` and `orderBy` read that value, and a row
+   without a value is in the `null` group, as without `truncate`.
+3. An instant is grouped by the calendar of `timeZone`, an IANA name such
+   as `'Europe/Paris'`. It is required when `truncate` names a `dateTime`,
+   and refused otherwise: a `date` has no time zone. A name `Intl` does
+   not know fails with `INVALID_QUERY`, and so does an offset such as
+   `'+01:00'`, whose sign PostgreSQL reads the other way. The name goes to
+   the database as written: `Intl` spells some by older names than
+   PostgreSQL knows, `Asia/Calcutta` for `Asia/Kolkata`. The types require
+   it as well.
+4. A unit starts at its local midnight, or its local hour, as PostgreSQL's
+   `date_trunc(unit, value, timeZone)` gives it: a midnight a clock change
+   skips starts at the first instant after the gap, and a midnight it
+   repeats starts at its second occurrence. An hour keeps the offset of
+   its rows: the two 02:00 hours of an autumn night are two groups.
+   `memory()` computes the same groups with `Intl`.
+5. The adapter contract's `GroupKey` gains `truncate: { unit, timeZone? }`.
+   PostgreSQL runs `date_trunc(unit, column, timeZone)` for an instant and
+   `cast(date_trunc(unit, cast(column as timestamp)) as date)` for a day.
+6. Only `groupBy`: `distinct` and `count` do not take it, as no need asks
+   for it yet.
+
+Why: a dashboard counts sign-ups per week or sales per month; without
+`truncate`, every row is read into the server and bucketed there, or a
+daily table is kept beside the rows (#451). A time zone is required for an
+instant because the server's would make the same query give other weeks on
+another machine, and UTC's are not the days the people who read them live
+in.
+
+Rejected:
+
+- A unit inside `by` (`by: [{ createdAt: 'week' }]`): `by` stays a list of
+  fields, typed as today, and `having` and `orderBy` keep naming them.
+- A default time zone, UTC or the server's: see Why.
+- A week starting on Sunday, or as an option: ISO's week is PostgreSQL's
+  `date_trunc('week')`; no need asks for another.
+- Computing buckets in a view or a virtual: neither groups.
+
+Example:
+
+```ts
+// Before: every row read, and bucketed by hand
+const rows = await DailyCounters.findMany(
+	{
+		where: { day: { gte: from, lte: to } },
+		select: { day: true, signUps: true },
+	},
+	as,
+)
+const weeks = new Map<string, number>()
+for (const { day, signUps } of rows) {
+	const week = mondayOf(day) // the application's own helper
+	weeks.set(week, (weeks.get(week) ?? 0) + signUps)
+}
+// After
+await DailyCounters.groupBy(
+	{
+		by: ['day'],
+		truncate: { day: 'week' },
+		where: { day: { gte: from, lte: to } },
+		_sum: { signUps: true },
+		orderBy: { day: 'asc' },
+	},
+	as,
+)
+// [{ day: '2026-12-07', _sum: { signUps: 42 } }, { day: '2026-12-14', … }]
+await User.groupBy(
+	{
+		by: ['createdAt'],
+		truncate: { createdAt: 'month' },
+		timeZone: 'Europe/Paris',
+		_count: true,
+	},
+	as,
+)
+// [{ createdAt: Date(2026-11-30T23:00:00Z), _count: 12 }, …]
+```
+
+## D-449: `_first` and `_last`, the value of the first and last row in `orderWithin`'s order
+
+Choice: completes D-143, D-146 and D-149.
+
+1. `aggregate` and `groupBy` take `_first` and `_last`, keyed by field as
+   `_min` is: the value of the field in the first, or the last, of the rows
+   in `orderWithin`'s order, `null` included when that row has none, and
+   `null` without rows. They take every field `_count` takes (D-143), and
+   type the value as the field's.
+2. `orderWithin` sorts the rows inside the aggregate, or each group: one
+   field a sort takes, `asc` or `desc`, with `nulls` on an optional one
+   (D-149). Ties are broken by `id`, ascending, and `_last` is the last row
+   of that order, so both are exact. It is required when `_first` or
+   `_last` is in the result, in `orderBy` or in `having`, and refused
+   otherwise: `INVALID_QUERY`. The types require it when the result asks
+   for one.
+3. `orderBy` sorts groups by `_first` and `_last`, and `having` filters
+   them with the field's own filter, as `_min` (D-149).
+4. A field with a read rule is refused to a caller other than Master in
+   `_first`, `_last` and `orderWithin`, as in any aggregate (D-44).
+5. The adapter contract's `Aggregate` operation gains `'first'` and
+   `'last'`, and `AggregateRead` gains `within: { field } & Sort`.
+   PostgreSQL runs `(array_agg(column order by within, id))[1]` and
+   `[count(*)]`; `memory()` sorts each group as a read sorts its rows.
+6. Server code only, as `aggregate` (D-143). A view does not take them
+   (D-440): no need asks for it yet.
+
+Why: a counter kept per day is summed per week, but a total such as the
+number of users at a week's end is its last day's value, not a sum or a
+maximum (#452). Without `_last`, each group costs one more query. One
+`orderWithin` for the whole query keeps `_first` and `_last` keyed by field,
+as the other aggregates are, and covers the needs asked for.
+
+Rejected:
+
+- The first or last value that is not `null`: the row's own value is what
+  the order picks, and `where` leaves out the rows without one.
+- An order per aggregate (`_last: { users: { by: 'day' } }`): a shape no
+  other aggregate has, for no need yet.
+- `_max` as a stand-in: a total that drops gives the wrong value.
+- Without `orderWithin`, the order of `id`: a random id says nothing of
+  time.
+
+Example:
+
+```ts
+// Before: one more query per week for its last day
+const weeks = await DailyCounters.groupBy(
+	{ by: ['day'], truncate: { day: 'week' }, _sum: { signUps: true } },
+	as,
+)
+for (const week of weeks) {
+	const last = await DailyCounters.findFirst(
+		{
+			where: { day: { gte: week.day, lt: nextMonday(week.day) } },
+			orderBy: { day: 'desc' },
+		},
+		as,
+	)
+	week.users = last?.users ?? null
+}
+// After
+await DailyCounters.groupBy(
+	{
+		by: ['day'],
+		truncate: { day: 'week' },
+		_sum: { signUps: true },
+		_last: { users: true },
+		orderWithin: { day: 'asc' },
+		orderBy: { day: 'asc' },
+	},
+	as,
+)
+// [{ day: '2026-12-07', _sum: { signUps: 42 }, _last: { users: 1310 } }, …]
+```

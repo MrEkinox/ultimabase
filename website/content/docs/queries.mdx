@@ -174,7 +174,7 @@ reads at most one:
 </include>
 
 `aggregate` computes `_count`, `_sum`, `_avg`, `_min` and `_max` of the rows the
-caller reads:
+caller reads, and `_first` and `_last`, below:
 
 <include cwd meta='title="src/queries.test.ts"'>
 	../examples/models-and-queries/src/queries.test.ts#aggregate
@@ -193,6 +193,38 @@ whose values or aggregates match:
 
 <include cwd meta='title="src/queries.test.ts"'>
 	../examples/models-and-queries/src/queries.test.ts#group-by-rows
+</include>
+
+`truncate` groups a `date` or a `dateTime` of `by` by its day, week (from
+Monday), month, quarter or year, and a `dateTime` by its hour too. A group's key
+is the start of its unit:
+
+<include cwd meta='title="src/queries.test.ts"'>
+	../examples/models-and-queries/src/queries.test.ts#group-by-truncate
+</include>
+
+<include cwd meta='title="src/queries.test.ts"'>
+	../examples/models-and-queries/src/queries.test.ts#group-by-truncate-rows
+</include>
+
+An instant's day depends on a time zone: a `dateTime` needs `timeZone`, an IANA
+name such as `Europe/Paris`. A day a clock change skips or repeats starts as
+PostgreSQL's `date_trunc` says:
+
+<include cwd meta='title="src/queries.test.ts"'>
+	../examples/models-and-queries/src/queries.test.ts#group-by-time-zone
+</include>
+
+`_first` and `_last` read a field of the first and the last row in
+`orderWithin`'s order: one field, ties broken by `id`. They give the row's
+value, `null` included, and sort and filter groups as `_min` does:
+
+<include cwd meta='title="src/queries.test.ts"'>
+	../examples/models-and-queries/src/queries.test.ts#first-last
+</include>
+
+<include cwd meta='title="src/queries.test.ts"'>
+	../examples/models-and-queries/src/queries.test.ts#first-last-rows
 </include>
 
 `distinct` keeps, of the rows with the same values, the first in the read's
@@ -305,23 +337,23 @@ levels deep.`
 
 ### Queries
 
-| Query                             | Arguments                                                          | Returns             |
-| --------------------------------- | ------------------------------------------------------------------ | ------------------- |
-| `findMany`                        | `where`, `orderBy`, `skip`, `take`, `cursor`, `distinct`           | rows                |
-| `findFirst`, `findFirstOrThrow`   | `where`, `orderBy`, `skip`, `take`, `cursor`                       | a row, or `null`    |
-| `findUnique`, `findUniqueOrThrow` | `where` (unique, and filters)                                      | a row, or `null`    |
-| `count`                           | `where`, `distinct`                                                | `number`            |
-| `aggregate`                       | `where`, `_count`, `_sum`, `_avg`, `_min`, `_max`                  | the aggregates      |
-| `groupBy`                         | `by`, the aggregates, `where`, `having`, `orderBy`, `skip`, `take` | groups              |
-| `create`                          | `data`                                                             | the row             |
-| `update`                          | `where` (unique, and filters), `data`                              | the row             |
-| `upsert`                          | `where` (unique), `create`, `update`                               | the row             |
-| `delete`                          | `where` (unique, and filters)                                      | the row deleted     |
-| `createMany`                      | `data`, a row or a list                                            | `{ count }`         |
-| `updateMany`                      | `where`, `data`                                                    | `{ count }`         |
-| `deleteMany`                      | `where`                                                            | `{ count }`         |
-| `createManyAndReturn`             | `data`                                                             | rows                |
-| `updateManyAndReturn`             | `where`, `data`                                                    | rows, in `id` order |
+| Query                             | Arguments                                                                                                 | Returns             |
+| --------------------------------- | --------------------------------------------------------------------------------------------------------- | ------------------- |
+| `findMany`                        | `where`, `orderBy`, `skip`, `take`, `cursor`, `distinct`                                                  | rows                |
+| `findFirst`, `findFirstOrThrow`   | `where`, `orderBy`, `skip`, `take`, `cursor`                                                              | a row, or `null`    |
+| `findUnique`, `findUniqueOrThrow` | `where` (unique, and filters)                                                                             | a row, or `null`    |
+| `count`                           | `where`, `distinct`                                                                                       | `number`            |
+| `aggregate`                       | `where`, the aggregates, `orderWithin`                                                                    | the aggregates      |
+| `groupBy`                         | `by`, `truncate`, `timeZone`, the aggregates, `orderWithin`, `where`, `having`, `orderBy`, `skip`, `take` | groups              |
+| `create`                          | `data`                                                                                                    | the row             |
+| `update`                          | `where` (unique, and filters), `data`                                                                     | the row             |
+| `upsert`                          | `where` (unique), `create`, `update`                                                                      | the row             |
+| `delete`                          | `where` (unique, and filters)                                                                             | the row deleted     |
+| `createMany`                      | `data`, a row or a list                                                                                   | `{ count }`         |
+| `updateMany`                      | `where`, `data`                                                                                           | `{ count }`         |
+| `deleteMany`                      | `where`                                                                                                   | `{ count }`         |
+| `createManyAndReturn`             | `data`                                                                                                    | rows                |
+| `updateManyAndReturn`             | `where`, `data`                                                                                           | rows, in `id` order |
 
 Every query that returns rows also takes `select`, or `include` and `omit`.
 The second argument is `{ as }`: `master`, a function's or a hook's

@@ -256,6 +256,61 @@ it('counts and aggregates', async () => {
 		{ status: 'published', _count: 2, _sum: { stock: 5 } },
 	])
 	//#endregion
+	//#region group-by-truncate
+	// The products released each month; a month is its first day.
+	const months = await Product.groupBy(
+		{
+			by: ['releasedOn'],
+			truncate: { releasedOn: 'month' },
+			_count: true,
+			orderBy: { releasedOn: 'asc' },
+		},
+		asMaster,
+	)
+	//#endregion
+	//#region group-by-truncate-rows
+	expect(months).toEqual([
+		{ releasedOn: '2026-03-01', _count: 1 },
+		{ releasedOn: '2026-05-01', _count: 1 },
+		{ releasedOn: null, _count: 2 },
+	])
+	//#endregion
+	//#region group-by-time-zone
+	// The products created each day, as days run in Paris.
+	const days = await Product.groupBy(
+		{
+			by: ['createdAt'],
+			truncate: { createdAt: 'day' },
+			timeZone: 'Europe/Paris',
+			_count: true,
+		},
+		asMaster,
+	)
+	// One group, keyed by a Date: today's midnight in Paris.
+	expect(days).toMatchObject([{ _count: 4 }])
+	//#endregion
+	//#region first-last
+	// The first and the last product released, of each status.
+	const releases = await Product.groupBy(
+		{
+			by: ['status'],
+			_first: { name: true },
+			_last: { name: true },
+			orderWithin: { releasedOn: { sort: 'asc', nulls: 'last' } },
+			having: { releasedOn: { _first: { not: null } } },
+		},
+		asMaster,
+	)
+	//#endregion
+	//#region first-last-rows
+	expect(releases).toEqual([
+		{
+			status: 'published',
+			_first: { name: 'Desk lamp' },
+			_last: { name: 'Floor lamp' },
+		},
+	])
+	//#endregion
 	//#region distinct
 	// The first row of each status, in the read's order.
 	const priciest = await Product.findMany(

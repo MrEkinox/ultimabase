@@ -50,18 +50,30 @@ export type Tally = {
 }
 
 /** `operation` of `column`; a uuid has no minimum or maximum, its text has. */
-export function aggregated(operation: string, column: Sql, kind?: Kind): Sql {
+export function aggregated(
+	operation: string,
+	column: Sql,
+	kind?: Kind,
+	within?: Sql,
+): Sql {
+	// The first or last row in `within`'s order, ties by `id` (D-449).
+	if (operation === 'first' || operation === 'last') {
+		const index = operation === 'first' ? sql`1` : sql`count(*)`
+		return sql`(array_agg(${column} order by ${within ?? sql`1`}))[${index}]`
+	}
 	const text = kind === 'id' && (operation === 'min' || operation === 'max')
 	const value = sql`${sql.raw(operation)}(${text ? sql`cast(${column} as text)` : column})`
 	return text ? sql`cast(${value} as uuid)` : value
 }
 
-/** The kind of an aggregate's value: a minimum's or a maximum's field's. */
+/** The kind of an aggregate's value: a minimum's, maximum's, first's or last's field's. */
 export function valueKind(
 	operation: Aggregate['operation'],
 	kind?: Kind,
 ): Kind {
-	if (operation === 'min' || operation === 'max') return kind ?? 'number'
+	if (operation !== 'count' && operation !== 'sum' && operation !== 'avg') {
+		return kind ?? 'number'
+	}
 	return operation === 'sum' && kind === 'decimal' ? 'decimal' : 'number'
 }
 
