@@ -251,8 +251,18 @@ const anonymous: Caller = { kind: 'anonymous' }
  * Routes whose context holds the request's caller, `c.var.caller`: the
  * anonymous one when no application read it, as in `routes().request(…)`.
  */
-export const routes = (): Routes =>
-	new Hono<HttpEnv>().use(async (c, next) => {
-		if (!('caller' in c.var)) hold(c, anonymous, '')
-		await next()
-	})
+export const routes = (): Routes => {
+	const own = new Hono<HttpEnv>()
+	// Mounted, they read the server's caller: a middleware of their own would
+	// run on each request the server answers, and be one more span (D-451).
+	// Alone, the anonymous caller is held before them.
+	own.fetch = (request, env, context) =>
+		new Hono<HttpEnv>()
+			.use(async (c, next) => {
+				hold(c, anonymous, '')
+				await next()
+			})
+			.route('/', own)
+			.fetch(request, env, context)
+	return own
+}
