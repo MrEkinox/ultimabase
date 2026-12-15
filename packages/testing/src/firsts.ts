@@ -146,6 +146,25 @@ export function firsts(create: () => Adapter): void {
 				M,
 			)
 			expect(late).toStrictEqual([{ day: '2026-01-12' }])
+			// An id compares as its string, as in a `where`: one that is no
+			// UUID is a value no row has, not a database error.
+			const [first] = await Daily.findMany(
+				{ where: { day: '2026-01-05' }, select: { id: true } },
+				M,
+			)
+			const opened = await Daily.groupBy(
+				{
+					by: ['day'],
+					truncate: { day: 'week' },
+					having: {
+						id: { _first: { equals: first?.id } },
+						NOT: [{ id: { _last: { equals: 'none' } } }],
+					},
+					orderWithin: { day: 'asc' },
+				},
+				M,
+			)
+			expect(opened).toStrictEqual([{ day: '2026-01-05' }])
 			const sorted = await Daily.groupBy(
 				{
 					by: ['day'],
