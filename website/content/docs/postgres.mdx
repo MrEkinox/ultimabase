@@ -74,6 +74,10 @@ npx ultimabase sync --force
 - Or write it as a migration, whose SQL you can edit (see
   [Migrations](#migrations)).
 
+Once a migration in `migrations/` holds the change, the refusal names that
+file and offers only `--force`: a written migration never applies a change
+that deletes data by itself.
+
 A sync also refuses a change the rows cannot take, such as a required field
 without a default on a table that holds rows. Make the field optional, give
 it a default, or rebuild the database with `npx ultimabase reset`.

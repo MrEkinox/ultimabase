@@ -747,6 +747,27 @@ describe('sync', () => {
 		expect(state.runs).toHaveLength(2)
 	})
 
+	it('names the migration that already holds a refused change (D-446)', async () => {
+		fakeState('written')
+		const first = await config('written', { Locker: ['label'] })
+		await run('sync', '--config', first)
+		await run('migrate', 'create', 'init', '--config', first)
+		const second = await config('written', { Locker: ['title'] })
+		expect(await run('sync', '--config', second)).toBe(1)
+		expect(err[0]).toContain('or `npx ultimabase migrate create <name>`')
+		await run('migrate', 'create', 'drop_label', '--config', second)
+		const [, drop] = await migrations()
+		const holds = [
+			'  drop Locker.label;',
+			`It is written in migrations/${drop}.`,
+			'Run `npx ultimabase sync --force` to apply it to this development database.',
+		].join('\n')
+		expect(await run('sync', '--config', second)).toBe(1)
+		expect(err[1]?.endsWith(holds)).toBe(true)
+		expect(await serve(second, io())).toBe(1)
+		expect(err[2]).toBe(err[1])
+	})
+
 	it('names a statement the database refuses, and how to fix its rows', async () => {
 		const state = fakeState('tried')
 		const first = await config('tried', { Locker: ['label'] })

@@ -4098,7 +4098,7 @@ await Ticket.update({ where: { id }, data: { label: 'x' } }, { as: master })
 
 ## D-105: `ultimabase.config.ts`, the `ultimabase` commands and a schema snapshot
 
-Amended by D-171, D-232, D-280, D-307, D-347, D-356 and D-445.
+Amended by D-171, D-232, D-280, D-307, D-347, D-356, D-445 and D-446.
 
 Choice: amends D-26, D-73 and D-98 point 1.
 
@@ -27190,3 +27190,40 @@ Rejected:
 - A warning from `dev` and `generate`: no application asked, and a
   check a pull request runs catches the case before a merge.
 
+## D-446: A refused sync names the migration that already holds its statements
+
+Choice: amends D-105.
+
+1. When `dev` or `sync` refuses a change that loses data, and a file of
+   `migrations/` holds each of the refused statements, the refusal names
+   that file, the newest one, and offers only `sync --force`: the
+   migration is written, so `migrate create` is no longer advised.
+2. Otherwise the refusal stays as it was, offering `sync --force` or
+   `migrate create`.
+3. Nothing applies such a change without `--force`: a written migration
+   does not make losing a development database's data automatic.
+4. Only the commands know `migrations/`: an application started by code
+   other than `dev` keeps the refusal of point 2.
+
+```
+# Before
+UltimaBase did not sync User: removing "User.legacyPrefs" deletes data.
+  alter table "user" drop column "legacy_prefs";
+Run `npx ultimabase sync --force` to apply it to this development database,
+or `npx ultimabase migrate create <name>` to write it as a migration.
+
+# After, once the migration is written
+UltimaBase did not sync User: removing "User.legacyPrefs" deletes data.
+  alter table "user" drop column "legacy_prefs";
+It is written in migrations/20261210104003_drop_user_legacy_prefs.sql.
+Run `npx ultimabase sync --force` to apply it to this development database.
+```
+
+Why: the refusal sent a developer, or an agent, back to a step already
+done, and a second `migrate create` writes an empty file (#441).
+
+Rejected:
+
+- `dev --apply-written`, applying a written destructive change without
+  `--force`: a branch's migration is not reviewed yet, and the development
+  database may be shared by several checkouts.

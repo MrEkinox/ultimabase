@@ -14,7 +14,7 @@ import {
 	migrateStatus,
 	reset,
 } from './cli-deploy.ts'
-import { migrateCreate, sync } from './cli-migrate.ts'
+import { migrateCreate, namingWritten, sync } from './cli-migrate.ts'
 import { Refused } from './errors.ts'
 import { staleOf, written } from './generate.ts'
 import { generatedFiles } from './lifecycle.ts'
@@ -182,7 +182,7 @@ async function run(args: readonly string[], io: Io): Promise<number> {
 	const dir = join(dirname(path), 'migrations')
 	if (command === 'start') await app.app.start()
 	else if (command === 'sync') {
-		const said = await sync(app, values.force)
+		const said = await sync(app, dir, values.force)
 		if (said !== undefined) io.out(said)
 	} else if (command === 'reset') {
 		for (const line of await reset(app, dir, values.force)) io.out(line)
@@ -227,8 +227,12 @@ export async function serve(
 	io: Io = processIo,
 ): Promise<number> {
 	try {
-		const { app } = await load(configPath(io.cwd, path))
-		await app.start()
+		const config = configPath(io.cwd, path)
+		const { app } = await load(config)
+		const dir = join(dirname(config), 'migrations')
+		await app.start().catch(async (error: unknown) => {
+			throw await namingWritten(error, dir)
+		})
 		return 0
 	} catch (error) {
 		return report(error, io)
