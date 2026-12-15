@@ -2,7 +2,7 @@
 // database: sign-up, sign-in, and the rules that read the signed-in user.
 // Each request file a page shows is sent here and its response compared with
 // its JSON file (D-282).
-import { testApplication } from '@ultimabase/testing'
+import { asUser, testApplication } from '@ultimabase/testing'
 import { asMaster } from 'ultimabase'
 import { describe, expect, it } from 'vitest'
 import { requestFiles } from '../../../scripts/requests.ts'
@@ -180,6 +180,30 @@ describe('the rules on posts', () => {
 		expect(await send(remove, { id: post }, grace.bearer)).toEqual({
 			data: { deletePost: { title: 'Hello' } },
 		})
+	})
+
+	it('lets an editor find a user by email, and no one else', async () => {
+		await signUp('Ada')
+		const grace = await signUp('Grace')
+		const find = `query {
+			users(where: { email: { equals: "ada@example.com" } }) {
+				edges { node { name email } }
+			}
+		}`
+		expect(await send(find, {}, grace.bearer)).toMatchObject(
+			refused('BAD_USER_INPUT'),
+		)
+		//#region editor-email
+		// An editor reads every user's email, and searches by it.
+		const editor = await User.update(
+			{ where: { id: grace.id }, data: { editor: true } },
+			asMaster,
+		)
+		const where = { email: { equals: 'ada@example.com' } }
+		const select = { name: true, email: true }
+		const found = await User.findMany({ where, select }, { as: asUser(editor) })
+		expect(found).toEqual([{ name: 'Ada', email: 'ada@example.com' }])
+		//#endregion
 	})
 })
 

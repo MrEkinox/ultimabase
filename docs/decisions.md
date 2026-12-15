@@ -1047,7 +1047,7 @@ export const User = defineUser({ name: 'User', fields }).with({
 
 ## D-44: Field access rules per operation
 
-Amended by D-176, D-199.
+Amended by D-176, D-199, D-447.
 
 Choice: a field's `.with({ access })` takes one rule or one rule per operation
 (`read`, `create`, `update`). A rule has the shape of D-10 and returns `true`
@@ -11480,6 +11480,8 @@ mutation ($id: ID!) {
 ```
 
 ## D-176: `allow.public` and `allow.readOnly` are no field read rule
+
+Amended by D-447.
 
 Choice: amends D-44.
 
@@ -27227,3 +27229,64 @@ Rejected:
 - `dev --apply-written`, applying a written destructive change without
   `--force`: a branch's migration is not reviewed yet, and the development
   database may be shared by several checkouts.
+
+## D-447: A read rule on the caller alone lets the callers it allows filter
+
+Choice: amends D-44 and D-176.
+
+1. `allow.caller(rule)` marks a rule that reads only the caller, a
+   `CallerRule`. It returns a rule that answers as `rule` does; the kernel
+   tells it by identity, as it tells `allow.public` (D-176).
+2. In a query of a caller other than Master, a field read rule that is such
+   a rule, or an `anyOf` of which one rule is, `anyOf` within `anyOf`
+   included, runs that rule once, with the caller alone. When it returns
+   `true`, the caller reads the field on every row: for this query the
+   field has no read rule, so the caller filters, sorts, aggregates and
+   groups on it, and no row hides it. Otherwise the field keeps its read
+   rule: run row by row and refused in filters (D-44).
+3. Only `anyOf` is opened: a caller rule within `allOf`, or within a
+   function of one's own, stays part of a rule run row by row.
+4. What is decided before any caller is unchanged: GraphQL and OpenAPI type
+   the field as one a rule may hide, and `search: true` (D-148) and a view's
+   count or aggregate (D-440) refuse it.
+5. `password()` takes `readEmail`, a `CallerRule`. `email` and
+   `passwordSetAt` are then read with
+   `anyOf(readsEmail, allow.caller(readEmail))`: the user, Master and the
+   callers `readEmail` allows, who filter and sort on them. The entry's type
+   stays `UseOf<Password>`. A rule written inline in the registered user
+   model's own `password(...)`, as `signedIn(({ user }) => user.editor)`,
+   reads that model's type while TypeScript infers it, which stops the
+   build (TS7022); a rule declared apart and typed `CallerRule`, as an
+   application's `isAdmin`, does not. The documentation shows the typed
+   rule.
+
+```ts
+// Before: a virtual, its Master read, one more query per page, and no
+// search by email.
+accountEmail: f.virtual(z.string().nullable(), { needs: [] }).with({ access: isStaff }),
+
+// After
+export const User = defineUser({
+	fields: (f) => ({ type: f.enumOf(['user', 'staff']) }),
+	use: [graphql(), password({ readEmail: isStaff })],
+})
+await User.findMany({ where: { email: { endsWith: '@example.com' } } }, staff)
+
+// Any field
+notes: f.string().with({ access: { read: anyOf(author, allow.caller(isEditor)) } }),
+```
+
+Why: a rule that reads only the caller answers the same on every row, so a
+caller it allows already reads every value, and a filter tells them nothing
+more. D-44 refuses filters because the kernel cannot tell what a rule reads
+without running it; the mark says it, and the rule's type and the facts it
+gets, the caller alone, hold it to it. The rule runs once per query instead
+of once per row for the callers it allows (#440).
+
+Rejected:
+
+- a `readAll` key beside `read`: a second key, read apart from the first;
+- running every field rule once with the caller alone to learn whether it
+  reads the row: the kernel does not run a rule to learn what it does
+  (D-176 point 2);
+- `readEmail` in `passwordPlugin(...)`: far from the user model's fields.

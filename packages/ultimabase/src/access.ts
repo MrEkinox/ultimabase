@@ -1,7 +1,12 @@
 // Access rules at run time (D-10, D-44, D-86): each model's read filter, the
 // fields a caller may not filter on or see, and the rules a write runs.
 // Master skips them all (D-48): its queries get no `Access`.
-import { fieldValue, recordOf, updatesOnly } from './access-values.ts'
+import {
+	fieldValue,
+	recordOf,
+	unloadedRecord,
+	updatesOnly,
+} from './access-values.ts'
 import { InvalidQuery, PublicError } from './errors.ts'
 import type { Filter } from './adapter.ts'
 import type { Logger } from './app-options.ts'
@@ -12,6 +17,7 @@ import {
 	filterOf,
 	isMaster,
 	isReadFilter,
+	opensTo,
 	readFilter,
 	writeFilter,
 } from './rules.ts'
@@ -151,24 +157,11 @@ export type Write = {
 	readonly by?: Filter
 }
 
-const unreadable = (): never => {
-	throw new Error('A rule read the record of a write that loads no row.')
-}
-
-/** The record a rule sees when the write loads no row: reading it fails. */
-const unloadedRecord: Values = new Proxy(
-	{},
-	{
-		get: unreadable,
-		has: unreadable,
-		ownKeys: unreadable,
-		getOwnPropertyDescriptor: unreadable,
-	},
-)
-
 /** The access rules of one query, for a caller other than Master. */
 export class Access {
 	private readonly filters = new Map<string, Filter | undefined>()
+	/** Each field read rule's answer to `opensTo` for the caller (D-447). */
+	private readonly opened = new Map<unknown, boolean>()
 	/** The rows the write rules' filters must match (D-214). */
 	private readonly written: RowRule[] = []
 	readonly models: Models
@@ -217,6 +210,15 @@ export class Access {
 		)
 	}
 
+	/** The field's read rule, none when it lets the caller read every row (D-447). */
+	private readRule(model: ModelInfo, field: string): unknown {
+		const rule = fieldRule(model, field, 'read')
+		if (rule === undefined) return undefined
+		const open = this.opened.get(rule) ?? opensTo(rule, this.caller)
+		this.opened.set(rule, open)
+		return open ? undefined : rule
+	}
+
 	/** Whether a field read rule may hide the field, from the whole row (D-44). */
 	ruled(model: ModelInfo, field: string): boolean {
 		return fieldRule(model, field, 'read') !== undefined
@@ -224,7 +226,7 @@ export class Access {
 
 	/** Refuses a filter or a sort on a field with a read rule (D-44, D-86). */
 	check(model: ModelInfo, field: string, path: string, verb: Verb): void {
-		if (fieldRule(model, field, 'read') === undefined) return
+		if (this.readRule(model, field) === undefined) return
 		throw new InvalidQuery(
 			path,
 			`${path}: ${model.name}.${field} has a read rule; only Master ${verb} on it.`,
@@ -240,7 +242,7 @@ export class Access {
 		const hidden = new Set<string>()
 		let record: Values | undefined
 		for (const field of fields) {
-			const rule = fieldRule(model, field, 'read')
+			const rule = this.readRule(model, field)
 			if (rule === undefined) continue
 			record ??= recordOf(model, row)
 			const facts = { caller: this.caller, operation: 'read', record }

@@ -15,6 +15,7 @@ const { check } = requestFiles(
 
 const ada = { as: asUser({ id: 'ada' }) }
 const grace = { as: asUser({ id: 'grace' }) }
+const lin = { as: asUser({ id: 'lin' }) }
 
 it('lets a signed-in user write a comment, and no one else', async () => {
 	//#region comment
@@ -63,6 +64,13 @@ it('shows each caller the rows its read rule lets through', async () => {
 		message:
 			'where.notes: Article.notes has a read rule; only Master filters on it.',
 	})
+	//#endregion
+	//#region read-editor
+	// The editors' rule opens the field to them: they read it and filter on it.
+	const where = { notes: { contains: 'E' } }
+	expect(
+		await Article.findMany({ where, select: { notes: true } }, lin),
+	).toEqual([{ notes: 'Embargo.' }])
 	//#endregion
 })
 
