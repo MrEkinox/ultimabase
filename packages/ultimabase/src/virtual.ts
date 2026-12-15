@@ -19,6 +19,8 @@ export type VirtualOptions = {
 	 * always reads (D-184).
 	 */
 	readonly needs?: readonly string[]
+	/** `true`: out of the default row, read only when asked for (D-453). */
+	readonly lazy?: boolean
 	readonly description?: string
 	/** Why clients should stop reading it, and what replaces it (D-216). */
 	readonly deprecated?: string
@@ -151,13 +153,13 @@ type InputOf<P> = P extends { readonly input: infer S }
 		: never
 	: never
 
-/** Whether a virtual is in the default row: a value without input. */
+/** Whether a virtual is in the default row: a value without input, not lazy. */
 type IsDefault<X> =
 	Facts<X> extends { readonly output: infer O; readonly options: infer P }
-		? O extends StandardSchema
-			? [InputOf<P>] extends [never]
-				? true
-				: false
+		? [O, InputOf<P>] extends [StandardSchema, never]
+			? P extends { readonly lazy: true }
+				? false
+				: true
 			: false
 		: false
 

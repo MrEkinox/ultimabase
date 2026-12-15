@@ -18,7 +18,7 @@ export type VirtualInfo = {
 	/** `runMany` takes the rows at once, `run` one by one. */
 	readonly many: boolean
 	readonly run: (facts: object) => unknown
-	/** A value without input is in the row without `select`. */
+	/** A value without input, not lazy, is in the row without `select` (D-453). */
 	readonly default: boolean
 	readonly description: string | undefined
 	readonly deprecated: string | undefined
@@ -119,6 +119,7 @@ export function virtualsOf(
 		const {
 			input: schema,
 			needs: listed,
+			lazy,
 			description,
 			deprecated,
 		} = field.options
@@ -148,7 +149,7 @@ export function virtualsOf(
 			input,
 			needs: [...new Set(['id', ...needs.map(String)])],
 			...ruleOf(given, where),
-			default: output.kind === 'schema' && input === undefined,
+			default: output.kind === 'schema' && input === undefined && lazy !== true,
 			description: typeof description === 'string' ? description : undefined,
 			deprecated: typeof deprecated === 'string' ? deprecated : undefined,
 		})

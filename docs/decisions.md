@@ -9031,7 +9031,7 @@ type Mutation {
 
 ## D-151: Filtered relations and virtual fields
 
-Amended by D-180, D-184, D-216, D-238, D-240, D-438.
+Amended by D-180, D-184, D-216, D-238, D-240, D-438, D-453.
 
 Choice: completes D-37, D-44 and D-109; amends D-42.
 
@@ -27615,3 +27615,57 @@ Rejected:
   with a message that says what to write.
 - Asking the database which names it knows: a query more, for a list that
   changes with `Intl`, not with the database.
+
+## D-453: A `lazy` virtual is read only when asked for
+
+Choice: amends D-151 point 7.
+
+1. `f.virtual(output, { lazy: true })` keeps a virtual that has no
+   `input` and returns a Standard Schema out of the default row. It is
+   computed only when a `select` or an `include` names it, as a virtual
+   with an input is: `include: { ratingSummary: true }`.
+2. In the types, it leaves the default row and `omit`, as a relation
+   does, and stays in `select` and `include`. REST leaves it out of a row
+   read without `select`, and OpenAPI out of the row's `required`.
+   GraphQL, which always selects, does not change.
+3. `lazy: false`, or no `lazy`, keeps D-151's rule. On a virtual that is
+   never in the default row (one with an input, or returning a model or
+   a type), `lazy` changes nothing.
+
+```ts
+// Before: every read or write of a User without `select` runs the
+// groupBy, a presence update as Master included.
+ratingSummary: (f.virtual(RatingSummary.nullable(), { needs: ['showRatings'] }),
+	await User.update({ where: { id }, data: { isOnline } }, { as: master }))
+
+// After: only the reads that ask for it run it.
+ratingSummary: (f.virtual(RatingSummary.nullable(), {
+	needs: ['showRatings'],
+	lazy: true,
+}),
+	await User.update({ where: { id }, data: { isOnline } }, { as: master })) // no groupBy
+await User.findFirst(
+	{ where, include: { ratingSummary: true } },
+	{ as: caller },
+)
+```
+
+Why: issue #460. An application's virtual that runs a `groupBy` of
+another model was among the most frequent statements of its production
+database: each server-side read or write of a user without `select` ran
+it, the presence updates first, though no caller read its value. The
+workaround, `select: { id: true }` or `include: { ratingSummary: false }`
+on each call, had to be repeated at about a dozen calls and is forgotten
+at the next. #442 fixed only the session's user. The cost of a virtual
+belongs to its declaration, which is where it is now said.
+
+Rejected:
+
+- `default: false`, as the issue proposed: on a stored field `default`
+  is a value (`f.boolean({ default: false })`), so on a boolean virtual it
+  reads as one.
+- Leaving every virtual without input out of the default row: rows lose
+  fields their types promised, a breaking change for a cost only some
+  virtuals have.
+- Guessing which virtuals query the database: what a row holds would
+  depend on the body of `run`.
