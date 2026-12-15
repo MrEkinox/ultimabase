@@ -101,7 +101,7 @@ function computes the default:
 Written from server code, the values come back typed and normalized: the
 decimal at its scale, the defaults filled, the lists `[]` when empty, an
 optional field `null`. A virtual field without `input` is returned without
-`select`:
+`select`, unless it is [`lazy`](#virtual-fields):
 
 <include cwd meta='title="src/models.test.ts"'>
 	../examples/models-and-queries/src/models.test.ts#normalized
@@ -336,6 +336,18 @@ rate of `priceIn` is 1.1, which gives `13.20`:
 - A live read follows the rows a virtual read: a write that changes its value
   sends the row again ([realtime](/docs/next/realtime#virtual-fields)).
 
+A virtual without `input` that returns a Standard Schema is computed on every
+read and write that has no `select`, server code's included. When it is costly,
+as `sameStatus`, which queries the catalog, `lazy: true` computes it only when a
+`select` or an `include` names it:
+
+- Otherwise, the row and its type leave it out.
+- GraphQL computes a virtual only when the query selects it, `lazy` or not.
+
+<include cwd meta='title="src/models.test.ts"'>
+	../examples/models-and-queries/src/models.test.ts#lazy-virtual
+</include>
+
 A stored `one` relation in `needs` gives its key, `{ id }` (or `null` when
 optional), with no extra query, so a rule can compare `record.author.id` with
 the caller:
@@ -503,7 +515,7 @@ virtuals' `run`, and [relation filters](/docs/next/relations). Each plugin of
 | `f.enumOf(values)`                | the values' union               | An array, or a `defineEnum`; `list: true`.                                         |
 | `f.one(() => Model)`              | a row                           | See [Relations](/docs/next/relations).                                             |
 | `f.many(() => Model)`             | rows                            | See [Relations](/docs/next/relations).                                             |
-| `f.virtual(output, options?)`     | the output's type               | Computed on read; `input`, `needs`, `description`, `deprecated`.                   |
+| `f.virtual(output, options?)`     | the output's type               | Computed on read; `input`, `needs`, `lazy`, `description`, `deprecated`.           |
 
 Plugins add their own types: `password()` and `file()`. See
 [Write a plugin](/docs/next/plugins) for `defineFieldType`.

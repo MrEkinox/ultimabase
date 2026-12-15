@@ -98,6 +98,8 @@ export const Product = defineModel({
 			input: z.object({ currency: z.enum(['EUR', 'USD']) }),
 			needs: ['price'],
 		}),
+		// Queries the catalog: computed only when a read asks for it.
+		sameStatus: f.virtual(z.int(), { needs: ['status'], lazy: true }),
 		//#endregion
 	}),
 	//#region indexes
@@ -139,6 +141,16 @@ export const Product = defineModel({
 							: (Number(record.price) * 1.1).toFixed(2),
 					currency: input.currency,
 				}),
+			},
+			sameStatus: {
+				runMany: async ({ records }) => {
+					const groups = await Product.groupBy(
+						{ by: ['status'], _count: true },
+						asMaster,
+					)
+					const count = new Map(groups.map((g) => [g.status, g._count]))
+					return records.map((record) => count.get(record.status) ?? 0)
+				},
 			},
 		},
 	})

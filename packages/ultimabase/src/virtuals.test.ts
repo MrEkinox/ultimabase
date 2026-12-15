@@ -24,6 +24,7 @@ import {
 import { query } from './engine.ts'
 
 const seen: unknown[] = []
+let slowRuns = 0
 const anId: unknown = expect.any(String)
 const aDate: unknown = expect.any(Date)
 
@@ -54,6 +55,7 @@ const Stage = defineModel({
 		best: f.virtual(() => Image.nullable()),
 		summary: f.virtual(() => Summary, { needs: ['name'] }),
 		caller: f.virtual(z.string()),
+		slow: f.virtual(z.string(), { needs: ['name'], lazy: true }),
 	}),
 }).with({
 	access: allow.public,
@@ -97,6 +99,12 @@ const Stage = defineModel({
 		},
 		summary: { run: ({ record }) => ({ name: record.name, size: 2 }) },
 		caller: { run: ({ caller }) => caller.kind },
+		slow: {
+			run: ({ record }) => {
+				slowRuns += 1
+				return `${record.name}!`
+			},
+		},
 	},
 })
 
@@ -138,6 +146,7 @@ let stage: string
 
 beforeEach(async () => {
 	seen.length = 0
+	slowRuns = 0
 	logged.length = 0
 	app = defineApp({ database: memory(), logger, models: [Stage, Image, Tag] })
 	await app.start()
@@ -179,6 +188,36 @@ describe('a virtual', () => {
 		expect(Object.keys(omitted)).not.toContain('label')
 		expectTypeOf(found.label).toEqualTypeOf<string>()
 		expectTypeOf(omitted).not.toHaveProperty('label')
+		expectTypeOf(found).not.toHaveProperty('thumb')
+		expectTypeOf(found).not.toHaveProperty('summary')
+	})
+
+	it('that is lazy is computed only when asked for (D-453)', async () => {
+		const found = await Stage.findUniqueOrThrow({ where: { id: stage } }, M)
+		await Stage.update({ where: { id: stage }, data: { cover: 'e.png' } }, M)
+		expect(slowRuns).toBe(0)
+		expect(Object.keys(found)).not.toContain('slow')
+		const included = await Stage.findUniqueOrThrow(
+			{ where: { id: stage }, include: { slow: true } },
+			M,
+		)
+		expect(included).toMatchObject({ name: 'one', label: 'ONE', slow: 'one!' })
+		const selected = await Stage.findUniqueOrThrow(
+			{ where: { id: stage }, select: { slow: true } },
+			M,
+		)
+		expect(selected).toStrictEqual({ slow: 'one!' })
+		expect(slowRuns).toBe(2)
+		await expect(
+			Stage.findUniqueOrThrow(
+				// @ts-expect-error: as a relation, it is not in the row to omit.
+				{ where: { id: stage }, omit: { slow: true } },
+				M,
+			),
+		).rejects.toThrow('omit.slow')
+		expectTypeOf(found).not.toHaveProperty('slow')
+		expectTypeOf(included.slow).toEqualTypeOf<string>()
+		expectTypeOf(selected.slow).toEqualTypeOf<string>()
 	})
 
 	it('reads its needs when they are not selected', async () => {

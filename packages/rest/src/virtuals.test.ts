@@ -39,6 +39,7 @@ const Stage = defineModel({
 			input: z.object({ first: z.int().optional() }),
 		}),
 		summary: f.virtual(() => Summary),
+		quiet: f.virtual(z.string(), { needs: ['name'], lazy: true }),
 	}),
 }).with({
 	access: allow.public,
@@ -63,6 +64,7 @@ const Stage = defineModel({
 			},
 		},
 		summary: { run: () => ({ count: 2 }) },
+		quiet: { run: ({ record }) => record.name },
 	},
 })
 
@@ -192,7 +194,7 @@ describe('a virtual over REST', () => {
 
 	it('adds itself to the default row in include', async () => {
 		const { url } = await serving()
-		const include = { thumb: { size: 1 }, label: true }
+		const include = { thumb: { size: 1 }, label: true, quiet: true }
 		const { body } = await call(
 			url,
 			'GET',
@@ -205,8 +207,11 @@ describe('a virtual over REST', () => {
 			'name',
 			'label',
 			'thumb',
+			'quiet',
 		])
 		expect(at(body, 0, 'thumb')).toBe('one@1')
+		// A lazy virtual is read only when asked for (D-453).
+		expect(at(body, 0, 'quiet')).toBe('one')
 	})
 
 	it('validates its input with the kernel’s message', async () => {

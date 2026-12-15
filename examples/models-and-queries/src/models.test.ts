@@ -122,6 +122,27 @@ it('reads a virtual field with its input', async () => {
 	//#endregion
 })
 
+it('computes a lazy virtual only when a read asks for it', async () => {
+	await Product.create(
+		{ data: { name: 'Mug', sku: 'MUG-001', price: '12.00' } },
+		asMaster,
+	)
+	//#region lazy-virtual
+	// Without select, no groupBy runs, and the row has no sameStatus.
+	const mug = await Product.findUniqueOrThrow(
+		{ where: { sku: 'MUG-001' } },
+		asMaster,
+	)
+	expect(mug).not.toHaveProperty('sameStatus')
+	// An include adds it to the row.
+	const counted = await Product.findUniqueOrThrow(
+		{ where: { sku: 'MUG-001' }, include: { sameStatus: true } },
+		asMaster,
+	)
+	expect(counted).toMatchObject({ name: 'Mug', sameStatus: 1 })
+	//#endregion
+})
+
 it('runs a command on the model', async () => {
 	//#region command
 	const { id } = await Product.create(
