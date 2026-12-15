@@ -9,7 +9,7 @@ from the code around a write to one line on the model.
 | In Parse                          | In UltimaBase                                                                    |
 | --------------------------------- | -------------------------------------------------------------------------------- |
 | Open classes, closed by CLPs      | A model is [closed](/docs/next/access) until its rules open it                   |
-| `useMasterKey: true`              | `{ as: master }`                                                                 |
+| `useMasterKey: true`              | `asMaster`                                                                       |
 | Roles and ACLs                    | [Filters in the read rules](#roles-and-acls), or the same two plugins            |
 | LiveQuery and event subscriptions | [Live queries](#livequery-and-event-subscriptions)                               |
 | `afterDelete` cascades            | [`onDelete`](#afterdelete-cascades)                                              |
@@ -94,7 +94,7 @@ halfway leaves the rest behind.
 Here the relation says it, as `Task.project` does above, with
 `f.one(() => Author, { onDelete: 'cascade' })`, and the delete is one
 transaction. Deleting the author `ursula` deletes her two books of the three, and
-their links to tags; the tags stay. The test writes `as` for `{ as: master }`:
+their links to tags; the tags stay:
 
 <include cwd meta='title="src/queries.test.ts"'>
 	../examples/relations/src/queries.test.ts#cascade

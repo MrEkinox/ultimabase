@@ -140,7 +140,7 @@ export type {
 	UserOf,
 	UserRowOf,
 } from './rules.ts'
-export { allOf, allow, anyOf, isMaster, master } from './rules.ts'
+export { allOf, allow, anyOf, asMaster, isMaster, master } from './rules.ts'
 export { transaction } from './transaction.ts'
 export type {
 	ArgsOf,

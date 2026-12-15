@@ -1,6 +1,8 @@
 // `groupBy` (D-146): the rows the caller reads in groups of the same `by`
 // values, each with the aggregates of `aggregate` (D-143), kept by its
-// `having` (D-149), sorted by its keys or its aggregates, then paged.
+// `having` (D-149), sorted by its keys or its aggregates, then paged. A date
+// or an instant is grouped by the start of its day, week, month, quarter,
+// year or hour (D-448).
 import type { AggregateRead, GroupKey } from './adapter.ts'
 import type { Asked, Key } from './aggregate.ts'
 import {
@@ -10,6 +12,7 @@ import {
 	toAggregate,
 	typeOf,
 	wanted,
+	within,
 } from './aggregate.ts'
 import { InvalidQuery } from './errors.ts'
 import type { Position } from './group-having.ts'
@@ -22,6 +25,79 @@ import { entries, isObject } from './query-where.ts'
 import type { Store } from './transaction.ts'
 
 type Sort = NonNullable<AggregateRead['orderBy']>[number]
+type Truncate = NonNullable<GroupKey['truncate']>
+
+const units = ['hour', 'day', 'week', 'month', 'quarter', 'year'] as const
+
+/**
+ * An IANA time zone name `Intl` knows, as written (D-448): `Intl` spells some
+ * by names older than the database's, `Asia/Calcutta` for `Asia/Kolkata`.
+ */
+function zoneOf(value: unknown): string {
+	const message = 'timeZone must be an IANA time zone, such as Europe/Paris.'
+	// An offset such as `+01:00` is no name, and PostgreSQL reads its sign
+	// the other way.
+	if (typeof value !== 'string' || !/^[A-Za-z]/.test(value)) {
+		throw new InvalidQuery('timeZone', message)
+	}
+	try {
+		Intl.DateTimeFormat('en-US', { timeZone: value })
+	} catch {
+		throw new InvalidQuery('timeZone', message)
+	}
+	return value
+}
+
+/**
+ * The unit of each field `truncate` names, a field of `by` that is a date
+ * or an instant; an instant's in `timeZone`, which only it takes (D-448).
+ */
+function truncation(
+	{ model }: Context,
+	found: ReadonlyMap<string, unknown>,
+	by: readonly string[],
+): Map<string, Truncate> {
+	const result = new Map<string, Truncate>()
+	const named = found.has('truncate') ? found.get('truncate') : {}
+	const instants: [string, Truncate['unit']][] = []
+	for (const [field, value] of entries(named, 'truncate')) {
+		const path = `truncate.${field}`
+		if (!by.includes(field)) {
+			throw new InvalidQuery(path, `${path} must be a field of by.`)
+		}
+		const type = typeOf(model, field, path)
+		if (type !== 'date' && type !== 'dateTime') {
+			throw new InvalidQuery(
+				path,
+				`${path} is a ${type} field; truncate takes date and dateTime fields.`,
+			)
+		}
+		const unit = units.find((each) => each === value)
+		if (unit === undefined || (unit === 'hour' && type === 'date')) {
+			const taken = units.slice(type === 'date' ? 1 : 0).join(', ')
+			throw new InvalidQuery(path, `${path} must be one of ${taken}.`)
+		}
+		if (type === 'dateTime') instants.push([field, unit])
+		else result.set(field, { unit })
+	}
+	if (!found.has('timeZone')) {
+		const [first] = instants[0] ?? []
+		if (first === undefined) return result
+		throw new InvalidQuery(
+			'timeZone',
+			`timeZone is required: truncate.${first} groups instants by a calendar's days.`,
+		)
+	}
+	if (instants.length === 0) {
+		throw new InvalidQuery(
+			'timeZone',
+			'timeZone takes the zone of an instant truncate names, and there is none.',
+		)
+	}
+	const timeZone = zoneOf(found.get('timeZone'))
+	for (const [field, unit] of instants) result.set(field, { unit, timeZone })
+	return result
+}
 
 /**
  * The fields of `by`, or of `distinct` (D-147), each checked; a `one`
@@ -148,9 +224,21 @@ export async function groupBy(
 	args: unknown,
 ): Promise<unknown> {
 	const { model } = context
-	const allowed = ['by', 'where', 'having', 'orderBy', 'skip', 'take', ...keys]
+	const allowed = [
+		'by',
+		'truncate',
+		'timeZone',
+		'where',
+		'having',
+		'orderBy',
+		'orderWithin',
+		'skip',
+		'take',
+		...keys,
+	]
 	const found = given(args, model.name, allowed, ['by'])
 	const by = grouping(context, found.get('by'), 'by')
+	const truncated = truncation(context, found, by)
 	const asked = wanted(context, found)
 	const aggregates = [...asked]
 	const position = positions(by, aggregates)
@@ -158,12 +246,16 @@ export async function groupBy(
 	const filter = found.has('having')
 		? having(context, found.get('having'), by, position)
 		: undefined
+	const order = within(context, found, aggregates)
 	const page: { skip?: number; take?: number } = {}
 	if (found.has('skip')) page.skip = integer(found.get('skip'), 'skip', 0)
 	if (found.has('take')) page.take = integer(found.get('take'), 'take', 0)
 	const where = await filtered(context, found, 'read')
 	const groupKeys = await Promise.all(
-		by.map(async (field) => keyOf(context, field)),
+		by.map(async (field): Promise<GroupKey> => {
+			const truncate = truncated.get(field)
+			return truncate ? { field, truncate } : keyOf(context, field)
+		}),
 	)
 	const groups = await store.aggregate({
 		model: model.name,
@@ -172,6 +264,7 @@ export async function groupBy(
 		by: groupKeys,
 		...(filter && { having: filter }),
 		orderBy,
+		...(order && { within: order }),
 		...page,
 	})
 	return groups.map((values) => {

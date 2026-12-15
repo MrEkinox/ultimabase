@@ -77,6 +77,7 @@ export type IndexDefinition = {
 	readonly mode?: 'insensitive'
 	/** A unique index over the rows it selects, checked at startup (D-215). */
 	readonly where?: unknown
+	readonly nulls?: 'equal' // Missing values equal, in a unique index (D-450).
 }
 
 export type ModelDefinition = {

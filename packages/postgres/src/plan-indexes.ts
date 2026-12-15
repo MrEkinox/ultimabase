@@ -1,7 +1,7 @@
 // The indexes a plan drops and creates: B-tree, GIN on a list (D-120),
 // trigram for `contains` (D-141), the `_search` column with its GIN index
-// (D-148), and the unique indexes of case-insensitive keys (D-170) and of
-// partial ones (D-215).
+// (D-148), and the unique indexes of case-insensitive keys (D-170), of
+// partial ones (D-215) and of those whose missing values are equal (D-450).
 import { literal } from './fills.ts'
 import type { Emit, Named } from './plan-parts.ts'
 import { added, changed, fields, id, keyOf, list, same } from './plan-parts.ts'
@@ -53,6 +53,17 @@ const partialsOf = (table: TableSnapshot | undefined): Named<string> =>
 		),
 	)
 
+/** A key's indexed columns, whose missing values are equal (D-450). */
+const equalsOf = (table: TableSnapshot | undefined): Named<string> =>
+	Object.fromEntries(
+		Object.entries(table?.equalUniques ?? {}).map(
+			([key, { columns, where, lower }]) => [
+				key,
+				`(${lower ? lowered(table, columns).join(', ') : list(columns)}) nulls not distinct${where === undefined ? '' : ` where ${where}`}`,
+			],
+		),
+	)
+
 /** Drops the indexes of `from` that `to` changes. */
 export function dropIndexes(
 	name: string,
@@ -84,6 +95,13 @@ export function dropIndexes(
 		emit(
 			`drop index ${id(key)}`,
 			`dropped the partial unique key on ${fields(from, columns)}`,
+		)
+	}
+	for (const [key] of changed(equalsOf(from), equalsOf(to))) {
+		const columns = from.equalUniques?.[key]?.columns ?? []
+		emit(
+			`drop index ${id(key)}`,
+			`dropped the unique key whose missing values are equal on ${fields(from, columns)}`,
 		)
 	}
 	// A generated column holds nothing of its own: a change makes it again.
@@ -147,6 +165,18 @@ export function addIndexes(
 				? {}
 				: {
 						tries: `a partial unique key on ${keyOf(table, columns)} fails when two rows it keeps share a value`,
+					},
+		)
+	}
+	for (const [key, indexed] of added(equalsOf(was), equalsOf(table))) {
+		const columns = table.equalUniques?.[key]?.columns ?? []
+		emit(
+			`create unique index ${id(key)} on ${id(name)} ${indexed}`,
+			`added a unique key whose missing values are equal on ${fields(table, columns)}`,
+			was === undefined
+				? {}
+				: {
+						tries: `a unique key on ${keyOf(table, columns)} whose missing values are equal fails when two rows share its values, missing ones included`,
 					},
 		)
 	}

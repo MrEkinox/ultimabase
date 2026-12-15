@@ -194,8 +194,8 @@ with this `commit`, and `conflicts` starts at 1.
 </include>
 
 The callback runs twice, and its write is kept once. `transaction` comes from
-`ultimabase`, `Author` is the example's model, and the tests write `M` for
-`{ as: master }`:
+`ultimabase`, `Author` is the example's model, and `asMaster` acts as the
+server:
 
 <include cwd meta='title="src/adapter.test.ts"'>
 	../examples/adapter/src/adapter.test.ts#conflict-retry

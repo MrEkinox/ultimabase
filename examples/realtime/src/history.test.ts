@@ -1,13 +1,12 @@
 // A long list: 50 tasks live, at most, then the next ones read once.
 import { testApplication } from '@ultimabase/testing'
-import { master } from 'ultimabase'
+import { asMaster } from 'ultimabase'
 import { afterEach, expect, it, vi } from 'vitest'
 import { app } from './app.ts'
 import { history } from './history.ts'
 import { Task } from './models.ts'
 
 const running = testApplication(app)
-const M = { as: master } as const
 
 const stops: (() => void)[] = []
 afterEach(() => {
@@ -19,7 +18,7 @@ it('follows 50 tasks live, then reads the next ones once', async () => {
 		title: `t${String(rank)}`,
 		rank,
 	}))
-	await Task.createMany({ data }, M)
+	await Task.createMany({ data }, asMaster)
 	const tasks = history(running.url)
 	stops.push(tasks.stop)
 	await vi.waitFor(() => expect(tasks.shown()).toHaveLength(25))
@@ -34,6 +33,9 @@ it('follows 50 tasks live, then reads the next ones once', async () => {
 	await tasks.more()
 	expect(tasks.shown()).toHaveLength(60)
 
-	await Task.updateMany({ where: { rank: 0 }, data: { title: 'first' } }, M)
+	await Task.updateMany(
+		{ where: { rank: 0 }, data: { title: 'first' } },
+		asMaster,
+	)
 	await vi.waitFor(() => expect(tasks.shown()[0]?.title).toBe('first'))
 })

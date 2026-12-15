@@ -1,7 +1,7 @@
 // Writes and reads each field type from server code, as Master, each test on
 // a new in-memory database.
 import { testApplication } from '@ultimabase/testing'
-import { master } from 'ultimabase'
+import { asMaster } from 'ultimabase'
 import { expect, it } from 'vitest'
 import { app } from './app.ts'
 import { Category } from './category.ts'
@@ -12,10 +12,7 @@ testApplication(app)
 
 it('gives a row an id and two dates', async () => {
 	//#region row
-	const books = await Category.create(
-		{ data: { name: 'Books' } },
-		{ as: master },
-	)
+	const books = await Category.create({ data: { name: 'Books' } }, asMaster)
 	expect(books).toMatchObject({ name: 'Books', position: 0 })
 	// The kernel writes the id (a UUID v7), createdAt and updatedAt.
 	expect(books.id).toMatch(/^[\da-f]{8}-[\da-f]{4}-7/u)
@@ -28,7 +25,7 @@ it('normalizes what it reads back', async () => {
 	//#region normalized
 	const lamp = await Product.create(
 		{ data: { name: 'Desk lamp', sku: 'LMP-001', price: '39.9' } },
-		{ as: master },
+		asMaster,
 	)
 	// The decimal at its scale, an optional field `null`, a list `[]`.
 	expect(lamp).toMatchObject({ price: '39.90', summary: null, sizes: [] })
@@ -53,7 +50,7 @@ it('writes and reads each field type', async () => {
 				specs: { color: 'black', materials: ['steel'] },
 			},
 		},
-		{ as: master },
+		asMaster,
 	)
 	expect(lamp).toMatchObject({
 		name: 'Desk lamp',
@@ -78,7 +75,7 @@ it('writes and reads each field type', async () => {
 			where: { sku: 'LMP-001' },
 			data: { stock: { increment: 5 }, keywords: { push: 'desk' } },
 		},
-		{ as: master },
+		asMaster,
 	)
 	expect(updated.stock).toBe(5)
 	expect(updated.keywords).toEqual(['light', 'office', 'desk'])
@@ -91,7 +88,7 @@ it('reads a JSON value without a key its schema added later', async () => {
 	const specs = { color: 'oak', materials: ['wood'] }
 	const chair = await Product.create(
 		{ data: { name: 'Chair', sku: 'CHR-001', price: '80.00', specs } },
-		{ as: master },
+		asMaster,
 	)
 	// Its type is `string | undefined`: the code handles both.
 	expect(chair.specs?.finish ?? 'raw').toBe('raw')
@@ -99,7 +96,7 @@ it('reads a JSON value without a key its schema added later', async () => {
 	//#region json-shape-update
 	const finished = await Product.update(
 		{ where: { id: chair.id }, data: { specs: { ...specs, finish: 'matte' } } },
-		{ as: master },
+		asMaster,
 	)
 	expect(finished.specs?.finish).toBe('matte')
 	//#endregion
@@ -108,7 +105,7 @@ it('reads a JSON value without a key its schema added later', async () => {
 it('reads a virtual field with its input', async () => {
 	await Product.create(
 		{ data: { name: 'Mug', sku: 'MUG-001', price: '12.00' } },
-		{ as: master },
+		asMaster,
 	)
 	//#region virtual
 	const mug = await Product.findUniqueOrThrow(
@@ -116,7 +113,7 @@ it('reads a virtual field with its input', async () => {
 			where: { sku: 'MUG-001' },
 			select: { label: true, priceIn: { currency: 'USD' } },
 		},
-		{ as: master },
+		asMaster,
 	)
 	expect(mug).toEqual({
 		label: 'Mug (MUG-001)',
@@ -129,7 +126,7 @@ it('runs a command on the model', async () => {
 	//#region command
 	const { id } = await Product.create(
 		{ data: { name: 'Mug', sku: 'MUG-001', price: '12.00' } },
-		{ as: master },
+		asMaster,
 	)
 	await expect(Product.restock(id, 12)).resolves.toBe(12)
 	await expect(Product.restock(id, 3)).resolves.toBe(15)
@@ -141,7 +138,7 @@ const plain = { name: 'Lamp', sku: 'LMP-001', price: '10.00' }
 it('refuses a value its field does not accept', async () => {
 	//#region refused-schema
 	await expect(
-		Product.create({ data: { ...plain, sku: 'lamp' } }, { as: master }),
+		Product.create({ data: { ...plain, sku: 'lamp' } }, asMaster),
 	).rejects.toMatchObject({
 		details: {
 			issues: [
@@ -154,14 +151,14 @@ it('refuses a value its field does not accept', async () => {
 	})
 	//#endregion
 	await expect(
-		Product.create({ data: { ...plain, sku: 'lamp' } }, { as: master }),
+		Product.create({ data: { ...plain, sku: 'lamp' } }, asMaster),
 	).rejects.toMatchObject({
 		code: 'VALIDATION_FAILED',
 		message: 'Invalid data.',
 	})
 	//#region refused-function
 	await expect(
-		Product.create({ data: { ...plain, name: ' ' } }, { as: master }),
+		Product.create({ data: { ...plain, name: ' ' } }, asMaster),
 	).rejects.toMatchObject({
 		details: {
 			issues: [{ path: ['name'], code: 'NAME_BLANK' }],
@@ -169,7 +166,7 @@ it('refuses a value its field does not accept', async () => {
 	})
 	//#endregion
 	await expect(
-		Product.create({ data: { ...plain, name: ' ' } }, { as: master }),
+		Product.create({ data: { ...plain, name: ' ' } }, asMaster),
 	).rejects.toMatchObject({
 		details: {
 			issues: [
@@ -182,7 +179,7 @@ it('refuses a value its field does not accept', async () => {
 		},
 	})
 	await expect(
-		Product.create({ data: { ...plain, price: '1.005' } }, { as: master }),
+		Product.create({ data: { ...plain, price: '1.005' } }, asMaster),
 	).rejects.toMatchObject({
 		details: {
 			issues: [
@@ -198,9 +195,9 @@ it('refuses a value its field does not accept', async () => {
 
 it('refuses a second row with a unique value', async () => {
 	//#region refused-unique
-	await Product.create({ data: plain }, { as: master })
+	await Product.create({ data: plain }, asMaster)
 	await expect(
-		Product.create({ data: { ...plain, price: '12.00' } }, { as: master }),
+		Product.create({ data: { ...plain, price: '12.00' } }, asMaster),
 	).rejects.toMatchObject({
 		code: 'UNIQUE_VIOLATION',
 		message: 'Unique constraint failed on Product (sku).',
@@ -212,11 +209,11 @@ it('refuses a second row with a unique value', async () => {
 it('refuses a clash of case on an insensitive index', async () => {
 	//#region refused-index
 	const desk = { sku: 'DSK-001', price: '90.00', releasedOn: '2026-07-31' }
-	await Product.create({ data: { ...desk, name: 'Desk' } }, { as: master })
+	await Product.create({ data: { ...desk, name: 'Desk' } }, asMaster)
 	await expect(
 		Product.create(
 			{ data: { ...desk, name: 'DESK', sku: 'DSK-002' } },
-			{ as: master },
+			asMaster,
 		),
 	).rejects.toMatchObject({
 		code: 'UNIQUE_VIOLATION',
@@ -229,7 +226,7 @@ it("validates a field with the app's preset", async () => {
 	//#region preset
 	const mug = await Product.create(
 		{ data: { ...plain, summary: ' Blue. ' } },
-		{ as: master },
+		asMaster,
 	)
 	expect(mug.summary).toBe('Blue.')
 	//#endregion
@@ -237,7 +234,7 @@ it("validates a field with the app's preset", async () => {
 	await expect(
 		Product.create(
 			{ data: { ...plain, sku: 'CUP-001', summary: '  ' } },
-			{ as: master },
+			asMaster,
 		),
 	).rejects.toMatchObject({
 		code: 'VALIDATION_FAILED',
@@ -249,7 +246,7 @@ it("validates a field with the app's preset", async () => {
 it('refuses a list outside its size', async () => {
 	//#region list-size-refused
 	await expect(
-		Shift.create({ data: { staff: [] } }, { as: master }),
+		Shift.create({ data: { staff: [] } }, asMaster),
 	).rejects.toMatchObject({
 		code: 'VALIDATION_FAILED',
 		details: {

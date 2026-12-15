@@ -3,7 +3,7 @@
 // the application as Stripe's signed events.
 import { asUser, runJobs, testApplication } from '@ultimabase/testing'
 import { fakeStripe, postEvent, thinEvent } from '@ultimabase/stripe/testing'
-import { master } from 'ultimabase'
+import { asMaster } from 'ultimabase'
 import { expect, it, vi } from 'vitest'
 import { Balance, Subscription, User, mails } from './models.ts'
 import {
@@ -31,7 +31,6 @@ const { app } = await import('./app.ts')
 //#endregion
 
 const test = testApplication(app)
-const M = { as: master }
 
 it('writes the catalog to Stripe, then finds it up to date', async () => {
 	const printed: string[] = []
@@ -62,14 +61,17 @@ it('writes the catalog to Stripe, then finds it up to date', async () => {
 })
 
 it('sells a subscription and gems, then spends the gems', async () => {
-	const ada = await User.create({ data: { email: 'ada@example.com' } }, M)
+	const ada = await User.create(
+		{ data: { email: 'ada@example.com' } },
+		asMaster,
+	)
 	//#region pay
 	// The test pays on Checkout; Stripe's signed events reach the webhook,
 	// and their jobs write the subscription.
 	account.pay(await subscribe(ada))
 	await account.deliver(test.url)
 	await runJobs()
-	expect(await Subscription.findMany({}, M)).toMatchObject([
+	expect(await Subscription.findMany({}, asMaster)).toMatchObject([
 		{ product: 'pro', price: 'monthly', status: 'active' },
 	])
 	//#endregion
@@ -82,7 +84,7 @@ it('sells a subscription and gems, then spends the gems', async () => {
 	account.pay(checkout)
 	await paid(checkout.split('/').at(-1) ?? '', ada)
 	await boost(ada)
-	const gems = await Balance.findFirst({}, M)
+	const gems = await Balance.findFirst({}, asMaster)
 	expect(gems).toMatchObject({ credit: 'blueGems', amount: 500 })
 	//#endregion
 	for (const _ of [1, 2, 3, 4, 5]) await boost(ada)
@@ -93,12 +95,18 @@ it('sells a subscription and gems, then spends the gems', async () => {
 	// The events that come after change nothing.
 	await account.deliver(test.url)
 	await runJobs()
-	expect(await Balance.findFirst({}, M)).toMatchObject({ amount: 0 })
+	expect(await Balance.findFirst({}, asMaster)).toMatchObject({ amount: 0 })
 })
 
 it('grants gems, and shows each user their plan and moves', async () => {
-	const ada = await User.create({ data: { email: 'ada@example.com' } }, M)
-	const bob = await User.create({ data: { email: 'bob@example.com' } }, M)
+	const ada = await User.create(
+		{ data: { email: 'ada@example.com' } },
+		asMaster,
+	)
+	const bob = await User.create(
+		{ data: { email: 'bob@example.com' } },
+		asMaster,
+	)
 	await welcome(ada)
 	account.pay(await subscribe(ada))
 	await account.deliver(test.url)
@@ -117,7 +125,10 @@ it('grants gems, and shows each user their plan and moves', async () => {
 })
 
 it('mails a user whose subscription ended', async () => {
-	const ada = await User.create({ data: { email: 'ada@example.com' } }, M)
+	const ada = await User.create(
+		{ data: { email: 'ada@example.com' } },
+		asMaster,
+	)
 	const id = account.pay(await subscribe(ada))
 	await account.deliver(test.url)
 	await runJobs()
@@ -134,7 +145,10 @@ it('mails a user whose subscription ended', async () => {
 })
 
 it('ends a subscription with the period paid', async () => {
-	const ada = await User.create({ data: { email: 'ada@example.com' } }, M)
+	const ada = await User.create(
+		{ data: { email: 'ada@example.com' } },
+		asMaster,
+	)
 	const id = account.pay(await subscribe(ada))
 	await account.deliver(test.url)
 	await runJobs()
@@ -143,7 +157,7 @@ it('ends a subscription with the period paid', async () => {
 	// The row says when it ends at once, before Stripe's event: at the end
 	// of the month paid.
 	const end = account.subscriptions.get(id)?.currentPeriodEnd
-	expect(await Subscription.findMany({}, M)).toMatchObject([
+	expect(await Subscription.findMany({}, asMaster)).toMatchObject([
 		{ status: 'active', cancelAt: end },
 	])
 	//#endregion

@@ -107,6 +107,21 @@ const ones = defineFunction({
 		return found.map(({ title }) => title).toSorted()
 	},
 }).with({ access: allow.public })
+let stamps = 0
+/** When `stamped`'s result stops holding, if it does. */
+let ends: Date | undefined
+/** How many times it ran, which its result says. */
+const stamped = defineFunction({
+	name: 'stamped',
+	query: true,
+	use: [realtime()],
+	output: z.number(),
+	run: async ({ expires }) => {
+		if (ends !== undefined) expires(ends)
+		stamps += 1
+		return stamps
+	},
+}).with({ access: allow.public })
 const plain = defineFunction({
 	name: 'plain',
 	query: true,
@@ -128,6 +143,7 @@ interface Watching extends PluginTypes {
 	readonly requires: Realtime
 }
 let api: RealtimeApi | undefined
+let builds = 0
 /** Keeps the realtime API; a request's `authorization` names a session. */
 const watching = definePlugin<Watching>({
 	name: 'watching',
@@ -141,6 +157,7 @@ const watching = definePlugin<Watching>({
 		api = plugins.realtime
 	},
 	identify: async (request) => {
+		builds += 1
 		const token = request.headers.get('authorization') ?? ''
 		const session = await Session.findUnique({ where: { token } }, M)
 		return session === null ? undefined : asUser({ id: session.user })
@@ -157,7 +174,7 @@ async function seeded(options?: RealtimeOptions): Promise<void> {
 	app = defineApp({
 		database: memory(),
 		models: [Session, Team, Post],
-		functions: [titles, teams, ones, plain],
+		functions: [titles, teams, ones, stamped, plain],
 		plugins: [realtimePlugin(options), watching.plugin()],
 		logger,
 	})
@@ -198,7 +215,7 @@ async function value(
 }
 
 const followed = async (name = 'titles', viewer?: Viewer) => {
-	const fn = { titles, teams, ones }[name] ?? titles
+	const fn = { titles, teams, ones, stamped }[name] ?? titles
 	return value(viewer ?? (await connect()), name, async (caller) =>
 		fn.run({ as: caller }),
 	)
@@ -221,6 +238,8 @@ const update = async (title: string, data: object) =>
 
 beforeEach(() => {
 	runs = 0
+	stamps = 0
+	ends = undefined
 	failing = undefined
 	started = undefined
 	held = undefined
@@ -358,6 +377,19 @@ describe('a live function', () => {
 		await update('p1', { title: 'r1' })
 		await quiet()
 		expect(seen).toHaveLength(2)
+	})
+
+	it('runs again when its result expires, and alone (D-444)', async () => {
+		ends = new Date(Date.now() + 1100)
+		const viewer = await connect()
+		const { seen } = await followed('stamped', viewer)
+		const built = builds
+		await vi.waitFor(() => expect(seen).toHaveLength(2), { timeout: 3000 })
+		expect(seen[1]).toEqual({ kind: 'value', revision: 2, value: 2 })
+		expect(Date.now()).toBeGreaterThanOrEqual(ends.getTime())
+		expect(builds).toBe(built)
+		// Outside a live function, it does nothing.
+		expect(await stamped.run()).toBe(3)
 	})
 
 	it('is refused when its first run fails', async () => {

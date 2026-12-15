@@ -34,7 +34,7 @@ The full example, with its tests: [`examples/transactions`](https://github.com/M
 
 The transaction commits when the callback resolves, and returns its value.
 Ada holds 100 in account `A-1`, and Grace 0 in `G-1`. In the tests, `from` and
-`to` are the ids of those accounts, `as` is `{ as: master }`, and `ada` is
+`to` are the ids of those accounts, and `ada` is
 `{ as: asUser({ id: 'ada' }) }`.
 
 A `transfer` function takes the two ids and an amount, and only a signed-in
@@ -164,7 +164,7 @@ other at the same moment both find no like to match. With
 it.
 
 The `like` function takes the user to like, and answers whether the two now
-match. It reads the caller's id as `me`, and `as` is `{ as: master }`:
+match. It reads the caller's id as `me`:
 
 <include cwd meta='title="src/functions.ts"'>
 	../examples/transactions/src/functions.ts#like-head

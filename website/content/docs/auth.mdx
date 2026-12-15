@@ -164,7 +164,7 @@ A ban also ends the sessions already open, which `onSignIn` does not check:
 ## From server code
 
 The user model gets commands. The sign-in plugin adds its own, as password's
-`User.signUp` and `User.signIn`. The tests write `as` for `{ as: master }`:
+`User.signUp` and `User.signIn`:
 
 <include cwd meta='title="src/sessions.test.ts"'>
 	../examples/password-sign-in/src/sessions.test.ts#commands

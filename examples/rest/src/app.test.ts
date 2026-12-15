@@ -2,7 +2,7 @@
 // database seeded with Ada's three posts. Each request file a page shows is
 // sent here and its response compared with its JSON file (D-282).
 import { testApplication } from '@ultimabase/testing'
-import { master } from 'ultimabase'
+import { asMaster } from 'ultimabase'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { requestFiles } from '../../../scripts/requests.ts'
 import { app } from './app.ts'
@@ -46,7 +46,7 @@ const at = (value: unknown, ...path: string[]): unknown =>
 
 /** The id of the post with this slug. */
 const idOf = async (slug: string): Promise<string> =>
-	(await Post.findUniqueOrThrow({ where: { slug } }, { as: master })).id
+	(await Post.findUniqueOrThrow({ where: { slug } }, asMaster)).id
 
 let ada = ''
 
@@ -140,7 +140,7 @@ describe('names', () => {
 		const notes = await idOf('notes')
 		await Revision.create(
 			{ data: { text: 'First draft', post: { connect: { id: notes } } } },
-			{ as: master },
+			asMaster,
 		)
 		await check('revisions', { id: notes }, { status: 200 })
 		expect(await api('/revisions')).toMatchObject({ status: 404 })
@@ -205,9 +205,9 @@ describe('the API', () => {
 					'The request asks for more than 2,000 rows. Ask for fewer with first or last.',
 			},
 		})
-		const asMaster = {
+		const withKey = {
 			headers: { 'x-ultimabase-master-key': 'dev-master-key' },
 		}
-		expect(await api(`/people${deep}`, asMaster)).toMatchObject({ status: 200 })
+		expect(await api(`/people${deep}`, withKey)).toMatchObject({ status: 200 })
 	})
 })

@@ -1,5 +1,5 @@
 // The indexes of a model, checked against its fields (D-52, D-120, D-141,
-// D-170, D-174, D-215), and its searched fields (D-148).
+// D-170, D-174, D-215, D-450), and its searched fields (D-148).
 import type { IndexValue, IndexWhere } from './adapter-indexes.ts'
 import type { SchemaModel } from './adapter.ts'
 import type { IndexDefinition } from './definition.ts'
@@ -157,6 +157,16 @@ export function checkIndexes(
 		}
 		if (index.contains === true) containsIndex(model, fields, index)
 		if (index.mode !== undefined) insensitiveIndex(model, fields, index)
+		const equal = index.nulls !== undefined
+		if (
+			equal &&
+			// A unique contains index is refused above.
+			(index.nulls !== 'equal' || index.unique !== true)
+		) {
+			throw new Refused(
+				`${model}: an index whose missing values are equal is unique, without contains.`,
+			)
+		}
 		return {
 			fields: index.fields,
 			unique: index.unique === true,
@@ -165,6 +175,7 @@ export function checkIndexes(
 			...(index.where === undefined
 				? {}
 				: { where: whereOf(model, fields, index) }),
+			...(equal ? { nulls: 'equal' as const } : {}),
 		}
 	})
 }

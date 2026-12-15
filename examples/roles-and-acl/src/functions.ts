@@ -2,7 +2,7 @@
 // lists their roles.
 import { isAuthenticated } from '@ultimabase/auth'
 import { rolesOf } from '@ultimabase/roles'
-import { PublicError, defineFunction, master } from 'ultimabase'
+import { asMaster, defineFunction, PublicError } from 'ultimabase'
 import { z } from 'zod'
 import { Role } from './models.ts'
 import { Note } from './notes.ts'
@@ -26,11 +26,11 @@ export const shareNote = defineFunction({
 			)
 		}
 		const where = { name: input.role }
-		const role = await Role.findUnique({ where }, { as: master })
+		const role = await Role.findUnique({ where }, asMaster)
 		if (role === null) throw new PublicError('NOT_FOUND', 'No such role.')
 		// Only Master writes an ACL, once the function has checked the caller.
 		const data = { acl: note.acl.allowRole(role, 'read') }
-		return Note.update({ where: { id: note.id }, data }, { as: master })
+		return Note.update({ where: { id: note.id }, data }, asMaster)
 	},
 }).with({ access: isAuthenticated })
 //#endregion

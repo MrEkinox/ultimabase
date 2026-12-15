@@ -2,7 +2,8 @@
 // a sum, an average, a minimum or a maximum of no value is `null`.
 // A decimal's sum is exact, at its field's scale, its average that sum's
 // number divided (D-145). Groups are kept by `having` as rows by a `where`
-// (D-149), and sorted as a read's rows (D-146).
+// (D-149), and sorted as a read's rows (D-146); a first or a last value is
+// its row's in the order `within` gives, then `id` (D-449).
 import type {
 	Aggregate,
 	AggregateRead,
@@ -16,6 +17,9 @@ import type { Truth } from './memory-conditions.ts'
 import { and, isFilters, not, or, scalar } from './memory-conditions.ts'
 import type { Reader, StoredRow } from './memory-read.ts'
 import { compareKeys, compareValues, copy, sortable } from './memory-values.ts'
+import { truncated } from './truncate.ts'
+
+type Within = AggregateRead['within']
 
 function of(
 	values: readonly unknown[],
@@ -42,14 +46,41 @@ function of(
 	return operation === 'sum' ? sum : Number(sum) / values.length
 }
 
+/** `rows` in `within`'s order, then `id` ascending (D-449). */
+function ordered(
+	rows: readonly StoredRow[],
+	within: NonNullable<Within>,
+	fieldOf: (name: string) => SchemaField | undefined,
+): StoredRow[] {
+	const by = fieldOf(within.field)
+	const id = fieldOf('id')
+	const order = [within, { direction: 'asc' } as const]
+	const keys = (row: StoredRow) => [
+		sortable(row[within.field] ?? null, by),
+		sortable(row['id'], id),
+	]
+	return rows.toSorted((a, b) => compareKeys(keys(a), keys(b), order))
+}
+
 /** One value per aggregate of `rows`, in order. */
 function aggregated(
 	rows: readonly StoredRow[],
 	aggregates: readonly Aggregate[],
 	fieldOf: (name: string) => SchemaField | undefined,
+	within?: Within,
 ): unknown[] {
+	let sorted: StoredRow[] | undefined
 	return aggregates.map(({ operation, field }) => {
 		if (field === undefined) return rows.length
+		if (operation === 'first' || operation === 'last') {
+			sorted ??= ordered(
+				rows,
+				within ?? { field: 'id', direction: 'asc' },
+				fieldOf,
+			)
+			const row = operation === 'first' ? sorted[0] : sorted.at(-1)
+			return row === undefined ? null : copy(row[field] ?? null)
+		}
 		const values = rows.map((row) => row[field] ?? null)
 		return of(
 			values.filter((item) => item !== null),
@@ -66,9 +97,10 @@ export function keysOf(
 	row: StoredRow,
 	by: readonly GroupKey[],
 ): unknown[] {
-	return by.map(({ field, through }) => {
+	return by.map(({ field, through, truncate }) => {
 		const reached = reader.reach(model, row, through)
-		return copy(reached?.row[field] ?? null)
+		const value = copy(reached?.row[field] ?? null)
+		return truncate === undefined ? value : truncated(value, truncate)
 	})
 }
 
@@ -178,7 +210,7 @@ export function grouped(
 	}
 	const lists = [...groups.values()].map((group) => [
 		...group.keys,
-		...aggregated(group.rows, read.aggregates, fieldOf),
+		...aggregated(group.rows, read.aggregates, fieldOf, read.within),
 	])
 	// A key through a relation is an id; a decimal sorts by value (D-145).
 	const fields = [

@@ -85,6 +85,9 @@ export function isMaster(caller: object): caller is Master {
 /** Server code acting with every right; only the kernel creates it. */
 export const master: Master = createMaster('code')
 
+/** The options of a query run as Master: `Note.findMany({}, asMaster)`. */
+export const asMaster: { readonly as: Master } = Object.freeze({ as: master })
+
 /** A rule that reads only the caller and the operation fits any access key. */
 export type AnyRule = (facts: {
 	readonly caller: Caller
@@ -101,7 +104,12 @@ type Allow = {
 	readonly public: OpenRule<CallerRule>
 	readonly readOnly: OpenRule<AnyRule>
 	readonly private: CallerRule
+	/** Marks a rule that reads only the caller: a field read rule it allows opens the field (D-447). */
+	readonly caller: (rule: CallerRule) => CallerRule
 }
+
+const callerRules = new WeakSet<object>()
+const anyRules = new WeakMap<object, readonly unknown[]>()
 
 const open = <R extends object>(rule: R): OpenRule<R> =>
 	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the mark is a type only; the kernel tells these rules by identity (D-176).
@@ -112,7 +120,24 @@ export const allow: Allow = Object.freeze({
 	public: open<CallerRule>(() => true),
 	readOnly: open<AnyRule>(({ operation }) => operation === 'read'),
 	private: () => false,
+	caller: (rule) => {
+		const marked: CallerRule = (facts) => rule(facts)
+		callerRules.add(marked)
+		return marked
+	},
 })
+
+/**
+ * Whether a field read rule lets `caller` read every row: a rule of
+ * `allow.caller` that allows it, alone or in an `anyOf` (D-447).
+ */
+export function opensTo(rule: unknown, caller: Caller): boolean {
+	if (typeof rule !== 'function') return false
+	if (callerRules.has(rule)) {
+		return Reflect.apply(rule, undefined, [{ caller }]) === true
+	}
+	return (anyRules.get(rule) ?? []).some((part) => opensTo(part, caller))
+}
 
 /** One `where` of a filter, and the error a written row outside it throws. */
 export type FilterPart = {
@@ -245,7 +270,9 @@ export function anyOf<const Rules extends readonly Named[]>(
 	...rules: Rules
 ): Combined<Rules>
 export function anyOf(...rules: readonly Rule[]): (facts: never) => unknown {
-	return combine(rules, true)
+	const combined = combine(rules, true)
+	anyRules.set(combined, rules)
+	return combined
 }
 
 /**

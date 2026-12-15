@@ -303,7 +303,7 @@ row:
 - A storage of your own implements `get(key)` and `copy(from, to)`.
 
 A key added to `inline` or `variants` reads `null` for the files stored before
-it. `files.refresh(field, { as: master })` fills it after the deploy that adds
+it. `files.refresh(field, asMaster)` fills it after the deploy that adds
 it:
 
 <include cwd meta='title="src/app.test.ts"'>

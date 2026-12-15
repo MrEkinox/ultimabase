@@ -3,11 +3,11 @@
 // rendered, grown on the same socket and kept live; refused before it runs.
 import { ApolloClient, ApolloLink, InMemoryCache, gql } from '@apollo/client'
 import { GraphQLWsLink } from '@apollo/client/link/subscriptions'
-import { ApolloProvider } from '@apollo/client/react'
+import { ApolloProvider, skipToken } from '@apollo/client/react'
 import type { Client } from 'graphql-ws'
 import { createClient } from 'graphql-ws'
 import { Window } from 'happy-dom'
-import { createElement } from 'react'
+import { createElement, useState } from 'react'
 import type { Root } from 'react-dom/client'
 import { createRoot } from 'react-dom/client'
 import { throwError } from 'rxjs'
@@ -148,15 +148,24 @@ describe('useLiveSubscription', () => {
 		expect(view.opened()).toBe(1)
 	})
 
-	it('refuses to grow a list before it runs', async () => {
-		const view = await rendered(() =>
-			useLiveSubscription(tasks, { variables: { first: 2 }, skip: true }),
-		)
+	it('waits on skipToken, refusing to grow, then follows its options (#448)', async () => {
+		const control: { start?: () => void } = {}
+		const view = await rendered(() => {
+			const [given, setGiven] = useState(false)
+			control.start = () => setGiven(true)
+			return useLiveSubscription(
+				tasks,
+				given ? { variables: { first: 2 } } : skipToken,
+			)
+		})
 		const idle = await view.until(({ loading }) => !loading)
+		expect(idle.data).toBeUndefined()
 		await expect(idle.fetchMore({ first: 1 })).rejects.toMatchObject({
 			code: 'BAD_USER_INPUT',
 			message: 'fetchMore grows a live subscription once it runs.',
 		})
+		control.start?.()
+		await view.until(showing('a', 'b'))
 	})
 
 	it('passes the link’s refusal of a list whose first is no variable', async () => {

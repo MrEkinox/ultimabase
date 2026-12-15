@@ -5,7 +5,7 @@
 import type { IncomingMessage } from 'node:http'
 import { get } from 'node:http'
 import { asUser, testApplication } from '@ultimabase/testing'
-import { master } from 'ultimabase'
+import { asMaster } from 'ultimabase'
 import { expect, it } from 'vitest'
 import { requestFiles } from '../../../scripts/requests.ts'
 import { app } from './app.ts'
@@ -19,20 +19,19 @@ const { file, check } = requestFiles(
 	new URL('requests/', import.meta.url),
 	running,
 )
-const M = { as: master }
 const aKey: unknown = expect.any(String)
 
 it('runs a function as the API key owner', async () => {
 	//#region api-key
 	// Master creates a key; the key itself is shown only here.
-	const { key } = await createApiKey.run({ owner: 'ada', name: 'CI' }, M)
+	const { key } = await createApiKey.run({ owner: 'ada', name: 'CI' }, asMaster)
 	//#endregion
 	await check('whoami-key', { key }, { status: 200 })
 	await check('whoami', {}, { status: 200 })
 	await check('unknown-key', {}, { status: 401 })
 	//#region revoked
 	// The cache forgets a deleted key: `changed` cleared it.
-	await ApiKey.deleteMany({ where: { owner: 'ada' } }, M)
+	await ApiKey.deleteMany({ where: { owner: 'ada' } }, asMaster)
 	//#endregion
 	await check('revoked', { key }, { status: 401 })
 })
@@ -58,7 +57,7 @@ it('lists the functions for a developer on this machine only', async () => {
 })
 
 it('keeps drafts for editors', async () => {
-	const { id } = await Member.create({ data: { name: 'Ada' } }, M)
+	const { id } = await Member.create({ data: { name: 'Ada' } }, asMaster)
 	//#region drafts
 	const ada = asUser({ id })
 	await Article.create({ data: { title: 'Draft' } }, { as: ada })
@@ -68,18 +67,18 @@ it('keeps drafts for editors', async () => {
 	// Nor does an anonymous caller.
 	await check('titles-draft', {}, { status: 200 })
 	//#region editor
-	await Editor.create({ data: { user: { connect: { id } } } }, M)
+	await Editor.create({ data: { user: { connect: { id } } } }, asMaster)
 	expect(await Article.count({}, { as: asUser({ id }) })).toBe(1)
 	//#endregion
 })
 
 it('publishes a draft', async () => {
 	//#region publish
-	const draft = await Article.create({ data: { title: 'Launch' } }, M)
-	expect(await Article.drafts.count({}, M)).toBe(1)
-	const published = await Article.publish({ where: { id: draft.id } }, M)
+	const draft = await Article.create({ data: { title: 'Launch' } }, asMaster)
+	expect(await Article.drafts.count({}, asMaster)).toBe(1)
+	const published = await Article.publish({ where: { id: draft.id } }, asMaster)
 	expect(published.publishedAt).toBeInstanceOf(Date)
-	expect(await Article.drafts.count({}, M)).toBe(0)
+	expect(await Article.drafts.count({}, asMaster)).toBe(0)
 	//#endregion
 	await check('titles-published', {}, { status: 200 })
 })
@@ -87,7 +86,7 @@ it('publishes a draft', async () => {
 it('lets only an editor date a row', async () => {
 	//#region not-editor
 	const bob = asUser({ id: 'bob' })
-	const draft = await Article.create({ data: { title: 'Launch' } }, M)
+	const draft = await Article.create({ data: { title: 'Launch' } }, asMaster)
 	// Bob does not read the draft, so it is not found for him.
 	await expect(
 		Article.publish({ where: { id: draft.id } }, { as: bob }),
@@ -103,11 +102,11 @@ it('lets only an editor date a row', async () => {
 
 it('unpublishes a deleted row', async () => {
 	//#region unpublish
-	const news = await News.create({ data: { title: 'Open' } }, M)
-	await News.delete({ where: { id: news.id } }, M)
+	const news = await News.create({ data: { title: 'Open' } }, asMaster)
+	await News.delete({ where: { id: news.id } }, asMaster)
 	// The row stays, as a draft: nobody else reads it.
 	expect(await News.count({}, { as: asUser({ id: 'bob' }) })).toBe(0)
-	expect(await News.drafts.findMany({}, M)).toMatchObject([
+	expect(await News.drafts.findMany({}, asMaster)).toMatchObject([
 		{ title: 'Open', publishedAt: null },
 	])
 	//#endregion
@@ -115,7 +114,7 @@ it('unpublishes a deleted row', async () => {
 
 it('publishes news on creation', async () => {
 	//#region publish-on-create
-	const news = await News.create({ data: { title: 'Open' } }, M)
+	const news = await News.create({ data: { title: 'Open' } }, asMaster)
 	expect(news.publishedAt).toBeInstanceOf(Date)
 	expect(await News.count({}, { as: asUser({ id: 'bob' }) })).toBe(1)
 	//#endregion
@@ -125,20 +124,20 @@ it('reads a color as its channels', async () => {
 	//#region color
 	const red = await Article.create(
 		{ data: { title: 'Red', accent: '#b91c1c' } },
-		M,
+		asMaster,
 	)
 	expect(red.accent).toEqual({ red: 185, green: 28, blue: 28 })
-	const blue = await Article.create({ data: { title: 'Blue' } }, M)
+	const blue = await Article.create({ data: { title: 'Blue' } }, asMaster)
 	expect(blue.accent).toEqual({ red: 29, green: 78, blue: 216 })
 	const green = await Article.create(
 		{ data: { title: 'Green', accent: { red: 21, green: 128, blue: 61 } } },
-		M,
+		asMaster,
 	)
 	expect(green.accent).toEqual({ red: 21, green: 128, blue: 61 })
 	//#endregion
 	//#region palette
 	await expect(
-		Article.create({ data: { title: 'Pink', accent: '#ff00ff' } }, M),
+		Article.create({ data: { title: 'Pink', accent: '#ff00ff' } }, asMaster),
 	).rejects.toMatchObject({ code: 'VALIDATION_FAILED' })
 	//#endregion
 })

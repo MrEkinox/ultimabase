@@ -1,7 +1,7 @@
 // Runs the jobs as the servers would, each test on a new in-memory database
 // and a clock the test moves.
 import { runJobs, testApplication } from '@ultimabase/testing'
-import { master, transaction } from 'ultimabase'
+import { asMaster, transaction } from 'ultimabase'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { app } from './app.ts'
 import { Call, syncRoom } from './models.ts'
@@ -33,9 +33,9 @@ beforeEach(() => {
 
 it('closes the room ten minutes after the call ends', async () => {
 	//#region run
-	const call = await Call.create({ data: { room: 'standup' } }, { as: master })
+	const call = await Call.create({ data: { room: 'standup' } }, asMaster)
 	const ending = { where: { id: call.id }, data: { endedAt: new Date() } }
-	await Call.update(ending, { as: master })
+	await Call.update(ending, asMaster)
 	// Runs what is due now: the room stays open ten minutes.
 	await runJobs()
 	expect(closedRooms).toEqual([])
@@ -48,7 +48,7 @@ it('closes the room ten minutes after the call ends', async () => {
 
 it('fetches a room once for the webhooks that arrive while its run waits', async () => {
 	//#region keyed
-	await Call.create({ data: { room: 'standup' } }, { as: master })
+	await Call.create({ data: { room: 'standup' } }, asMaster)
 	roomSizes.set('standup', 3)
 	// Three webhooks in the same second; each run waits a second for the
 	// others, which add none.
@@ -58,18 +58,18 @@ it('fetches a room once for the webhooks that arrive while its run waits', async
 	vi.setSystemTime(Date.now() + 1000)
 	await runJobs()
 	expect(fetchedRooms).toEqual(['standup'])
-	const call = await Call.findFirstOrThrow({}, { as: master })
+	const call = await Call.findFirstOrThrow({}, asMaster)
 	expect(call.participants).toBe(3)
 	//#endregion
 })
 
 it('enqueues no run when the update rolls back', async () => {
-	const call = await Call.create({ data: { room: 'standup' } }, { as: master })
+	const call = await Call.create({ data: { room: 'standup' } }, asMaster)
 	await expect(
 		transaction(async () => {
 			await Call.update(
 				{ where: { id: call.id }, data: { endedAt: new Date() } },
-				{ as: master },
+				asMaster,
 			)
 			throw new Error('Cancelled.')
 		}),
@@ -80,17 +80,11 @@ it('enqueues no run when the update rolls back', async () => {
 })
 
 it('purges the calls ended 30 days ago, every hour', async () => {
-	await Call.create(
-		{ data: { room: 'old', endedAt: ended(31) } },
-		{ as: master },
-	)
-	await Call.create(
-		{ data: { room: 'recent', endedAt: ended(1) } },
-		{ as: master },
-	)
+	await Call.create({ data: { room: 'old', endedAt: ended(31) } }, asMaster)
+	await Call.create({ data: { room: 'recent', endedAt: ended(1) } }, asMaster)
 	vi.setSystemTime(Date.now() + 60 * minute)
 	await runJobs()
-	const left = await Call.findMany({ select: { room: true } }, { as: master })
+	const left = await Call.findMany({ select: { room: true } }, asMaster)
 	expect(left).toEqual([{ room: 'recent' }])
 })
 
@@ -98,7 +92,7 @@ it('sends a report at 3:00 in Paris', async () => {
 	//#region recurring
 	await Call.create(
 		{ data: { room: 'standup', endedAt: new Date() } },
-		{ as: master },
+		asMaster,
 	)
 	// 3:00 in Paris, in winter.
 	vi.setSystemTime(new Date('2027-01-05T02:00:00Z'))
@@ -109,7 +103,7 @@ it('sends a report at 3:00 in Paris', async () => {
 
 it("sends the digest plugin's report on Monday at 9:00 in Paris", async () => {
 	//#region plugin
-	await Call.create({ data: { room: 'standup' } }, { as: master })
+	await Call.create({ data: { room: 'standup' } }, asMaster)
 	// The next Monday, 9:00 in Paris, in winter.
 	vi.setSystemTime(new Date('2027-01-11T08:00:00Z'))
 	await runJobs()

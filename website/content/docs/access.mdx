@@ -141,6 +141,19 @@ which would reveal the value one guess at a time:
 	../examples/access-rules/src/app.test.ts#read-filter
 </include>
 
+A rule that reads only the caller, marked with `allow.caller`, opens the
+field to the callers it allows. It runs once per query, alone or inside an
+`anyOf`: when it holds, the caller reads every row's value and filters, sorts
+and groups on the field. An editor reads every article's notes:
+
+<include cwd meta='title="src/models.ts"'>
+	../examples/access-rules/src/models.ts#editor
+</include>
+
+<include cwd meta='title="src/app.test.ts"'>
+	../examples/access-rules/src/app.test.ts#read-editor
+</include>
+
 - `allow.private` leaves the field to Master: the transports leave it out of
   their schema.
 - `allow.public` and `allow.readOnly` are no read rule: everyone filters and
@@ -251,7 +264,8 @@ takes as its second argument, a `PublicError`, or `ACCESS_DENIED` without one.
 
 ## Master
 
-Master skips every rule. Server code passes `{ as: master }`. A transport acts
+Master skips every rule. Server code passes `asMaster`, from `ultimabase`,
+which is `{ as: master }`. A transport acts
 as Master only with the master key (see [HTTP](/docs/next/http)), and in
 production only with a key written `{ key, production: true }` (see
 [Deploy](/docs/next/deploy)). Ada cannot feature an article; Master can:
@@ -261,7 +275,7 @@ production only with a key written `{ key, production: true }` (see
 </include>
 
 A function or a hook receives the `caller` it runs for: `{ as: caller }` runs
-the rules for that caller, `{ as: master }` acts as the server. `allow.readOnly` is no read
+the rules for that caller, `asMaster` acts as the server. `allow.readOnly` is no read
 rule, so the author filters on `featured`:
 
 <include cwd meta='title="src/app.test.ts"'>
@@ -354,13 +368,14 @@ User } }` types `caller.user` as the user model's row: see
 
 ### Rules
 
-| Rule              | Effect                                                                           |
-| ----------------- | -------------------------------------------------------------------------------- |
-| `allow.public`    | Everyone.                                                                        |
-| `allow.readOnly`  | Everyone reads; nobody but Master writes.                                        |
-| `allow.private`   | Nobody but Master.                                                               |
-| `anyOf(...rules)` | True when one rule is; the filters joined with `OR`, refused as `ACCESS_DENIED`. |
-| `allOf(...rules)` | True when every rule is; each filter checked alone, with its own error.          |
+| Rule                 | Effect                                                                           |
+| -------------------- | -------------------------------------------------------------------------------- |
+| `allow.public`       | Everyone.                                                                        |
+| `allow.readOnly`     | Everyone reads; nobody but Master writes.                                        |
+| `allow.private`      | Nobody but Master.                                                               |
+| `anyOf(...rules)`    | True when one rule is; the filters joined with `OR`, refused as `ACCESS_DENIED`. |
+| `allOf(...rules)`    | True when every rule is; each filter checked alone, with its own error.          |
+| `allow.caller(rule)` | A rule of the caller alone; on a field, when it holds, the caller filters on it. |
 
 ### Errors
 

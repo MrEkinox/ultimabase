@@ -2,7 +2,9 @@
 // gives each row's keys and aggregated columns, the outer one groups, keeps
 // those `having` passes (D-149), sorts and pages them. Each group's values
 // are a jsonb array: a sum and an average as float8, a date in UTC as a read
-// returns it, a decimal as text, exact (D-145).
+// returns it, a decimal as text, exact (D-145). A date or an instant key is
+// the start of its unit (D-448); a first or a last value is its row's in the
+// rows' order inside the group (D-449).
 import type { QueryExecutorProvider } from 'kysely'
 import { sql } from './text.ts'
 import type { Aggregate, AggregateRead, Filter, GroupKey } from 'ultimabase'
@@ -19,14 +21,24 @@ function shown(kind: Kind | undefined, item: Sql): Sql {
 }
 
 /** The aggregate of `column`, as PostgreSQL computes it. */
-function computed(each: Aggregate, column: Sql, kind?: Kind): Sql {
+function computed(
+	each: Aggregate,
+	column: Sql,
+	kind?: Kind,
+	within?: Sql,
+): Sql {
 	if (each.field === undefined) return sql`count(*)`
-	return aggregated(each.operation, column, kind)
+	return aggregated(each.operation, column, kind, within)
 }
 
 /** The aggregate as jsonb keeps it; a sum and an average as float8. */
-function value(kind: Kind | undefined, asked: Aggregate, column: Sql): Sql {
-	const result = computed(asked, column, kind)
+function value(
+	kind: Kind | undefined,
+	asked: Aggregate,
+	column: Sql,
+	within?: Sql,
+): Sql {
+	const result = computed(asked, column, kind, within)
 	const { operation, field } = asked
 	if (field === undefined || operation === 'count') return result
 	if (kind === 'decimal' && operation !== 'avg') return shown(kind, result)
@@ -71,17 +83,32 @@ export function compileAggregate(
 	const grouped = filters.alias()
 	const table = catalog.table(read.model)
 	const by = read.by ?? []
+	const keyed = (key: GroupKey): Sql => {
+		if (key.truncate === undefined) return compiler.key(table, alias, key)
+		const { unit, timeZone } = key.truncate
+		const column = filters.column(table, alias, key.field)
+		return timeZone === undefined
+			? sql`cast(date_trunc(${unit}, cast(${column} as timestamp)) as date)`
+			: sql`date_trunc(${unit}, ${column}, ${timeZone})`
+	}
+	const { within } = read
 	const inner = [
-		...by.map(
-			(key, at) =>
-				sql`${compiler.key(table, alias, key)} as ${sql.id(`k${at}`)}`,
-		),
+		...by.map((key, at) => sql`${keyed(key)} as ${sql.id(`k${at}`)}`),
 		...read.aggregates.flatMap(({ field }, at) =>
 			field === undefined
 				? []
 				: [sql`${filters.column(table, alias, field)} as ${sql.id(`c${at}`)}`],
 		),
+		...(within === undefined
+			? []
+			: [
+					sql`${filters.column(table, alias, within.field)} as "o"`,
+					sql`${filters.column(table, alias, 'id')} as "i"`,
+				]),
 	]
+	const order =
+		within &&
+		sql`${sorted(sql.id(grouped, 'o'), within)}, ${sql.id(grouped, 'i')} asc`
 	const keys = by.map((_, at) => sql.id(grouped, `k${at}`))
 	const types = kinds(catalog, table, read)
 	const aggregates = read.aggregates.map((each, at) => {
@@ -92,7 +119,9 @@ export function compileAggregate(
 		...by.map((key, at) =>
 			shown(kindOf(catalog, table, key), sql.id(grouped, `k${at}`)),
 		),
-		...aggregates.map(({ kind, each, column }) => value(kind, each, column)),
+		...aggregates.map(({ kind, each, column }) =>
+			value(kind, each, column, order),
+		),
 	]
 	// PostgreSQL takes at most 100 arguments per call.
 	const arrays: Sql[] = []
@@ -112,7 +141,8 @@ export function compileAggregate(
 			return { item: sql.id(grouped, `k${index}`), kind }
 		}
 		const kind = valueKind(found.each.operation, found.kind)
-		return { item: computed(found.each, found.column, found.kind), kind }
+		const item = computed(found.each, found.column, found.kind, order)
+		return { item, kind }
 	}
 	const kept = (filter: Filter): Sql =>
 		all(Object.entries(filter).map(([key, part]) => condition(key, part)))
@@ -132,10 +162,10 @@ export function compileAggregate(
 	const sorts = (read.orderBy ?? []).map((each) =>
 		sorted(at(each.at).item, each),
 	)
-	const order = sorts.length === 0 ? sql`` : sql` order by ${sql.join(sorts)}`
+	const ordered = sorts.length === 0 ? sql`` : sql` order by ${sql.join(sorts)}`
 	const limit = read.take === undefined ? sql`` : sql` limit ${read.take}`
 	const offset = read.skip === undefined ? sql`` : sql` offset ${read.skip}`
-	return sql`select ${sql.join(arrays, sql` || `)} as "values" from ${rows}${group}${having}${order}${limit}${offset}`
+	return sql`select ${sql.join(arrays, sql` || `)} as "values" from ${rows}${group}${having}${ordered}${limit}${offset}`
 }
 
 /** Each group's values, a date back as a `Date`. */

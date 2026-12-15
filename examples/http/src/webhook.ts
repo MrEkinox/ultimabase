@@ -4,7 +4,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto'
 import { routes, validate } from '@ultimabase/http'
 import { defineJob } from '@ultimabase/jobs'
 import { HTTPException } from 'hono/http-exception'
-import { allow, defineModel, master, transaction } from 'ultimabase'
+import { allow, asMaster, defineModel, transaction } from 'ultimabase'
 import { z } from 'zod'
 import { sendEmail } from './mail.ts'
 import { Order } from './models.ts'
@@ -23,7 +23,7 @@ export const sendReceipt = defineJob({
 	input: z.object({ order: z.string() }),
 	run: async ({ input }) => {
 		const where = { id: input.order }
-		const order = await Order.findUniqueOrThrow({ where }, { as: master })
+		const order = await Order.findUniqueOrThrow({ where }, asMaster)
 		sendEmail(`Order ${order.id} is paid: ${order.total} EUR.`)
 	},
 })
@@ -65,12 +65,9 @@ payments.post('/webhooks/payment', validate('json', paid), async (c) => {
 		// An event sent again finds its row: it changes nothing. Sent twice at
 		// once, the second create breaks the unique id and fails, so the
 		// provider sends it again.
-		if (await PaymentEvent.findUnique({ where }, { as: master })) return
-		await PaymentEvent.create({ data: { event } }, { as: master })
-		await Order.update(
-			{ where: { id: order }, data: { paid: true } },
-			{ as: master },
-		)
+		if (await PaymentEvent.findUnique({ where }, asMaster)) return
+		await PaymentEvent.create({ data: { event } }, asMaster)
+		await Order.update({ where: { id: order }, data: { paid: true } }, asMaster)
 		// Enqueued in the transaction: the receipt is sent once, if it commits.
 		await sendReceipt.enqueue({ order })
 	})

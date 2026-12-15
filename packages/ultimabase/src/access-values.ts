@@ -96,3 +96,18 @@ export function updatesOnly(
 	const links = ['connect', 'disconnect', 'create', 'delete']
 	return links.every((key) => ids(given, key).length === 0)
 }
+
+const unreadable = (): never => {
+	throw new Error('A rule read the record of a write that loads no row.')
+}
+
+/** The record a rule sees when the write loads no row: reading it fails. */
+export const unloadedRecord: Values = new Proxy(
+	{},
+	{
+		get: unreadable,
+		has: unreadable,
+		ownKeys: unreadable,
+		getOwnPropertyDescriptor: unreadable,
+	},
+)

@@ -3,7 +3,7 @@
 // request files beside it are shown on the pages (D-282).
 import { ACL } from '@ultimabase/acl'
 import { testApplication } from '@ultimabase/testing'
-import { master } from 'ultimabase'
+import { asMaster } from 'ultimabase'
 import { describe, expect, it } from 'vitest'
 import { requestFiles } from '../../../scripts/requests.ts'
 import { app } from './app.ts'
@@ -14,8 +14,6 @@ const { send, file, check } = requestFiles(
 	new URL('requests/', import.meta.url),
 	testApplication(app),
 )
-
-const as = { as: master }
 
 /** The value under `path` in a response body. */
 const at = (value: unknown, ...path: string[]): unknown =>
@@ -49,7 +47,7 @@ async function team() {
 	//#region give-writer
 	await Role.create(
 		{ data: { name: 'writer', members: { connect: [{ id: ada.id }] } } },
-		as,
+		asMaster,
 	)
 	//#endregion
 	//#region give-team
@@ -60,7 +58,7 @@ async function team() {
 				members: { connect: [{ id: ada.id }, { id: grace.id }] },
 			},
 		},
-		as,
+		asMaster,
 	)
 	//#endregion
 	return { ada, grace, bob }
@@ -79,7 +77,7 @@ describe('roles', () => {
 		const { bob } = await team()
 		const writer = await Role.findUniqueOrThrow(
 			{ where: { name: 'writer' } },
-			as,
+			asMaster,
 		)
 		// An editor is a writer too, and Bob is an editor.
 		//#region inherit
@@ -91,7 +89,7 @@ describe('roles', () => {
 					inherits: { connect: [{ id: writer.id }] },
 				},
 			},
-			as,
+			asMaster,
 		)
 		//#endregion
 		expect(await file('create-note', {}, bearer(bob))).toMatchObject({
@@ -143,7 +141,7 @@ describe('a note’s ACL', () => {
 		//#region master-acl
 		const note = await Note.create(
 			{ data: { title: 'News', acl: { read: ['*'], write: [] } } },
-			as,
+			asMaster,
 		)
 		expect(note.acl.publicCan('read')).toBe(true)
 		//#endregion

@@ -1,15 +1,18 @@
 // `groupBy`'s arguments and result (D-146): `having` (D-149) and `orderBy`
 // name the fields of `by` or an aggregate, and each group has the keys the
-// arguments ask for.
+// arguments ask for; `truncate` takes a date or an instant of `by`, an
+// instant's in `timeZone` (D-448).
 import type {
 	Aggregated,
 	AggregateArgs,
 	Aggregates,
+	DayKeys,
 	DecimalKeys,
 	IsOrdered,
 	KeysWith,
 	Summed,
 	ValueOf,
+	Within,
 } from './query-aggregate.ts'
 import type { Exact } from './exact.ts'
 import type { ScalarFilter } from './query-filter.ts'
@@ -43,6 +46,8 @@ type GroupOrderBy<F, B extends PropertyKey> = {
 	readonly _avg?: Sorted<Summed<F>> | undefined
 	readonly _min?: Sorted<KeysWith<F, number | string | Date>> | undefined
 	readonly _max?: Sorted<KeysWith<F, number | string | Date>> | undefined
+	readonly _first?: Sorted<Aggregated<F>> | undefined
+	readonly _last?: Sorted<Aggregated<F>> | undefined
 }
 
 /** A value's filter: an id's has no `mode`, a decimal's or a day's compares. */
@@ -54,6 +59,8 @@ type Filtered<V, Ordered = false> = V | ScalarFilter<V, Ordered> | undefined
 /** Field `K`'s aggregates, each filtered as the value it gives (D-149). */
 type AggregateFilters<F, K> = {
 	readonly _count?: Filtered<number>
+	readonly _first?: ValueOf<F, K> | ValueFilter<F, K> | undefined
+	readonly _last?: ValueOf<F, K> | ValueFilter<F, K> | undefined
 } & (K extends Summed<F>
 	? {
 			readonly _sum?: K extends DecimalKeys<F>
@@ -82,12 +89,23 @@ type Having<F, N, B extends PropertyKey> = {
 	readonly NOT?: Having<F, N, B> | readonly Having<F, N, B>[] | undefined
 }
 
+type Unit = 'day' | 'week' | 'month' | 'quarter' | 'year'
+/** The units of the fields of `B` (D-448): an instant's takes `hour` too. */
+type Truncate<F, B extends PropertyKey> = {
+	readonly [K in B & KeysWith<F, Date>]?: Unit | 'hour' | undefined
+} & { readonly [K in B & DayKeys<F>]?: Unit | undefined }
+
+/** `aggregate`'s arguments `A`: no unknown key, `orderWithin` when asked. */
+export type AggregateChecked<F, A> = Exact<A, AggregateArgs<F>> & Within<F, A>
+
 export type GroupByArgs<
 	F,
 	N,
 	B extends GroupField<F> = GroupField<F>,
 > = AggregateArgs<F> & {
 	readonly by: readonly [B, ...B[]]
+	readonly truncate?: Truncate<F, B> | undefined
+	readonly timeZone?: string | undefined
 	readonly having?: Having<F, N, B> | undefined
 	readonly orderBy?:
 		GroupOrderBy<F, B> | readonly GroupOrderBy<F, B>[] | undefined
@@ -98,7 +116,8 @@ export type GroupByArgs<
 /**
  * Arguments `A`, checked against the fields of their `by`: no unknown key,
  * and a `having` that fits them, which `Exact` does not check as it skips
- * values: a value for a field outside `by` would pass.
+ * values: a value for a field outside `by` would pass. `orderWithin` is
+ * required with `_first` or `_last`, `timeZone` with an instant truncated.
  */
 export type GroupChecked<
 	F,
@@ -113,6 +132,12 @@ export type GroupChecked<
 						readonly error: 'a field outside by takes aggregates only'
 					}
 				}
+		: unknown) &
+	Within<F, A> &
+	(A extends { readonly truncate: infer T }
+		? [keyof T & KeysWith<F, Date>] extends [never]
+			? unknown
+			: { readonly timeZone: string }
 		: unknown)
 
 /** A relation's target id, `null` when unset or unreadable (D-86). */

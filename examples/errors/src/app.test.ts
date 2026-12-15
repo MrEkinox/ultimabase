@@ -1,7 +1,7 @@
 // The errors a caller meets, from server code and over each transport, each
 // test on a new in-memory database holding one product.
 import { testApplication } from '@ultimabase/testing'
-import { InvalidQuery, PublicError, master } from 'ultimabase'
+import { asMaster, InvalidQuery, PublicError } from 'ultimabase'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 import { requestFiles } from '../../../scripts/requests.ts'
@@ -16,7 +16,7 @@ const { check } = requestFiles(new URL('requests/', import.meta.url), running)
 beforeEach(async () => {
 	await Product.create(
 		{ data: { sku: 'MUG-1', name: 'Mug', stock: 2 } },
-		{ as: master },
+		asMaster,
 	)
 })
 
@@ -52,10 +52,7 @@ it('throws a PublicError to server code', async () => {
 it("throws the kernel's own errors as PublicErrors", async () => {
 	//#region kernel
 	await expect(
-		Product.create(
-			{ data: { sku: 'MUG-1', name: 'Other mug' } },
-			{ as: master },
-		),
+		Product.create({ data: { sku: 'MUG-1', name: 'Other mug' } }, asMaster),
 	).rejects.toMatchObject({
 		code: 'UNIQUE_VIOLATION',
 		details: { model: 'Product', fields: ['sku'] },
@@ -64,7 +61,7 @@ it("throws the kernel's own errors as PublicErrors", async () => {
 	//#region invalid-query
 	await expect(
 		// @ts-expect-error `titel` is no field: the types refuse it too.
-		Product.findMany({ where: { titel: 'Mug' } }, { as: master }),
+		Product.findMany({ where: { titel: 'Mug' } }, asMaster),
 	).rejects.toThrow(InvalidQuery)
 	//#endregion
 })

@@ -63,19 +63,38 @@ function hints(keys: ReadonlySet<string>, rename: Statement['rename']) {
 	].filter((line) => line !== undefined)
 }
 
-function refusal(schema: Schema, losing: readonly Statement[]): string {
+/**
+ * A sync refused because it loses data; its statements let the commands
+ * name the migration that already holds them (D-446).
+ */
+export class LosesData extends Refused {
+	readonly lines: readonly string[]
+	readonly statements: readonly string[]
+	constructor(lines: readonly string[], losing: readonly Statement[]) {
+		super(
+			[
+				...lines,
+				'Run `npx ultimabase sync --force` to apply it to this development database,',
+				'or `npx ultimabase migrate create <name>` to write it as a migration.',
+			].join('\n'),
+		)
+		this.lines = lines
+		this.statements = losing.map(({ sql }) => `${sql};`)
+	}
+}
+
+function refusal(schema: Schema, losing: readonly Statement[]): LosesData {
 	const keys = keysOf(schema)
 	const models = [...new Set(losing.map((statement) => statement.model))]
 	const why = losing.map((statement) => statement.loses).join('; ')
-	return [
+	const lines = [
 		`UltimaBase did not sync ${models.join(', ')}: ${why}.`,
 		...losing.flatMap(({ sql, rename }) => [
 			...hints(keys, rename),
 			`  ${sql};`,
 		]),
-		'Run `npx ultimabase sync --force` to apply it to this development database,',
-		'or `npx ultimabase migrate create <name>` to write it as a migration.',
-	].join('\n')
+	]
+	return new LosesData(lines, losing)
 }
 
 /** What to do about a table another session held too long. */
@@ -124,7 +143,7 @@ export async function synced(
 	if (from !== undefined && hashOf(from) === hashOf(to)) return undefined
 	const statements = migrations.plan(from, schema)
 	const losing = statements.filter((statement) => statement.loses !== undefined)
-	if (losing.length > 0 && !force) throw new Refused(refusal(schema, losing))
+	if (losing.length > 0 && !force) throw refusal(schema, losing)
 	try {
 		await migrations.apply({ kind: 'sync', from, statements, to })
 	} catch (error) {

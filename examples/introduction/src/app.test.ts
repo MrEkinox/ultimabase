@@ -1,7 +1,7 @@
 // Reads and writes the posts as a client would, over GraphQL and REST, and
 // from server code, each test on a new in-memory database.
 import { testApplication } from '@ultimabase/testing'
-import { master } from 'ultimabase'
+import { asMaster } from 'ultimabase'
 import { expect, expectTypeOf, it } from 'vitest'
 import { requestFiles } from '../../../scripts/requests.ts'
 import { app } from './app.ts'
@@ -15,7 +15,7 @@ it('serves a client the published posts only', async () => {
 	//#region seed
 	await Post.createMany(
 		{ data: [{ title: 'Hello', published: true }, { title: 'Draft' }] },
-		{ as: master },
+		asMaster,
 	)
 	//#endregion
 	await check('read-posts')
@@ -25,7 +25,7 @@ it('serves a client the published posts only', async () => {
 async function posts(): Promise<void> {
 	await Post.createMany(
 		{ data: [{ title: 'Hello', published: true }, { title: 'Draft' }] },
-		{ as: master },
+		asMaster,
 	)
 }
 

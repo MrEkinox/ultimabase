@@ -1,5 +1,5 @@
 // The indexes of `defineModel` and their checks against the model's fields
-// (D-52, D-141, D-170, D-174, D-215).
+// (D-52, D-141, D-170, D-174, D-215, D-450).
 import type { fieldType } from './symbols.ts'
 
 /** An index of `defineModel`, over one or several fields (D-52). */
@@ -12,6 +12,8 @@ export type IndexShape = {
 	readonly mode?: 'insensitive'
 	/** A unique index over the rows this filter selects only (D-215). */
 	readonly where?: { readonly [field: string]: unknown }
+	/** A unique index whose missing values are equal (D-450). */
+	readonly nulls?: 'equal'
 }
 
 /** The fields of each unique index; a partial one is no target (D-215). */
@@ -121,6 +123,15 @@ type WhereCheck<I, F> = I extends { readonly where: infer W }
 		: { readonly where: 'an index with a where is unique, without contains' }
 	: unknown
 
+// Missing values are equal in a unique index without contains (D-450).
+type NullsCheck<I> = I extends { readonly nulls: 'equal' }
+	? I extends { readonly unique: true; readonly contains?: undefined }
+		? unknown
+		: {
+				readonly nulls: 'an index whose missing values are equal is unique, without contains'
+			}
+	: unknown
+
 /**
  * Each index names fields of the model. TypeScript first checks the call
  * before reading `fields`, while `F` is still any field name: the check
@@ -137,5 +148,6 @@ export type IndexCheck<X, F> = string extends keyof F
 				ContainsCheck<X[I], F> &
 				ModeCheck<X[I], F> &
 				ImplicitCheck<X[I]> &
-				WhereCheck<X[I], F>
+				WhereCheck<X[I], F> &
+				NullsCheck<X[I]>
 		}

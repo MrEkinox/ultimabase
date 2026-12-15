@@ -1,6 +1,6 @@
 // The function a client calls to place an order of several lines.
 //#region place-order
-import { allow, defineFunction, master, transaction } from 'ultimabase'
+import { allow, asMaster, defineFunction, transaction } from 'ultimabase'
 import { z } from 'zod'
 import { Order } from './models.ts'
 
@@ -20,7 +20,7 @@ export const placeOrder = defineFunction({
 			for (const { product, quantity } of input.lines) {
 				const data = { product: { connect: { id: product } }, quantity }
 				// One after the other: each line takes from the stock the last left.
-				orders.push(await Order.create({ data }, { as: master }))
+				orders.push(await Order.create({ data }, asMaster))
 			}
 			return orders
 		}),

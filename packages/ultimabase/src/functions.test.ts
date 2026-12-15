@@ -182,11 +182,13 @@ describe('run (D-75)', () => {
 	it('validates the input after the rule, and runs on its output', async () => {
 		await expect(greet.run({ name: ' Ada ' })).resolves.toBe('Hello Ada')
 		const aLogger: unknown = expect.anything()
+		const aFunction: unknown = expect.any(Function)
 		expect(seen).toEqual([
 			{
 				caller: { kind: 'anonymous' },
 				input: { name: 'Ada' },
 				logger: aLogger,
+				expires: aFunction,
 			},
 		])
 		expect(Object.isFrozen(seen[0])).toBe(true)

@@ -3,6 +3,7 @@
 import type { Auth, AuthApi } from '@ultimabase/auth'
 import { authPlugin } from '@ultimabase/auth'
 import type {
+	CallerRule,
 	Client,
 	ExposedModel,
 	Field,
@@ -16,7 +17,7 @@ import type {
 	UseOf,
 	UserOf,
 } from 'ultimabase'
-import { definePlugin, master, Refused } from 'ultimabase'
+import { allow, anyOf, definePlugin, master, Refused } from 'ultimabase'
 import manifest from '../package.json' with { type: 'json' }
 import type { SignedIn, State } from './core.ts'
 import {
@@ -73,6 +74,15 @@ export interface PasswordOptions {
 	readonly breached?: boolean
 }
 
+/** The options of `password()` in a user model's `use`. */
+export interface PasswordEntryOptions {
+	/**
+	 * Who besides the user and Master reads `email` and `passwordSetAt`; the
+	 * callers it allows filter and sort on them (D-447).
+	 */
+	readonly readEmail?: CallerRule
+}
+
 /** A transport's client, which counts the attempt and gets the cookie (D-115). */
 type SignInOptions = QueryOptions & { readonly client?: Client | undefined }
 type CreateData<F> = Parameters<Queries<F>['create']>[0]['data']
@@ -120,6 +130,7 @@ export interface Password extends PluginTypes {
 	/** A refused new password's issue (D-224). */
 	readonly issues: 'PASSWORD_LENGTH' | 'PASSWORD_IS_EMAIL' | 'PASSWORD_BREACHED'
 	readonly appOptions: PasswordOptions
+	readonly options: PasswordEntryOptions
 	readonly addedFields: {
 		readonly emailVerified: Field<boolean, { readonly default: false }>
 		/** The password account's email (D-162). */
@@ -183,20 +194,26 @@ const definition = definePlugin<Password>({
 	manifest,
 	requires: { auth: authPlugin },
 	models: [PasswordHash, PasswordAttempt, PasswordRequest, PasswordToken],
-	addedFields: (f) => ({
-		// Only Master confirms an email: rules read it (D-117).
-		emailVerified: f.boolean({ default: false }).with({
-			access: { create: () => false, update: () => false },
-		}),
-		// Only Master writes it; the hooks keep the account in step (D-162).
-		email: f.string({ optional: true, unique: true }).with({
-			access: { read: readsEmail, create: () => false, update: () => false },
-		}),
-		// Only Master writes it; password sets it with the password (D-169).
-		passwordSetAt: f.dateTime({ optional: true }).with({
-			access: { read: readsEmail, create: () => false, update: () => false },
-		}),
-	}),
+	addedFields: (f, { readEmail }) => {
+		const read =
+			readEmail === undefined
+				? readsEmail
+				: anyOf(readsEmail, allow.caller(readEmail))
+		return {
+			// Only Master confirms an email: rules read it (D-117).
+			emailVerified: f.boolean({ default: false }).with({
+				access: { create: () => false, update: () => false },
+			}),
+			// Only Master writes it; the hooks keep the account in step (D-162).
+			email: f.string({ optional: true, unique: true }).with({
+				access: { read, create: () => false, update: () => false },
+			}),
+			// Only Master writes it; password sets it with the password (D-169).
+			passwordSetAt: f.dateTime({ optional: true }).with({
+				access: { read, create: () => false, update: () => false },
+			}),
+		}
+	},
 	hooks: {
 		// The email and the password account stay one (D-162).
 		beforeCreate: ({ data }) => {

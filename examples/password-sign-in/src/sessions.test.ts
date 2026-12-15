@@ -1,7 +1,7 @@
 // Sessions: the token a sign-up or a sign-in opens, sent back as a Bearer
 // header or as the cookie, how a session ends, and closing an account.
 import { testApplication } from '@ultimabase/testing'
-import { master } from 'ultimabase'
+import { asMaster } from 'ultimabase'
 import { expect, it } from 'vitest'
 import { z } from 'zod'
 import { requestFiles } from '../../../scripts/requests.ts'
@@ -13,7 +13,6 @@ const { file, check } = requestFiles(
 	new URL('requests/', import.meta.url),
 	running,
 )
-const as = { as: master }
 
 /** A GraphQL request, and its response. */
 const post = (
@@ -62,7 +61,7 @@ it('sets the cookie a browser sends back', async () => {
 			password: 'correct horse',
 			data: { name: 'Ada' },
 		},
-		{ as: master },
+		asMaster,
 	)
 	const response = await post(
 		`mutation ($input: SignInInput!) { signIn(input: $input) { user { name } } }`,
@@ -102,7 +101,7 @@ it('sends the token a request file returns', async () => {
 
 it('signs in from a request file, and ends the session of a cookie', async () => {
 	const credentials = { email: 'ada@example.com', password: 'correct horse' }
-	await User.signUp({ ...credentials, data: { name: 'Ada' } }, as)
+	await User.signUp({ ...credentials, data: { name: 'Ada' } }, asMaster)
 	await check('sign-in', { input: credentials })
 	//#region session-cookie
 	const { token } = await User.signIn(credentials)
@@ -118,7 +117,10 @@ it('signs up, signs in and ends sessions from server code', async () => {
 	//#region commands
 	const credentials = { email: 'ada@example.com', password: 'correct horse' }
 	// Creates the user, and opens no session.
-	const ada = await User.signUp({ ...credentials, data: { name: 'Ada' } }, as)
+	const ada = await User.signUp(
+		{ ...credentials, data: { name: 'Ada' } },
+		asMaster,
+	)
 	// Opens a session, as the signIn function does, without its cookie.
 	const { token, user } = await User.signIn(credentials)
 	expect(user?.name).toBe('Ada')
@@ -126,7 +128,7 @@ it('signs up, signs in and ends sessions from server code', async () => {
 
 	//#region revoke
 	// Ends every session of the user, on every device.
-	await User.revokeSessions({ id: ada.id }, as)
+	await User.revokeSessions({ id: ada.id }, asMaster)
 	//#endregion
 	// The request is refused before it runs, whatever it asks.
 	const headers = { authorization: `Bearer ${token}` }
@@ -135,10 +137,13 @@ it('signs up, signs in and ends sessions from server code', async () => {
 
 it('deletes a user and frees its email', async () => {
 	const credentials = { email: 'ada@example.com', password: 'correct horse' }
-	const ada = await User.signUp({ ...credentials, data: { name: 'Ada' } }, as)
+	const ada = await User.signUp(
+		{ ...credentials, data: { name: 'Ada' } },
+		asMaster,
+	)
 	//#region delete
 	// Ends the sessions and deletes the password and the linked accounts.
-	await User.delete({ where: { id: ada.id } }, as)
+	await User.delete({ where: { id: ada.id } }, asMaster)
 	await expect(User.signIn(credentials)).rejects.toMatchObject({
 		code: 'INVALID_CREDENTIALS',
 	})
@@ -147,7 +152,7 @@ it('deletes a user and frees its email', async () => {
 	// The email signs up again, as a new user.
 	const again = await User.signUp(
 		{ ...credentials, password: 'another horse', data: { name: 'Ada' } },
-		as,
+		asMaster,
 	)
 	expect(again.id).not.toBe(ada.id)
 	//#endregion

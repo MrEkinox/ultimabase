@@ -1,7 +1,7 @@
 // Places orders as a client would, over GraphQL, each test on a new
 // in-memory database stocked by the server.
 import { testApplication } from '@ultimabase/testing'
-import { master } from 'ultimabase'
+import { asMaster } from 'ultimabase'
 import { expect, it } from 'vitest'
 import { app } from './app.ts'
 import { Product } from './models.ts'
@@ -23,11 +23,13 @@ async function request(
 
 /** Three teas and one kettle, stocked as Master; returns their ids. */
 async function stocked() {
-	const as = { as: master }
-	const tea = await Product.create({ data: { name: 'Tea', stock: 3 } }, as)
+	const tea = await Product.create(
+		{ data: { name: 'Tea', stock: 3 } },
+		asMaster,
+	)
 	const kettle = await Product.create(
 		{ data: { name: 'Kettle', stock: 1 } },
-		as,
+		asMaster,
 	)
 	return { tea: tea.id, kettle: kettle.id }
 }

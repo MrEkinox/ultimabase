@@ -1,9 +1,7 @@
 // A board whose mask hides the pieces on the cells it covers: each piece
 // stores whether it is visible, and the board's write and the piece's write
 // each read the other's row.
-import { defineModel, master } from 'ultimabase'
-
-const as = { as: master }
+import { asMaster, defineModel } from 'ultimabase'
 
 /** Whether a mask leaves a cell visible: bit `cell` of `mask` hides it. */
 export const visible = (mask: number, cell: number): boolean =>
@@ -18,10 +16,10 @@ export const Board = defineModel({
 		afterUpdate: async ({ record }) => {
 			const where = { boardId: record.id }
 			// Locked: a piece that moves meanwhile is read once it committed.
-			const pieces = await Piece.findMany({ where, lock: 'update' }, as)
+			const pieces = await Piece.findMany({ where, lock: 'update' }, asMaster)
 			for (const piece of pieces) {
 				const data = { visible: visible(record.mask, piece.cell) }
-				await Piece.update({ where: { id: piece.id }, data }, as)
+				await Piece.update({ where: { id: piece.id }, data }, asMaster)
 			}
 		},
 	},
@@ -40,15 +38,15 @@ export const Piece = defineModel({
 	hooks: {
 		// A new piece holds no row yet: it locks its board.
 		beforeCreate: async ({ data }) => {
-			const where = { id: data.boardId }
-			const board = await Board.findUniqueOrThrow({ where, lock: 'update' }, as)
+			const read = { where: { id: data.boardId }, lock: 'update' } as const
+			const board = await Board.findUniqueOrThrow(read, asMaster)
 			data.visible = visible(board.mask, data.cell)
 		},
 		// A moved piece holds its own row: it reads its board without a lock.
 		beforeUpdate: async ({ record, data }) => {
 			if (data.cell === undefined) return
 			const where = { id: record.boardId }
-			const board = await Board.findUniqueOrThrow({ where }, as)
+			const board = await Board.findUniqueOrThrow({ where }, asMaster)
 			data.visible = visible(board.mask, data.cell)
 		},
 	},

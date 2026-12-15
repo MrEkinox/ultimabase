@@ -5,7 +5,7 @@
 import { randomBytes } from 'node:crypto'
 import { stripeSandbox } from '@ultimabase/stripe/sandbox'
 import { testApplication } from '@ultimabase/testing'
-import { master } from 'ultimabase'
+import { asMaster } from 'ultimabase'
 import { afterAll, expect, it, vi } from 'vitest'
 import { Balance, User } from './models.ts'
 import { selling } from './stripe.ts'
@@ -36,7 +36,7 @@ const poll = { timeout: 60_000, interval: 2_000 }
 it('gives the gems again with each renewal', { timeout: 300_000 }, async () => {
 	//#region payer
 	const email = sandbox.email('renewal')
-	const user = await User.create({ data: { email } }, { as: master })
+	const user = await User.create({ data: { email } }, asMaster)
 	// A customer on a test clock of its own, with a card that pays.
 	const payer = { model: User, id: user.id, email }
 	const { customer, clock } = await sandbox.payer(payer)
@@ -49,7 +49,7 @@ it('gives the gems again with each renewal', { timeout: 300_000 }, async () => {
 		// Stripe's events of the run's customers, then their jobs.
 		await sandbox.deliver(test.url)
 		const where = { owner: { is: { id: user.id } } }
-		const [balance] = await Balance.findMany({ where }, { as: master })
+		const [balance] = await Balance.findMany({ where }, asMaster)
 		return balance?.amount ?? 0
 	}
 	await expect.poll(gems, poll).toBe(100)

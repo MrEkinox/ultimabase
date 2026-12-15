@@ -2,15 +2,13 @@
 // new in-memory database holding four products. Its short regions are shown
 // on the page (D-282).
 import { testApplication } from '@ultimabase/testing'
-import { master, PublicError } from 'ultimabase'
+import { asMaster, PublicError } from 'ultimabase'
 import { beforeEach, expect, it } from 'vitest'
 import { app } from './app.ts'
 import { Product } from './models.ts'
 import { lowStock } from './stock.ts'
 
 testApplication(app)
-
-const as = { as: master }
 
 beforeEach(async () => {
 	// One write of every row, which returns { count: 4 }.
@@ -51,7 +49,7 @@ beforeEach(async () => {
 				},
 			],
 		},
-		as,
+		asMaster,
 	)
 })
 
@@ -69,7 +67,7 @@ it('filters with operators', async () => {
 			where: { status: 'published', price: { lt: '50.00' } },
 			select: { name: true },
 		},
-		as,
+		asMaster,
 	)
 	expect(published).toEqual([{ name: 'Desk lamp' }])
 	//#endregion
@@ -82,7 +80,7 @@ it('filters with operators', async () => {
 			},
 			select: { name: true },
 		},
-		as,
+		asMaster,
 	)
 	expect(filtered).toEqual([{ name: 'Floor lamp' }])
 	//#endregion
@@ -93,7 +91,7 @@ it('filters with operators', async () => {
 			where: { keywords: { has: 'kitchen' }, stock: { gt: 20 } },
 			select: { name: true },
 		},
-		as,
+		asMaster,
 	)
 	expect(kitchen).toEqual([{ name: 'Mug' }])
 	//#endregion
@@ -107,7 +105,7 @@ it('filters with operators', async () => {
 			},
 			select: { name: true },
 		},
-		as,
+		asMaster,
 	)
 	expect(either).toEqual([{ name: 'Floor lamp' }, { name: 'Mug' }])
 	//#endregion
@@ -117,14 +115,14 @@ it('sorts and pages', async () => {
 	//#region order
 	const cheapest = await Product.findMany(
 		{ orderBy: { price: 'asc' }, skip: 1, take: 2, select: { name: true } },
-		as,
+		asMaster,
 	)
 	expect(cheapest).toEqual([{ name: 'Teapot' }, { name: 'Desk lamp' }])
 	//#endregion
 	//#region order-nulls
 	const byRelease = await Product.findMany(
 		{ orderBy: { releasedOn: { sort: 'desc', nulls: 'last' } } },
-		as,
+		asMaster,
 	)
 	expect(byRelease.map((product) => product.name)).toEqual([
 		'Floor lamp',
@@ -136,7 +134,7 @@ it('sorts and pages', async () => {
 	//#region cursor
 	const first = await Product.findMany(
 		{ orderBy: { name: 'asc' }, take: 2 },
-		as,
+		asMaster,
 	)
 	const last = first.at(-1)
 	if (last === undefined) throw new Error('The first page is empty.')
@@ -151,7 +149,7 @@ it('sorts and pages', async () => {
 			take: 2,
 			select: { name: true },
 		},
-		as,
+		asMaster,
 	)
 	expect(next).toEqual([{ name: 'Mug' }, { name: 'Teapot' }])
 	//#endregion
@@ -159,21 +157,21 @@ it('sorts and pages', async () => {
 
 it('finds one row', async () => {
 	//#region unique
-	const mug = await Product.findUnique({ where: { sku: 'MUG-001' } }, as)
+	const mug = await Product.findUnique({ where: { sku: 'MUG-001' } }, asMaster)
 	expect(mug?.price).toBe('12.00')
 	//#endregion
 	//#region unique-index
 	// A unique index's fields together find a row too.
 	const lamp = await Product.findUnique(
 		{ where: { name: 'Desk lamp', releasedOn: '2026-03-01' } },
-		as,
+		asMaster,
 	)
 	expect(lamp?.sku).toBe('LMP-001')
 	//#endregion
 	//#region find-first
-	expect(await Product.findFirst({ where: { stock: 99 } }, as)).toBeNull()
+	expect(await Product.findFirst({ where: { stock: 99 } }, asMaster)).toBeNull()
 	await expect(
-		Product.findUniqueOrThrow({ where: { sku: 'CUP-001' } }, as),
+		Product.findUniqueOrThrow({ where: { sku: 'CUP-001' } }, asMaster),
 	).rejects.toMatchObject({ code: 'NOT_FOUND', message: 'No Product matches.' })
 	//#endregion
 })
@@ -182,7 +180,7 @@ it('returns the fields it is asked for', async () => {
 	//#region select
 	const rows = await Product.findMany(
 		{ where: { status: 'published' }, select: { name: true, price: true } },
-		as,
+		asMaster,
 	)
 	expect(rows).toEqual([
 		{ name: 'Desk lamp', price: '39.90' },
@@ -192,7 +190,7 @@ it('returns the fields it is asked for', async () => {
 	//#region omit
 	const mug = await Product.findUniqueOrThrow(
 		{ where: { sku: 'MUG-001' }, omit: { specs: true, keywords: true } },
-		as,
+		asMaster,
 	)
 	expect(mug).not.toHaveProperty('specs')
 	//#endregion
@@ -207,7 +205,7 @@ it('searches the text fields', async () => {
 			orderBy: { _relevance: 'desc' },
 			select: { name: true },
 		},
-		as,
+		asMaster,
 	)
 	expect(lamps).toEqual([{ name: 'Desk lamp' }])
 	//#endregion
@@ -215,14 +213,16 @@ it('searches the text fields', async () => {
 
 it('counts and aggregates', async () => {
 	//#region count
-	expect(await Product.count({ where: { stock: { gt: 0 } } }, as)).toBe(3)
+	expect(await Product.count({ where: { stock: { gt: 0 } } }, asMaster)).toBe(3)
 	// Reads at most one row, rather than counting them all.
-	expect(await Product.exists({ where: { stock: { gt: 20 } } }, as)).toBe(true)
+	expect(await Product.exists({ where: { stock: { gt: 20 } } }, asMaster)).toBe(
+		true,
+	)
 	//#endregion
 	//#region aggregate
 	const totals = await Product.aggregate(
 		{ _count: true, _sum: { stock: true, price: true } },
-		as,
+		asMaster,
 	)
 	// A decimal's sum is a decimal string.
 	expect(totals).toEqual({ _count: 4, _sum: { stock: 57, price: '165.40' } })
@@ -230,7 +230,7 @@ it('counts and aggregates', async () => {
 	//#region aggregate-range
 	const range = await Product.aggregate(
 		{ _min: { price: true }, _max: { releasedOn: true } },
-		as,
+		asMaster,
 	)
 	expect(range).toEqual({
 		_min: { price: '12.00' },
@@ -246,7 +246,7 @@ it('counts and aggregates', async () => {
 			having: { stock: { _sum: { gt: 0 } } },
 			orderBy: { status: 'asc' },
 		},
-		as,
+		asMaster,
 	)
 	//#endregion
 	//#region group-by-rows
@@ -254,6 +254,61 @@ it('counts and aggregates', async () => {
 		{ status: 'archived', _count: 1, _sum: { stock: 12 } },
 		{ status: 'draft', _count: 1, _sum: { stock: 40 } },
 		{ status: 'published', _count: 2, _sum: { stock: 5 } },
+	])
+	//#endregion
+	//#region group-by-truncate
+	// The products released each month; a month is its first day.
+	const months = await Product.groupBy(
+		{
+			by: ['releasedOn'],
+			truncate: { releasedOn: 'month' },
+			_count: true,
+			orderBy: { releasedOn: 'asc' },
+		},
+		asMaster,
+	)
+	//#endregion
+	//#region group-by-truncate-rows
+	expect(months).toEqual([
+		{ releasedOn: '2026-03-01', _count: 1 },
+		{ releasedOn: '2026-05-01', _count: 1 },
+		{ releasedOn: null, _count: 2 },
+	])
+	//#endregion
+	//#region group-by-time-zone
+	// The products created each day, as days run in Paris.
+	const days = await Product.groupBy(
+		{
+			by: ['createdAt'],
+			truncate: { createdAt: 'day' },
+			timeZone: 'Europe/Paris',
+			_count: true,
+		},
+		asMaster,
+	)
+	// One group, keyed by a Date: today's midnight in Paris.
+	expect(days).toMatchObject([{ _count: 4 }])
+	//#endregion
+	//#region first-last
+	// The first and the last product released, of each status.
+	const releases = await Product.groupBy(
+		{
+			by: ['status'],
+			_first: { name: true },
+			_last: { name: true },
+			orderWithin: { releasedOn: { sort: 'asc', nulls: 'last' } },
+			having: { releasedOn: { _first: { not: null } } },
+		},
+		asMaster,
+	)
+	//#endregion
+	//#region first-last-rows
+	expect(releases).toEqual([
+		{
+			status: 'published',
+			_first: { name: 'Desk lamp' },
+			_last: { name: 'Floor lamp' },
+		},
 	])
 	//#endregion
 	//#region distinct
@@ -264,7 +319,7 @@ it('counts and aggregates', async () => {
 			orderBy: { price: 'desc' },
 			select: { status: true, name: true },
 		},
-		as,
+		asMaster,
 	)
 	//#endregion
 	//#region distinct-rows
@@ -276,7 +331,7 @@ it('counts and aggregates', async () => {
 	//#endregion
 	//#region distinct-count
 	// As many as findMany keeps: one per status.
-	expect(await Product.count({ distinct: ['status'] }, as)).toBe(3)
+	expect(await Product.count({ distinct: ['status'] }, asMaster)).toBe(3)
 	//#endregion
 })
 
@@ -289,7 +344,7 @@ it('writes many rows at once', async () => {
 				{ name: 'Plate', sku: 'PLT-001', price: '5.00' },
 			],
 		},
-		as,
+		asMaster,
 	)
 	expect(created).toBe(2)
 	//#endregion
@@ -299,14 +354,14 @@ it('writes many rows at once', async () => {
 			where: { keywords: { has: 'light' } },
 			data: { stock: { increment: 10 } },
 		},
-		as,
+		asMaster,
 	)
 	expect(count).toBe(2)
 	//#endregion
 	//#region delete-many
 	const archived = await Product.deleteMany(
 		{ where: { status: 'archived' } },
-		as,
+		asMaster,
 	)
 	expect(archived.count).toBe(1)
 	//#endregion
@@ -318,7 +373,7 @@ it('writes many rows at once', async () => {
 			create: { name: 'Cup', sku: 'CUP-001', price: '8.00' },
 			update: { stock: { increment: 1 } },
 		},
-		as,
+		asMaster,
 	)
 	expect(cup.stock).toBe(0)
 	//#endregion
@@ -328,7 +383,7 @@ it('returns the rows a bulk write touched', async () => {
 	//#region return-rows
 	const rows = await Product.updateManyAndReturn(
 		{ where: { keywords: { has: 'kitchen' } }, data: { stock: 1 } },
-		as,
+		asMaster,
 	)
 	expect(rows.map(({ name }) => name)).toEqual(['Mug', 'Teapot'])
 	//#endregion
@@ -339,37 +394,39 @@ it('updates a row only while it matches the filters next to its target', async (
 	// Unpublishes the lamp only while it is published: of two such updates
 	// at once, the second finds no row.
 	const where = { sku: 'LMP-001', status: 'published' } as const
-	await Product.update({ where, data: { status: 'draft' } }, as)
+	await Product.update({ where, data: { status: 'draft' } }, asMaster)
 	await expect(
-		Product.update({ where, data: { status: 'draft' } }, as),
+		Product.update({ where, data: { status: 'draft' } }, asMaster),
 	).rejects.toMatchObject({ code: 'NOT_FOUND', message: 'No Product matches.' })
 	//#endregion
-	const lamp = await Product.findUnique({ where: { sku: 'LMP-001' } }, as)
+	const lamp = await Product.findUnique({ where: { sku: 'LMP-001' } }, asMaster)
 	expect(lamp?.status).toBe('draft')
 })
 
 it('reads the row a concurrent create took', async () => {
 	const data = { name: 'Cup', sku: 'CUP-001', price: '8.00' }
-	const first = await Product.create({ data }, as)
+	const first = await Product.create({ data }, asMaster)
 	//#region create-or-read
 	// A concurrent create took the SKU first: read its row.
-	const cup = await Product.create({ data }, as).catch((error: unknown) => {
-		const taken =
-			error instanceof PublicError && error.code === 'UNIQUE_VIOLATION'
-		if (!taken) throw error
-		return Product.findUniqueOrThrow({ where: { sku: data.sku } }, as)
-	})
+	const cup = await Product.create({ data }, asMaster).catch(
+		(error: unknown) => {
+			const taken =
+				error instanceof PublicError && error.code === 'UNIQUE_VIOLATION'
+			if (!taken) throw error
+			return Product.findUniqueOrThrow({ where: { sku: data.sku } }, asMaster)
+		},
+	)
 	//#endregion
 	expect(cup.id).toBe(first.id)
 })
 
 it('updates a row only if no concurrent delete took it', async () => {
-	await Product.delete({ where: { sku: 'LMP-001' } }, as)
+	await Product.delete({ where: { sku: 'LMP-001' } }, asMaster)
 	//#region if-present
 	// The lamp a concurrent write deleted: [] where update throws NOT_FOUND.
 	const [lamp] = await Product.updateManyAndReturn(
 		{ where: { sku: 'LMP-001' }, data: { stock: 0 } },
-		as,
+		asMaster,
 	)
 	expect(lamp).toBeUndefined()
 	//#endregion

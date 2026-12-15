@@ -2,7 +2,7 @@
 // a new in-memory database. Its short regions and the request files beside it
 // are shown on the page (D-282).
 import { testApplication } from '@ultimabase/testing'
-import { master } from 'ultimabase'
+import { asMaster } from 'ultimabase'
 import { expect, it } from 'vitest'
 import { requestFiles } from '../../../scripts/requests.ts'
 import { app } from './app.ts'
@@ -12,8 +12,6 @@ const { send, file, check } = requestFiles(
 	new URL('requests/', import.meta.url),
 	testApplication(app),
 )
-
-const as = { as: master }
 const aDate: unknown = expect.any(String)
 
 /** The value under `path` in a response body. */
@@ -65,34 +63,37 @@ it('restores a deleted post', async () => {
 
 it('deletes, reads the trash and restores from server code', async () => {
 	//#region commands
-	const post = await Post.create({ data: { title: 'Draft' } }, as)
-	const removed = await Post.delete({ where: { id: post.id } }, as)
+	const post = await Post.create({ data: { title: 'Draft' } }, asMaster)
+	const removed = await Post.delete({ where: { id: post.id } }, asMaster)
 	expect(removed.deletedAt).toBeInstanceOf(Date)
 	// Gone for every read, Master's included; the trash still has it.
-	expect(await Post.findUnique({ where: { id: post.id } }, as)).toBeNull()
-	expect(await Post.trash.count({}, as)).toBe(1)
+	expect(await Post.findUnique({ where: { id: post.id } }, asMaster)).toBeNull()
+	expect(await Post.trash.count({}, asMaster)).toBe(1)
 	//#endregion
 	//#region trash-find
-	const found = await Post.trash.findUnique({ where: { id: post.id } }, as)
+	const found = await Post.trash.findUnique(
+		{ where: { id: post.id } },
+		asMaster,
+	)
 	expect(found?.title).toBe('Draft')
 	//#endregion
 	//#region delete-many
-	await Post.create({ data: { title: 'Old' } }, as)
-	expect(await Post.deleteMany({}, as)).toEqual({ count: 1 })
-	expect(await Post.trash.count({}, as)).toBe(2)
+	await Post.create({ data: { title: 'Old' } }, asMaster)
+	expect(await Post.deleteMany({}, asMaster)).toEqual({ count: 1 })
+	expect(await Post.trash.count({}, asMaster)).toBe(2)
 	//#endregion
 	//#region restore-row
-	const restored = await Post.restore({ where: { id: post.id } }, as)
+	const restored = await Post.restore({ where: { id: post.id } }, asMaster)
 	expect(restored.deletedAt).toBeNull()
 	//#endregion
 })
 
 it('keeps the name of a deleted tag taken', async () => {
 	//#region unique
-	const tag = await Tag.create({ data: { name: 'news' } }, as)
-	await Tag.delete({ where: { id: tag.id } }, as)
+	const tag = await Tag.create({ data: { name: 'news' } }, asMaster)
+	await Tag.delete({ where: { id: tag.id } }, asMaster)
 	await expect(
-		Tag.create({ data: { name: 'news' } }, as),
+		Tag.create({ data: { name: 'news' } }, asMaster),
 	).rejects.toMatchObject({
 		code: 'UNIQUE_VIOLATION',
 		details: { model: 'Tag', fields: ['name'] },
@@ -102,12 +103,12 @@ it('keeps the name of a deleted tag taken', async () => {
 
 it('gives the title of a deleted post back', async () => {
 	//#region unique-free
-	const post = await Post.create({ data: { title: 'Draft' } }, as)
-	await Post.delete({ where: { id: post.id } }, as)
-	await Post.create({ data: { title: 'Draft' } }, as)
+	const post = await Post.create({ data: { title: 'Draft' } }, asMaster)
+	await Post.delete({ where: { id: post.id } }, asMaster)
+	await Post.create({ data: { title: 'Draft' } }, asMaster)
 	// The deleted post comes back only once its title is free again.
 	await expect(
-		Post.restore({ where: { id: post.id } }, as),
+		Post.restore({ where: { id: post.id } }, asMaster),
 	).rejects.toMatchObject({ code: 'UNIQUE_VIOLATION' })
 	//#endregion
 })

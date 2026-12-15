@@ -146,6 +146,8 @@ export type SchemaModel = {
 		readonly mode?: 'insensitive'
 		/** A unique index over the rows it selects only (D-215). */
 		readonly where?: IndexWhere
+		/** A unique index whose missing values are equal (D-450). */
+		readonly nulls?: 'equal'
 	}[]
 }
 
