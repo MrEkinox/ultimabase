@@ -96,6 +96,7 @@ function renameTable(
 		trigrams: {},
 		lowerUniques: {},
 		partialUniques: {},
+		equalUniques: {},
 		search: null,
 	}
 	dropKeys(renamed, was, unindexed, emit)

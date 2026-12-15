@@ -620,6 +620,79 @@ describe('partial unique indexes (D-215)', () => {
 	})
 })
 
+describe('unique indexes whose missing values are equal (D-450)', () => {
+	it('keeps nulls, with where and mode, as the adapter reads it', () => {
+		const Link = defineModel({
+			name: 'Link',
+			fields: (f) => ({
+				source: f.string(),
+				medium: f.string({ optional: true }),
+				live: f.boolean(),
+			}),
+			indexes: [
+				{ fields: ['source', 'medium'], unique: true, nulls: 'equal' },
+				{
+					fields: ['source'],
+					unique: true,
+					mode: 'insensitive',
+					where: { live: true },
+					nulls: 'equal',
+				},
+				{ fields: ['medium'], unique: true },
+			],
+		})
+		expect(fieldsOf([Link], 'Link')?.indexes).toEqual([
+			{
+				fields: ['source', 'medium'],
+				unique: true,
+				contains: false,
+				nulls: 'equal',
+			},
+			{
+				fields: ['source'],
+				unique: true,
+				contains: false,
+				mode: 'insensitive',
+				where: { live: { equals: true } },
+				nulls: 'equal',
+			},
+			{ fields: ['medium'], unique: true, contains: false },
+		])
+	})
+
+	it('refuses nulls off a unique index, with contains, or another value', () => {
+		const refused =
+			'Bad: an index whose missing values are equal is unique, without contains.'
+		for (const shape of [
+			{ fields: ['title'], nulls: 'equal' },
+			{ fields: ['title'], unique: false, nulls: 'equal' },
+			{ fields: ['title'], contains: true, nulls: 'equal' },
+			{ fields: ['title'], unique: true, nulls: 'distinct' },
+		]) {
+			expect(partialIndex(shape)).toThrow(refused)
+		}
+		// Its types refuse the same indexes.
+		defineModel({
+			name: 'Bad',
+			fields: refusedFields,
+			// @ts-expect-error: unique.
+			indexes: [{ fields: ['title'], nulls: 'equal' }],
+		})
+		defineModel({
+			name: 'Bad',
+			fields: refusedFields,
+			// @ts-expect-error: without contains.
+			indexes: [{ fields: ['title'], contains: true, nulls: 'equal' }],
+		})
+		defineModel({
+			name: 'Bad',
+			fields: refusedFields,
+			// @ts-expect-error: 'equal' only.
+			indexes: [{ fields: ['title'], unique: true, nulls: 'distinct' }],
+		})
+	})
+})
+
 describe('uuidv7 (D-22)', () => {
 	afterEach(() => {
 		vi.restoreAllMocks()

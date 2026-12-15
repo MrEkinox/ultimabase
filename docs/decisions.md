@@ -1321,7 +1321,7 @@ Rejected: one feature set identical on every adapter.
 
 ## D-52: Unique fields on the field, indexes in `defineModel`
 
-Amended by D-170, D-174, D-215, D-437.
+Amended by D-170, D-174, D-215, D-437, D-450.
 
 Choice: a field takes `unique: true` (`f.string({ unique: true })`); indexes
 over one or several fields go in `defineModel`, since they shape the model
@@ -27455,4 +27455,77 @@ await DailyCounters.groupBy(
 	as,
 )
 // [{ day: '2026-12-07', _sum: { signUps: 42 }, _last: { users: 1310 } }, …]
+```
+
+## D-450: A unique index whose missing values are equal
+
+Choice: amends D-52; D-170 and D-215 are unchanged.
+
+1. A `unique: true` index of `defineModel` takes `nulls: 'equal'`: two rows
+   whose values are equal, missing ones included, are in conflict. Without
+   it, as before, a row with a missing value is in conflict with none
+   (`nulls: 'distinct'` is the default and is not written).
+2. `nulls` needs `unique: true` and no `contains`; it takes `where` and
+   `mode: 'insensitive'`. The field option `unique` and a plugin's
+   `addedIndexes` take no `nulls`.
+3. A refused write is `UNIQUE_VIOLATION` naming the index's fields.
+4. A unique target (`findUnique`, `update`, `upsert`) still takes a value
+   for each of the index's fields, never `null`.
+5. `postgres()` creates the key with `nulls not distinct`, PostgreSQL 15's
+   own clause (D-50), named `<table>_<columns>[_lower][_<hash>]_nulls_key`. The
+   name changes with the option, so setting or removing it drops the key
+   and creates it again. Rows that already break it fail the migration,
+   with a `tries` message.
+6. `memory()` compares the missing values as equal for that index, as
+   `postgres()` does.
+
+Why: a key over several fields, some of them optional, is one row per
+combination (a tracked link per page, source, medium and campaign, the last
+two optional). PostgreSQL holds two `NULL`s as different, so without this
+the key refuses nothing once a value is missing. The workaround is a partial
+index per combination of missing fields: 2ⁿ indexes for n optional fields,
+and one forgotten lets duplicates in without an error.
+
+Rejected:
+
+- a partial index per combination (above);
+- a hook that looks for the row first: two concurrent requests both pass it
+  (D-215);
+- storing `''` for a missing value: every reader must know it, and the type
+  says the value is there;
+- `nullsNotDistinct: true`: SQL's words, which read as a double negation;
+- `nulls: 'distinct'` as a value to write: it is the default, and nothing
+  needs to say it;
+- `null` in a unique target: no read or write of the app needs it yet.
+
+Example, before and after:
+
+```ts
+// Before: one index per combination of missing fields
+indexes: [
+	{ fields: ['page', 'source', 'medium', 'campaign'], unique: true },
+	{
+		fields: ['page', 'source', 'campaign'],
+		unique: true,
+		where: { medium: null },
+	},
+	{
+		fields: ['page', 'source', 'medium'],
+		unique: true,
+		where: { campaign: null },
+	},
+	{
+		fields: ['page', 'source'],
+		unique: true,
+		where: { medium: null, campaign: null },
+	},
+]
+// After
+indexes: [
+	{
+		fields: ['page', 'source', 'medium', 'campaign'],
+		unique: true,
+		nulls: 'equal',
+	},
+]
 ```

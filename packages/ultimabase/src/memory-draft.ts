@@ -329,8 +329,9 @@ export class Draft {
 
 	/**
 	 * The unique fields, indexes and one-to-one keys of the rows `ids` names,
-	 * against the others; `null` never clashes. A case-insensitive index
-	 * lowers its strings (D-170); a partial one keeps the rows it selects (D-215).
+	 * against the others; `null` never clashes, but in an index whose missing
+	 * values are equal (D-450). A case-insensitive index lowers its strings
+	 * (D-170); a partial one keeps the rows it selects (D-215).
 	 */
 	private checkUnique(model: string, ids: ReadonlySet<string>): void {
 		const definition = this.schema.models.find((each) => each.name === model)
@@ -339,13 +340,20 @@ export class Draft {
 			...definition.indexes.filter((index) => index.unique),
 			...definition.fields.flatMap((field) =>
 				field.kind !== 'many' && field.unique
-					? [{ fields: [field.name], mode: undefined, where: undefined }]
+					? [
+							{
+								fields: [field.name],
+								mode: undefined,
+								where: undefined,
+								nulls: undefined,
+							},
+						]
 					: [],
 			),
 		]
 		const table = this.reader.table(model)
 		const written = [...ids].flatMap((id) => table.get(id) ?? [])
-		for (const { fields, mode, where } of sets) {
+		for (const { fields, mode, where, nulls } of sets) {
 			const kept = (row: StoredRow) =>
 				where === undefined || this.reader.matches(model, row, where) === true
 			const values = (row: StoredRow) =>
@@ -354,7 +362,7 @@ export class Draft {
 			const firsts = new Set<unknown>()
 			for (const row of written.filter(kept)) {
 				const found = values(row)
-				if (found.includes(null)) continue
+				if (nulls === undefined && found.includes(null)) continue
 				const key = JSON.stringify(found)
 				if (keys.has(key)) throw new UniqueViolation(model, fields)
 				keys.add(key)

@@ -17,6 +17,7 @@ import { empties } from './empties.ts'
 import { exists } from './exists.ts'
 import { feeds } from './feeds.ts'
 import { firsts } from './firsts.ts'
+import { equalNullsCases } from './equal-nulls-cases.ts'
 import { groups } from './groups.ts'
 import { jsonPaths } from './json-paths.ts'
 import { lists } from './lists.ts'
@@ -58,6 +59,7 @@ export function testAdapter(
 		writes(create)
 		uniqueCases(create)
 		partialUniqueCases(create)
+		equalNullsCases(create)
 		cascades(create)
 		lists(create)
 		jsonPaths(create)

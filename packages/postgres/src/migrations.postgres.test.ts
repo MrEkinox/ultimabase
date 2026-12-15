@@ -225,6 +225,35 @@ const partialKey = (to: Schema): string =>
 		parseSnapshot(migrations.snapshot(to)).tables['seat']?.partialUniques ?? {},
 	).join()
 
+/** A link unique by source and medium, missing mediums equal or not (D-450). */
+const link = (equal: boolean, where?: IndexWhere, lower = false): Schema => ({
+	models: [
+		{
+			name: 'Link',
+			fields: [
+				scalar('source', 'string'),
+				scalar('medium', 'string', { optional: true }),
+				scalar('live', 'boolean'),
+			],
+			indexes: [
+				{
+					fields: ['source', 'medium'],
+					unique: true,
+					contains: false,
+					...(equal ? { nulls: 'equal' as const } : {}),
+					...(where === undefined ? {} : { where }),
+					...(lower ? { mode: 'insensitive' as const } : {}),
+				},
+			],
+		},
+	],
+})
+const insertLink = (source: string, medium = 'null') =>
+	query(
+		inSchema(schema),
+		`insert into link values (gen_random_uuid(), now(), now(), '${source}', ${medium}, true)`,
+	)
+
 /** A post whose sizes are a list among `values` (D-127). */
 const sizes = (values: readonly string[]): Schema => ({
 	models: [
@@ -1177,6 +1206,83 @@ describe('a sync on postgres()', () => {
 				tables: { seat: { ...tables['seat'], partialUniques } },
 			}
 			expect(() => migrations.plan(broken, seat(open))).toThrow(
+				'The schema snapshot is not one postgres() wrote.',
+			)
+		}
+	})
+
+	it('adds and drops a unique key whose missing values are equal, refused over rows that share them (D-450)', async () => {
+		await sync(undefined, link(false))
+		await insertLink('news')
+		await insertLink('news')
+		const key = 'link_source_medium_nulls_key'
+		const added = `create unique index "${key}" on "link" ("source", "medium") nulls not distinct`
+		const plan = migrations.plan(migrations.snapshot(link(false)), link(true))
+		expect(plan.map(({ sql }) => sql)).toStrictEqual([
+			'alter table "link" drop constraint "link_source_medium_key"',
+			added,
+		])
+		expect(plan[1]).toStrictEqual({
+			sql: added,
+			model: 'Link',
+			does: 'added a unique key whose missing values are equal on source, medium',
+			tries:
+				'a unique key on Link (source, medium) whose missing values are equal fails when two rows share its values, missing ones included',
+		})
+		await expect(sync(link(false), link(true))).rejects.toMatchObject({
+			name: 'MigrationFailed',
+			at: added,
+		})
+		await query(inSchema(schema), `delete from link where medium is null`)
+		await insertLink('news')
+		await sync(link(false), link(true))
+		await expect(insertLink('news')).rejects.toThrow(key)
+		await insertLink('news', `'mail'`)
+		await expect(insertLink('news', `'mail'`)).rejects.toThrow(key)
+		const { tables } = parseSnapshot(migrations.snapshot(link(true)))
+		expect(tables['link']?.equalUniques).toStrictEqual({
+			[key]: { columns: ['source', 'medium'] },
+		})
+		expect(tables['link']?.uniques).toStrictEqual({})
+		const { snapshot } = (await migrations.stored()) ?? {}
+		expect(migrations.plan(snapshot, link(true))).toStrictEqual([])
+		const dropped = await sync(link(true), link(false))
+		expect(changes(dropped)).toStrictEqual([
+			'Link: dropped the unique key whose missing values are equal on source, medium',
+			'Link: added a unique key on source, medium',
+		])
+		await expect(insertLink('news')).resolves.toBeDefined()
+	})
+
+	it('keeps a partial, case-insensitive key whose missing values are equal, and refuses a broken one (D-450)', async () => {
+		const live: IndexWhere = { live: { equals: true } }
+		const to = link(true, live, true)
+		const created = await sync(undefined, to)
+		const [key = ''] = Object.keys(
+			parseSnapshot(migrations.snapshot(to)).tables['link']?.equalUniques ?? {},
+		)
+		expect(key).toMatch(/^link_source_medium_lower_[0-9a-f]{8}_nulls_key$/)
+		expect(created.map(({ sql }) => sql)).toContain(
+			`create unique index "${key}" on "link" (lower("source" collate "default"), lower("medium" collate "default")) nulls not distinct where "live" = true`,
+		)
+		await insertLink('news')
+		await expect(insertLink('NEWS')).rejects.toThrow(key)
+		const written = migrations.snapshot(to)
+		expect(parseSnapshot(written)).toStrictEqual(written)
+		expect(JSON.stringify(migrations.snapshot(link(false)))).not.toContain(
+			'equalUniques',
+		)
+		const { tables } = parseSnapshot(written)
+		for (const equalUniques of [
+			{ k: { columns: ['source'], where: 1 } },
+			{ k: { columns: ['source'], lower: false } },
+			{ k: {} },
+		]) {
+			const broken = {
+				postgres: 1,
+				tables: { link: { ...tables['link'], equalUniques } },
+			}
+			expect(() => migrations.plan(broken, to)).toThrow(
 				'The schema snapshot is not one postgres() wrote.',
 			)
 		}

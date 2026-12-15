@@ -47,6 +47,8 @@ export type TableSnapshot = {
 	readonly lowerUniques?: { readonly [name: string]: string[] }
 	/** The partial keys, absent when none (D-215). */
 	readonly partialUniques?: { readonly [name: string]: PartialUnique }
+	/** The keys whose missing values are equal, absent when none (D-450). */
+	readonly equalUniques?: { readonly [name: string]: EqualUnique }
 }
 
 /** A partial key: its columns, lowered or not, and the rows it keeps. */
@@ -54,6 +56,11 @@ export type PartialUnique = {
 	readonly columns: string[]
 	readonly where: string
 	readonly lower?: true
+}
+
+/** A key whose missing values are equal: a partial key's, `where` optional. */
+export type EqualUnique = Omit<PartialUnique, 'where'> & {
+	readonly where?: string
 }
 
 export type Search = {
@@ -97,6 +104,7 @@ type Building = {
 	search: Search | null
 	lowerUniques?: Record<string, string[]>
 	partialUniques?: Record<string, PartialUnique>
+	equalUniques?: Record<string, EqualUnique>
 }
 
 type Claim = (name: string, what: string) => string
@@ -287,10 +295,17 @@ export function snapshotOf(catalog: Catalog): Snapshot {
 			building.checks[claims.schema(name, what)] = check
 		}
 		const [, ...uniques] = table.uniques
-		for (const { name, fields, lower, where } of uniques) {
+		for (const { name, fields, lower, where, equal } of uniques) {
 			const key = `unique key on ${on(model, fields)}`
 			const columns = fields.map((given) => catalog.column(table, given))
-			if (where !== undefined) {
+			if (equal === true) {
+				const claimed = schema(name, `the ${key}, nulls equal`)
+				;(building.equalUniques ??= {})[claimed] = {
+					columns,
+					...(where === undefined ? {} : { where }),
+					...(lower === undefined ? {} : { lower }),
+				}
+			} else if (where !== undefined) {
 				const claimed = schema(name, `the partial ${key}`)
 				;(building.partialUniques ??= {})[claimed] = {
 					columns,
