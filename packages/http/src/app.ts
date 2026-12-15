@@ -14,6 +14,7 @@ import type { Caller, ErrorCode, Logger } from 'ultimabase'
 import { isLocalHost, PublicError, Refused } from 'ultimabase'
 import { logFailure } from 'ultimabase/internal'
 import { isOwnOrigin } from './address.ts'
+import { chain } from './chain.ts'
 import type { Limiter, RateLimit } from './limit.ts'
 import { tooMany } from './limit.ts'
 import type { Probes } from './probes.ts'
@@ -259,89 +260,32 @@ export function appOf(
 	const allows = allowing(options)
 	const maxSize = bodyLimitOf(options.bodyLimit)
 	const app = new Hono<HttpEnv>({ getPath: pathOf })
-	// A response may hold the caller's data: no cache keeps one, errors
-	// included, unless its route says otherwise (D-106).
-	app.use(async (c, next) => {
-		await next()
-		if (!c.res.headers.has('cache-control'))
-			stamp(c, 'cache-control', 'no-store')
-	})
-	// Each request once answered, outside production (D-108).
-	if (local) {
-		app.use(async (c, next) => {
-			const began = performance.now()
-			await next()
-			const ms = Math.round(performance.now() - began)
-			logger.info(`${c.req.method} ${c.req.path} ${c.res.status} ${ms}ms`)
-		})
-	}
-	// Hono's `onError` receives only an `Error`; any other value thrown ends
-	// here, answered as one.
-	app.use(async (c, next) => {
+	// The server's own middlewares are two, named: a tracer that makes a span
+	// of each middleware, as Sentry does, tells them apart (D-451).
+	app.use(async function ultimabaseResponse(c, next) {
+		const began = performance.now()
+		// Hono's `onError` receives only an `Error`; any other value thrown
+		// ends here, answered as one.
 		try {
 			await next()
 		} catch (error) {
 			c.res = failed(error, c, logger)
 		}
+		// Each request once answered, outside production (D-108).
+		if (local) {
+			const ms = Math.round(performance.now() - began)
+			logger.info(`${c.req.method} ${c.req.path} ${c.res.status} ${ms}ms`)
+		}
+		// A response may hold the caller's data: no cache keeps one, errors
+		// included, unless its route says otherwise (D-106).
+		if (!c.res.headers.has('cache-control'))
+			stamp(c, 'cache-control', 'no-store')
 	})
 	// Before CORS and the caller: a probe reads neither (D-204).
 	app.route('/', probeRoutes(probes, logger))
 	const allowed = (origin: string) => (allows(origin) ? origin : null)
 	// Allowed origins send cookies (D-112); a browser keeps a preflight 10 min (D-348).
 	const preflight = cors({ origin: allowed, credentials: true, maxAge: 600 })
-	app.use(async (c, next) => {
-		// Hono's `cors` answers every OPTIONS: a route's own runs, unless the
-		// request is a preflight.
-		if (
-			c.req.method === 'OPTIONS' &&
-			c.req.header('access-control-request-method') !== undefined
-		) {
-			return preflight(c, next)
-		}
-		await next()
-		const origin = allowed(c.req.header('origin') ?? '')
-		if (origin !== null) {
-			stamp(c, 'access-control-allow-origin', origin)
-			stamp(c, 'access-control-allow-credentials', 'true')
-		}
-		stamp(c, 'vary', 'Origin', true)
-	})
-	// Before the gates and the caller: a flood reads no session (D-218).
-	app.use(async (c, next) => {
-		const wait = await rateLimit(c.req.raw, addressOf(c.env))
-		return wait === undefined ? next() : tooMany(wait)
-	})
-	// The plugins' gates, as maintenance: a refusal keeps CORS's headers, so
-	// that a browser reads it (D-205).
-	app.use(async (c, next) => {
-		const gated = await answer(gates, c.req.raw)
-		return gated ?? next()
-	})
-	// A browser sends a form to any site, with that site's cookies, and no
-	// CORS check stops it: a form from a browser, which names its origin or
-	// its site, or with cookies, comes from an allowed origin (D-106). Without
-	// cookies, another site's form would sign its visitor in to its own
-	// account. A webhook sends neither header, nor cookies.
-	app.use(async (c, next) => {
-		const origin = c.req.header('origin')
-		const site = c.req.header('sec-fetch-site')
-		if (
-			!safe.has(c.req.method) &&
-			form.test(c.req.header('content-type') ?? 'text/plain') &&
-			(c.req.header('cookie') !== undefined ||
-				origin !== undefined ||
-				site !== undefined) &&
-			site !== 'same-origin' &&
-			!isOwnOrigin(origin ?? '', c.req.url) &&
-			allowed(origin ?? '') === null
-		) {
-			throw new PublicError(
-				'ACCESS_DENIED',
-				'A form from another origin is refused.',
-			)
-		}
-		await next()
-	})
 	const tooLarge = (c: Context) =>
 		c.json(
 			{
@@ -359,24 +303,81 @@ export function appOf(
 			if (method !== 'ALL') unlimited.on(method, path, (c) => c.body(null))
 		}
 	}
-	app.use(async (c, next) => {
-		if (c.req.method === 'GET' || c.req.method === 'HEAD') return next()
-		const [matched] = unlimited.router.match(c.req.method, c.req.path)
-		if (matched.length > 0) return next()
-		// Hono's limit opens the body to read this header.
-		const declared = c.req.header('content-length')
-		if (
-			declared === undefined ||
-			c.req.header('transfer-encoding') !== undefined
-		) {
-			return limit(c, next)
-		}
-		return Number(declared) > maxSize ? tooLarge(c) : next()
-	})
-	app.use(async (c, next) => {
-		hold(c, await identify(c.req.raw), addressOf(c.env))
-		await next()
-	})
+	app.use(
+		chain(
+			'ultimabaseRequest',
+			(error, c) => failed(error, c, logger),
+			async (c, next) => {
+				// Hono's `cors` answers every OPTIONS: a route's own runs, unless
+				// the request is a preflight.
+				if (
+					c.req.method === 'OPTIONS' &&
+					c.req.header('access-control-request-method') !== undefined
+				) {
+					return preflight(c, next)
+				}
+				await next()
+				const origin = allowed(c.req.header('origin') ?? '')
+				if (origin !== null) {
+					stamp(c, 'access-control-allow-origin', origin)
+					stamp(c, 'access-control-allow-credentials', 'true')
+				}
+				stamp(c, 'vary', 'Origin', true)
+			},
+			// Before the gates and the caller: a flood reads no session (D-218).
+			async (c, next) => {
+				const wait = await rateLimit(c.req.raw, addressOf(c.env))
+				return wait === undefined ? next() : tooMany(wait)
+			},
+			// The plugins' gates, as maintenance: a refusal keeps CORS's
+			// headers, so that a browser reads it (D-205).
+			async (c, next) => (await answer(gates, c.req.raw)) ?? next(),
+			// A browser sends a form to any site, with that site's cookies, and
+			// no CORS check stops it: a form from a browser, which names its
+			// origin or its site, or with cookies, comes from an allowed origin
+			// (D-106). Without cookies, another site's form would sign its
+			// visitor in to its own account. A webhook sends neither header,
+			// nor cookies.
+			async (c, next) => {
+				const origin = c.req.header('origin')
+				const site = c.req.header('sec-fetch-site')
+				if (
+					!safe.has(c.req.method) &&
+					form.test(c.req.header('content-type') ?? 'text/plain') &&
+					(c.req.header('cookie') !== undefined ||
+						origin !== undefined ||
+						site !== undefined) &&
+					site !== 'same-origin' &&
+					!isOwnOrigin(origin ?? '', c.req.url) &&
+					allowed(origin ?? '') === null
+				) {
+					throw new PublicError(
+						'ACCESS_DENIED',
+						'A form from another origin is refused.',
+					)
+				}
+				await next()
+			},
+			async (c, next) => {
+				if (c.req.method === 'GET' || c.req.method === 'HEAD') return next()
+				const [matched] = unlimited.router.match(c.req.method, c.req.path)
+				if (matched.length > 0) return next()
+				// Hono's limit opens the body to read this header.
+				const declared = c.req.header('content-length')
+				if (
+					declared === undefined ||
+					c.req.header('transfer-encoding') !== undefined
+				) {
+					return limit(c, next)
+				}
+				return Number(declared) > maxSize ? tooLarge(c) : next()
+			},
+			async (c, next) => {
+				hold(c, await identify(c.req.raw), addressOf(c.env))
+				await next()
+			},
+		),
+	)
 	for (const routes of [
 		...(options.routes ?? []),
 		...mounted.map((mount) => mount.routes),

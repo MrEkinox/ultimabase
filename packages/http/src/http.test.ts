@@ -5,9 +5,10 @@
 import { createServer, IncomingMessage } from 'node:http'
 import { connect, Socket } from 'node:net'
 import type { Context } from 'hono'
+import { Hono } from 'hono'
 import { streamSSE } from 'hono/streaming'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { Logger, PluginTypes } from 'ultimabase'
+import type { Caller, Logger, PluginTypes } from 'ultimabase'
 import {
 	defineApp,
 	defineModel,
@@ -19,6 +20,7 @@ import {
 import type { HttpApi, HttpEnv, Routes } from './index.ts'
 import { clientOf, httpPlugin, routes } from './index.ts'
 import { addresses, sourceOf } from './address.ts'
+import { appOf } from './app.ts'
 import {
 	bodyLimitOf,
 	shutdown,
@@ -1360,5 +1362,60 @@ describe('the reset route (D-188)', () => {
 		const missing = await reset(url)
 		expect(missing.status).toBe(404)
 		expect(await missing.json()).toMatchObject({ code: 'NOT_FOUND' })
+	})
+})
+
+const traced = (identify: () => Promise<Caller>) =>
+	appOf(
+		{},
+		[
+			{
+				routes: routes().get('/notes', (c) => c.text('notes')),
+				bodyLimit: true,
+			},
+		],
+		{
+			probes: { started: true, stopping: false, checks: [] },
+			gates: [],
+			rateLimit: async () => undefined,
+			addressOf: () => '',
+		},
+		identify,
+		recorder([]),
+	)
+
+describe('the middlewares a tracer sees (D-451)', () => {
+	it('are the server’s two, named, before a mounted route', () => {
+		const app = traced(async () => ({ kind: 'anonymous' }))
+		const [matched] = app.router.match('GET', '/notes')
+		expect(matched.map(([[handler]]) => handler.name)).toStrictEqual([
+			'ultimabaseResponse',
+			'ultimabaseRequest',
+			'',
+		])
+	})
+
+	it('leave a failed step’s error on the context, where Sentry reads it', async () => {
+		const down = new Error('The sessions are down.')
+		let seen: Error | undefined
+		const app = new Hono()
+			.use(async (c, next) => {
+				await next()
+				seen = c.error
+			})
+			.route(
+				'/',
+				traced(async () => {
+					throw down
+				}),
+			)
+		const response = await app.request('/notes', {
+			headers: { origin: 'http://localhost:5173' },
+		})
+		expect(response.status).toBe(500)
+		expect(response.headers.get('access-control-allow-origin')).toBe(
+			'http://localhost:5173',
+		)
+		expect(seen).toBe(down)
 	})
 })

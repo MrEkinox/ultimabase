@@ -4556,7 +4556,7 @@ npx ultimabase reset --force
 
 ## D-106: `httpPlugin()`, its Hono routes and the caller they read
 
-Amended by D-153, D-166, D-204, D-205, D-223 and D-348.
+Amended by D-153, D-166, D-204, D-205, D-223, D-348 and D-451.
 
 Choice: completes D-27, D-49, D-59 and D-66.
 
@@ -27529,3 +27529,58 @@ indexes: [
 	},
 ]
 ```
+
+## D-451: The server's middlewares are two, named; `routes()` adds none
+
+Choice: amends D-106 point 1.
+
+1. The server `httpPlugin` starts registers two Hono middlewares, named
+   functions. `ultimabaseResponse`, before the probes (D-204), answers a
+   value thrown that is not an `Error`, logs the request outside
+   production (D-108) and sets `no-store` (D-106). `ultimabaseRequest`,
+   after them, runs CORS (D-112, D-348), the rate limit (D-218), the gates
+   (D-205), the refusal of forms from other origins (D-106), the body limit
+   (D-153) and the caller, in this order, as before.
+2. An `Error` one of these steps throws is answered where it is thrown, as
+   Hono's `onError` would, and left on `c.error`, where Sentry reads it: the
+   steps before it still read the answer, so CORS stamps a refusal.
+3. `routes()` registers no middleware. Mounted, its routes read the
+   server's caller. Requested alone, as `routes().request(…)`, its `fetch`
+   holds the anonymous caller before them. Its own `notFound` is not used
+   alone either, as on the server.
+4. The Sentry page shows how to leave the two spans out, keeping the
+   application's own middlewares:
+   `ignoreSpans: [{ op: 'middleware', name: /^ultimabase/ }]`.
+
+```ts
+// Before: Sentry's Hono integration names a span after its middleware's
+// function. A server with four `routes()` mounted shows, in each
+// request's trace, twelve spans named `<anonymous>`, each as long as the
+// request.
+// After: two, `ultimabaseResponse` and `ultimabaseRequest`; none with this
+// `ignoreSpans`.
+Sentry.init({
+	dsn: process.env['SENTRY_DSN'],
+	tracesSampleRate: 0.1,
+	ignoreSpans: [{ op: 'middleware', name: /^ultimabase/ }],
+})
+```
+
+Why: issue #458. In a week of an application's production, the
+`middleware` spans were about twenty times as many as the next kind, and
+could not be told apart: the server's eight middlewares were anonymous
+arrows, and each mounted `routes()` added one more, which ran on every
+request the server answered and did nothing there, the caller being
+already held. Naming the middlewares tells them apart; merging them, and
+removing those of `routes()`, also removes the spans and the matching.
+
+Rejected:
+
+- One named middleware per step, as the issue proposed (`cors`,
+  `bodyLimit`, …): eight spans per request, each as long as the request,
+  so their names tell where a request went, not where its time went.
+- One middleware for all: the probes run between the two, and read neither
+  the caller nor CORS (D-204).
+- `@ultimabase/sentry` leaving the spans out by default: the application
+  calls `Sentry.init`, so the plugin would have to filter a client it did
+  not configure, and a span the application asked for would be missing.
