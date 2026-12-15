@@ -137,11 +137,11 @@ export const shareNote = defineFunction({
 			)
 		}
 		const where = { name: input.role }
-		const role = await Role.findUnique({ where }, { as: master })
+		const role = await Role.findUnique({ where }, asMaster)
 		if (role === null) throw new PublicError('NOT_FOUND', 'No such role.')
 		// Only Master writes an ACL, once the function has checked the caller.
 		const data = { acl: note.acl.allowRole(role, 'read') }
-		return Note.update({ where: { id: note.id }, data }, { as: master })
+		return Note.update({ where: { id: note.id }, data }, asMaster)
 	},
 }).with({ access: isAuthenticated })
 ```
@@ -226,13 +226,12 @@ mutation {
 }
 ```
 
-Master can. The tests write `as` for `{ as: master }`. Here it writes the JSON
-form; `new ACL()` builds the other, as [the class](#the-acl-class) shows:
+Master can. Here it writes the JSON form; `new ACL()` builds the other, as [the class](#the-acl-class) shows:
 
 ```ts title="src/app.test.ts"
 const note = await Note.create(
 	{ data: { title: 'News', acl: { read: ['*'], write: [] } } },
-	as,
+	asMaster,
 )
 expect(note.acl.publicCan('read')).toBe(true)
 ```

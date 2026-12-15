@@ -406,7 +406,7 @@ const csv = new Blob(['\uFEFFitem,price\r\ntea,3\r\n'], { type: 'text/csv' })
 const upload = { for: 'Post.attachments', name: 'prices.csv', as: master }
 const { id } = await files.upload(csv, upload)
 const data = { title: 'Prices', attachments: [id] }
-const { attachments } = await Post.create({ data }, { as: master })
+const { attachments } = await Post.create({ data }, asMaster)
 // Stored without them: 17 bytes.
 expect(attachments[0]?.size).toBe(17)
 ```
@@ -478,9 +478,8 @@ without `as`, it uploads as a visitor. `files.check()` compares the storage
 with the database:
 
 ```ts title="src/app.test.ts"
-const as = { as: master }
 const { id } = await files.upload(png, { for: 'Post.cover', name: 'a.png' })
-const post = await Post.create({ data: { title: 'Hi', cover: id } }, as)
+const post = await Post.create({ data: { title: 'Hi', cover: id } }, asMaster)
 expect(post.cover?.inline.size).toEqual({ width: 1, height: 1 })
 // The earlier tests' objects outlive their database, which each test
 // resets: they have no row, and `delete: true` deletes them.
@@ -509,7 +508,7 @@ const { id } = await files.copy(notes, {
 	as: master,
 })
 const kept = { title: 'Kept', attachments: [id] }
-const { attachments } = await Post.create({ data: kept }, as)
+const { attachments } = await Post.create({ data: kept }, asMaster)
 ```
 
 - The copy runs the field's rules: `maxSize`, `accept`, `check` with the
@@ -522,7 +521,7 @@ const { attachments } = await Post.create({ data: kept }, as)
 - A storage of your own implements `get(key)` and `copy(from, to)`.
 
 A key added to `inline` or `variants` reads `null` for the files stored before
-it. `files.refresh(field, { as: master })` fills it after the deploy that adds
+it. `files.refresh(field, asMaster)` fills it after the deploy that adds
 it:
 
 ```ts title="src/app.test.ts"

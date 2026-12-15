@@ -155,6 +155,11 @@ stack.
 
 ## Check before a deploy
 
+`migrate check` reads the migration files and the models, never the
+database, and exits 1 with the refusal a deploy would print, or when the
+models changed without a migration: a pull request's checks can run it.
+See [Merge a branch](/docs/postgres#merge-a-branch).
+
 `migrate status` lists the migrations a deploy would apply, and exits 1
 when there is one: a release step can run it to know whether a deploy has
 work to do.
@@ -294,6 +299,7 @@ read the client's real address, which shows that the platform writes it.
 
 | Command                     | Effect                                                                                           |
 | --------------------------- | ------------------------------------------------------------------------------------------------ |
+| `ultimabase migrate check`  | Checks the migrations against the models, without the database; exits 1 on a refusal.            |
 | `ultimabase migrate deploy` | Applies the pending migrations, in order; exits 1 on the first that fails.                       |
 | `ultimabase migrate status` | Lists the pending migrations; exits 1 if there is one.                                           |
 | `ultimabase start`          | Starts the application, with `NODE_ENV` set to `production` when unset; exits 1 when it refuses. |

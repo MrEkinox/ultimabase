@@ -79,12 +79,12 @@ A route reads its caller, as GraphQL and REST do, and acts as it. This
 route reads an order as the client who calls it, and throws `NOT_FOUND` for
 an order that is not there.
 
-The test writes an order of 30, as Master (`M` is `{ as: master }`), then
+The test writes an order of 30, as Master, then
 calls the route without the server, inside the application
 [`testApplication`](#testing-a-route) starts:
 
 ```ts title="src/app.test.ts"
-const order = await Order.create({ data: { total: 30 } }, M)
+const order = await Order.create({ data: { total: 30 } }, asMaster)
 const response = await shop.request(`/orders/${order.id}/receipt`)
 expect(await response.text()).toBe(`Order ${order.id}: 30 EUR, due.`)
 ```
@@ -218,12 +218,9 @@ payments.post('/webhooks/payment', validate('json', paid), async (c) => {
 		// An event sent again finds its row: it changes nothing. Sent twice at
 		// once, the second create breaks the unique id and fails, so the
 		// provider sends it again.
-		if (await PaymentEvent.findUnique({ where }, { as: master })) return
-		await PaymentEvent.create({ data: { event } }, { as: master })
-		await Order.update(
-			{ where: { id: order }, data: { paid: true } },
-			{ as: master },
-		)
+		if (await PaymentEvent.findUnique({ where }, asMaster)) return
+		await PaymentEvent.create({ data: { event } }, asMaster)
+		await Order.update({ where: { id: order }, data: { paid: true } }, asMaster)
 		// Enqueued in the transaction: the receipt is sent once, if it commits.
 		await sendReceipt.enqueue({ order })
 	})
@@ -335,7 +332,7 @@ export const sendReceipt = defineJob({
 	input: z.object({ order: z.string() }),
 	run: async ({ input }) => {
 		const where = { id: input.order }
-		const order = await Order.findUniqueOrThrow({ where }, { as: master })
+		const order = await Order.findUniqueOrThrow({ where }, asMaster)
 		sendEmail(`Order ${order.id} is paid: ${order.total} EUR.`)
 	},
 })
@@ -344,7 +341,7 @@ export const sendReceipt = defineJob({
 The provider sends the same event twice, and one receipt is sent:
 
 ```ts title="src/app.test.ts"
-const order = await Order.create({ data: { total: 30 } }, M)
+const order = await Order.create({ data: { total: 30 } }, asMaster)
 const body = JSON.stringify({ event: 'evt_1', order: order.id, amount: 30 })
 const signed = createHmac('sha256', 'dev-secret').update(body).digest('hex')
 const headers = { 'content-type': 'application/json', 'x-signature': signed }

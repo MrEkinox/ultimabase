@@ -1,5 +1,30 @@
 # @ultimabase/auth
 
+## 1.3.0
+
+### Patch Changes
+
+- 472467d: The caller's user, and the `user` that `onSignIn` receives, are read with their stored fields only, as their type says. A default virtual of the user model ran on every caller built from a session, and the models it read joined the caller's recording: a write to one of them rebuilt every signed-in caller and restarted their live queries.
+- Updated dependencies [6927cb2]
+- Updated dependencies [581f209]
+- Updated dependencies [581f209]
+- Updated dependencies [9331864]
+- Updated dependencies [581f209]
+- Updated dependencies [472467d]
+- Updated dependencies [dcfa03b]
+- Updated dependencies [472467d]
+- Updated dependencies [aad3eeb]
+- Updated dependencies [472467d]
+- Updated dependencies [581f209]
+- Updated dependencies [527f6a2]
+- Updated dependencies [3d11c36]
+- Updated dependencies [581f209]
+- Updated dependencies [581f209]
+- Updated dependencies [581f209]
+- Updated dependencies [472467d]
+  - ultimabase@1.3.0
+  - @ultimabase/http@1.3.0
+
 ## 1.2.0
 
 ### Patch Changes

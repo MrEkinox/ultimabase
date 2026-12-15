@@ -11,7 +11,7 @@ Master. Each rule is a plain function that returns `true` or `false`:
 ```ts title="src/models.ts"
 import { graphql } from '@ultimabase/graphql'
 import { allOf, allow, anyOf, defineModel } from 'ultimabase'
-import type { Caller } from 'ultimabase'
+import type { Caller, CallerRule } from 'ultimabase'
 
 // A comment: everyone reads, and only a signed-in user creates; no one
 // updates or deletes, as a missing key is closed.
@@ -201,10 +201,14 @@ await expect(
 `record.id` typed and the other fields as `unknown` otherwise.
 
 ```ts title="src/models.ts"
-// The author's notes: other readers get the article without them.
+// The author's and the editors' notes: other readers get the article
+// without them.
 notes: f.string({ optional: true }).with<{ authorId: string }>({
 	access: {
-		read: ({ caller, record }) => record.authorId === userId(caller),
+		read: anyOf(
+			({ caller, record }) => record.authorId === userId(caller),
+			allow.caller(isEditor),
+		),
 	},
 }),
 ```
@@ -229,6 +233,25 @@ await expect(
 	message:
 		'where.notes: Article.notes has a read rule; only Master filters on it.',
 })
+```
+
+A rule that reads only the caller, marked with `allow.caller`, opens the
+field to the callers it allows. It runs once per query, alone or inside an
+`anyOf`: when it holds, the caller reads every row's value and filters, sorts
+and groups on the field. An editor reads every article's notes:
+
+```ts title="src/models.ts"
+// A rule on the caller alone: who edits the newsroom.
+const editors = new Set(['lin'])
+const isEditor: CallerRule = ({ caller }) => editors.has(userId(caller) ?? '')
+```
+
+```ts title="src/app.test.ts"
+// The editors' rule opens the field to them: they read it and filter on it.
+const where = { notes: { contains: 'E' } }
+expect(await Article.findMany({ where, select: { notes: true } }, lin)).toEqual(
+	[{ notes: 'Embargo.' }],
+)
 ```
 
 - `allow.private` leaves the field to Master: the transports leave it out of
@@ -327,7 +350,7 @@ await Project.update(
 		where: { id: project.id },
 		data: { members: { disconnect: [{ id: graceId }] } },
 	},
-	{ as: master },
+	asMaster,
 )
 expect(await Task.count({}, grace)).toBe(0)
 ```
@@ -416,7 +439,8 @@ takes as its second argument, a `PublicError`, or `ACCESS_DENIED` without one.
 
 ## Master
 
-Master skips every rule. Server code passes `{ as: master }`. A transport acts
+Master skips every rule. Server code passes `asMaster`, from `ultimabase`,
+which is `{ as: master }`. A transport acts
 as Master only with the master key (see [HTTP](/docs/next/http)), and in
 production only with a key written `{ key, production: true }` (see
 [Deploy](/docs/next/deploy)). Ada cannot feature an article; Master can:
@@ -428,13 +452,13 @@ await expect(
 ).rejects.toMatchObject({ code: 'ACCESS_DENIED' })
 const featured = await Article.update(
 	{ where: { id: draft.id }, data: { featured: true } },
-	{ as: master },
+	asMaster,
 )
 expect(featured.featured).toBe(true)
 ```
 
 A function or a hook receives the `caller` it runs for: `{ as: caller }` runs
-the rules for that caller, `{ as: master }` acts as the server. `allow.readOnly` is no read
+the rules for that caller, `asMaster` acts as the server. `allow.readOnly` is no read
 rule, so the author filters on `featured`:
 
 ```ts title="src/app.test.ts"
@@ -501,9 +525,9 @@ is planned again when a role, an ACL or a session changes
 
 - The logger receives the details of a refused write, and the caller's id.
 - `updateMany` and `deleteMany` run the write rules on each row.
-- A read rule on a field makes it optional in the rows a query returns, in a
-  `select` or an `include` too: `notes` reads `string | undefined`. A hook's
-  or a rule's `record` still has every field.
+- A read rule on a field, a virtual or a view included, makes it optional in
+  the rows a query returns, in a `select` or an `include` too: `notes` reads
+  `string | undefined`. A hook's or a rule's `record` still has every field.
 - A group's write filter goes through the same relations as a read rule's. It
   is checked in the write's own statement, or by one count per filter in its
   transaction.
@@ -549,13 +573,14 @@ User } }` types `caller.user` as the user model's row: see
 
 ### Rules
 
-| Rule              | Effect                                                                           |
-| ----------------- | -------------------------------------------------------------------------------- |
-| `allow.public`    | Everyone.                                                                        |
-| `allow.readOnly`  | Everyone reads; nobody but Master writes.                                        |
-| `allow.private`   | Nobody but Master.                                                               |
-| `anyOf(...rules)` | True when one rule is; the filters joined with `OR`, refused as `ACCESS_DENIED`. |
-| `allOf(...rules)` | True when every rule is; each filter checked alone, with its own error.          |
+| Rule                 | Effect                                                                           |
+| -------------------- | -------------------------------------------------------------------------------- |
+| `allow.public`       | Everyone.                                                                        |
+| `allow.readOnly`     | Everyone reads; nobody but Master writes.                                        |
+| `allow.private`      | Nobody but Master.                                                               |
+| `anyOf(...rules)`    | True when one rule is; the filters joined with `OR`, refused as `ACCESS_DENIED`. |
+| `allOf(...rules)`    | True when every rule is; each filter checked alone, with its own error.          |
+| `allow.caller(rule)` | A rule of the caller alone; on a field, when it holds, the caller filters on it. |
 
 ### Errors
 

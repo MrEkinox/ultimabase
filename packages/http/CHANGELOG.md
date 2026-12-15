@@ -1,5 +1,32 @@
 # @ultimabase/http
 
+## 1.3.0
+
+### Patch Changes
+
+- dcfa03b: The server's middlewares are two named functions, `ultimabaseResponse` and
+  `ultimabaseRequest`, instead of eight anonymous ones, and a mounted `routes()`
+  no longer adds one that ran on every request: Sentry's Hono integration
+  showed about 13 spans named `<anonymous>` per request, it now shows two that
+  `ignoreSpans: [{ op: 'middleware', name: /^ultimabase/ }]` leaves out (D-451).
+- 472467d: A json field whose schema's JSON Schema export fails, as zod's does for one `id` given to two schemas, is still served as `JSON`, and startup now warns with the reason: `Audit.details: Duplicate schema id "Role" detected during JSON Schema conversion. … Its transports serve it as JSON.` A schema without an export stays `JSON` without a word. A schema's export error no longer ends with two periods.
+- 3d11c36: `routes()` used alone, as in `routes().request('/notes')`, builds the application that holds the anonymous caller once instead of on each request, and again only when a route or an error handler is added: a request costs about 0.03 ms instead of 0.26 ms with 40 routes.
+- Updated dependencies [6927cb2]
+- Updated dependencies [581f209]
+- Updated dependencies [581f209]
+- Updated dependencies [9331864]
+- Updated dependencies [581f209]
+- Updated dependencies [472467d]
+- Updated dependencies [aad3eeb]
+- Updated dependencies [472467d]
+- Updated dependencies [581f209]
+- Updated dependencies [527f6a2]
+- Updated dependencies [581f209]
+- Updated dependencies [581f209]
+- Updated dependencies [581f209]
+- Updated dependencies [472467d]
+  - ultimabase@1.3.0
+
 ## 1.2.0
 
 ### Patch Changes

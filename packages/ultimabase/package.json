@@ -1,6 +1,6 @@
 {
 	"name": "ultimabase",
-	"version": "1.2.0",
+	"version": "1.3.0",
 	"description": "Your data model, a working backend: TypeScript models with one access rule each, enforced over GraphQL, REST and your server code, on your own PostgreSQL.",
 	"keywords": [
 		"ultimabase",

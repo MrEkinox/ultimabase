@@ -1,6 +1,6 @@
 {
 	"name": "@ultimabase/testing",
-	"version": "1.2.0",
+	"version": "1.3.0",
 	"description": "Test helpers for UltimaBase applications, plugins and adapters.",
 	"keywords": [
 		"ultimabase",
@@ -38,7 +38,7 @@
 		}
 	},
 	"peerDependencies": {
-		"ultimabase": "^1.2.0",
+		"ultimabase": "^1.3.0",
 		"vitest": "^5.0.5"
 	},
 	"devDependencies": {

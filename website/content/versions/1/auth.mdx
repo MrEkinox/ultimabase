@@ -19,11 +19,17 @@ import { defineUser, isAuthenticated, isSelf } from '@ultimabase/auth'
 import { graphql } from '@ultimabase/graphql'
 import { password } from '@ultimabase/password'
 import { allow } from 'ultimabase'
+import type { CallerRule } from 'ultimabase'
 import { Post } from './models.ts'
+
+// A rule on the caller alone, typed: the model it goes in reads it.
+const isEditor: CallerRule = ({ caller }) =>
+	caller.kind === 'user' && caller.user.editor
 
 export const User = defineUser({
 	name: 'User',
-	use: [graphql(), password()],
+	// The editors read every user's email, and search by it.
+	use: [graphql(), password({ readEmail: isEditor })],
 	fields: (f) => ({
 		name: f.string(),
 		// Only the server makes an editor: no client writes this field.
@@ -213,15 +219,17 @@ and records every sign-in:
 ```ts title="src/moderation.ts"
 // Runs before any session opens, after the password was checked.
 export async function onSignIn({ user, client, method }: SignIn) {
-	const as = { as: master }
-	const ban = await Ban.findUnique({ where: { userId: user.id } }, as)
+	const ban = await Ban.findUnique({ where: { userId: user.id } }, asMaster)
 	if (ban !== null && (ban.until === null || ban.until > new Date())) {
 		throw new PublicError('ACCOUNT_BANNED', 'This account is banned.', {
 			details: { until: ban.until?.toISOString() ?? null },
 		})
 	}
 	const address = client?.address ?? ''
-	await SignInRecord.create({ data: { userId: user.id, address, method } }, as)
+	await SignInRecord.create(
+		{ data: { userId: user.id, address, method } },
+		asMaster,
+	)
 }
 ```
 
@@ -233,9 +241,9 @@ A ban also ends the sessions already open, which `onSignIn` does not check:
 ```ts title="src/moderation.test.ts"
 const until = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
 await transaction(async () => {
-	await Ban.create({ data: { userId: user.id, until } }, as)
+	await Ban.create({ data: { userId: user.id, until } }, asMaster)
 	// Ends the sessions already open; onSignIn refuses the next ones.
-	await User.revokeSessions({ id: user.id }, as)
+	await User.revokeSessions({ id: user.id }, asMaster)
 })
 ```
 
@@ -249,12 +257,15 @@ await transaction(async () => {
 ## From server code
 
 The user model gets commands. The sign-in plugin adds its own, as password's
-`User.signUp` and `User.signIn`. The tests write `as` for `{ as: master }`:
+`User.signUp` and `User.signIn`:
 
 ```ts title="src/sessions.test.ts"
 const credentials = { email: 'ada@example.com', password: 'correct horse' }
 // Creates the user, and opens no session.
-const ada = await User.signUp({ ...credentials, data: { name: 'Ada' } }, as)
+const ada = await User.signUp(
+	{ ...credentials, data: { name: 'Ada' } },
+	asMaster,
+)
 // Opens a session, as the signIn function does, without its cookie.
 const { token, user } = await User.signIn(credentials)
 expect(user?.name).toBe('Ada')
@@ -266,7 +277,7 @@ an account is stolen. A request that carries one of them is refused with
 
 ```ts title="src/sessions.test.ts"
 // Ends every session of the user, on every device.
-await User.revokeSessions({ id: ada.id }, as)
+await User.revokeSessions({ id: ada.id }, asMaster)
 ```
 
 ```graphql title="Request"
@@ -289,7 +300,7 @@ sign-in method deletes what it keeps, such as the password:
 
 ```ts title="src/sessions.test.ts"
 // Ends the sessions and deletes the password and the linked accounts.
-await User.delete({ where: { id: ada.id } }, as)
+await User.delete({ where: { id: ada.id } }, asMaster)
 await expect(User.signIn(credentials)).rejects.toMatchObject({
 	code: 'INVALID_CREDENTIALS',
 })
@@ -301,7 +312,7 @@ The email signs up again:
 // The email signs up again, as a new user.
 const again = await User.signUp(
 	{ ...credentials, password: 'another horse', data: { name: 'Ada' } },
-	as,
+	asMaster,
 )
 expect(again.id).not.toBe(ada.id)
 ```

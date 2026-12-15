@@ -139,21 +139,21 @@ Restoring a post that is not deleted fails with `NOT_FOUND`.
 
 ## From server code
 
-The model gets two commands. The tests below write `as` for `{ as: master }`.
+The model gets two commands.
 `Post.trash` reads the deleted rows with `findMany`, `findFirst`,
 `findUnique` and `count`:
 
 ```ts title="src/app.test.ts"
-const post = await Post.create({ data: { title: 'Draft' } }, as)
-const removed = await Post.delete({ where: { id: post.id } }, as)
+const post = await Post.create({ data: { title: 'Draft' } }, asMaster)
+const removed = await Post.delete({ where: { id: post.id } }, asMaster)
 expect(removed.deletedAt).toBeInstanceOf(Date)
 // Gone for every read, Master's included; the trash still has it.
-expect(await Post.findUnique({ where: { id: post.id } }, as)).toBeNull()
-expect(await Post.trash.count({}, as)).toBe(1)
+expect(await Post.findUnique({ where: { id: post.id } }, asMaster)).toBeNull()
+expect(await Post.trash.count({}, asMaster)).toBe(1)
 ```
 
 ```ts title="src/app.test.ts"
-const found = await Post.trash.findUnique({ where: { id: post.id } }, as)
+const found = await Post.trash.findUnique({ where: { id: post.id } }, asMaster)
 expect(found?.title).toBe('Draft')
 ```
 
@@ -165,15 +165,15 @@ A deleted row is gone for every other read, Master's included. `deleteMany`
 keeps its rows too:
 
 ```ts title="src/app.test.ts"
-await Post.create({ data: { title: 'Old' } }, as)
-expect(await Post.deleteMany({}, as)).toEqual({ count: 1 })
-expect(await Post.trash.count({}, as)).toBe(2)
+await Post.create({ data: { title: 'Old' } }, asMaster)
+expect(await Post.deleteMany({}, asMaster)).toEqual({ count: 1 })
+expect(await Post.trash.count({}, asMaster)).toBe(2)
 ```
 
 `Post.restore` brings one back and returns it:
 
 ```ts title="src/app.test.ts"
-const restored = await Post.restore({ where: { id: post.id } }, as)
+const restored = await Post.restore({ where: { id: post.id } }, asMaster)
 expect(restored.deletedAt).toBeNull()
 ```
 
@@ -194,9 +194,11 @@ export const Tag = defineModel({
 Deleting the tag `news` does not free its name:
 
 ```ts title="src/app.test.ts"
-const tag = await Tag.create({ data: { name: 'news' } }, as)
-await Tag.delete({ where: { id: tag.id } }, as)
-await expect(Tag.create({ data: { name: 'news' } }, as)).rejects.toMatchObject({
+const tag = await Tag.create({ data: { name: 'news' } }, asMaster)
+await Tag.delete({ where: { id: tag.id } }, asMaster)
+await expect(
+	Tag.create({ data: { name: 'news' } }, asMaster),
+).rejects.toMatchObject({
 	code: 'UNIQUE_VIOLATION',
 	details: { model: 'Tag', fields: ['name'] },
 })
@@ -207,12 +209,12 @@ title (`where: { deletedAt: null }`), frees the value of a deleted row.
 Restoring that row is then a `UNIQUE_VIOLATION`:
 
 ```ts title="src/app.test.ts"
-const post = await Post.create({ data: { title: 'Draft' } }, as)
-await Post.delete({ where: { id: post.id } }, as)
-await Post.create({ data: { title: 'Draft' } }, as)
+const post = await Post.create({ data: { title: 'Draft' } }, asMaster)
+await Post.delete({ where: { id: post.id } }, asMaster)
+await Post.create({ data: { title: 'Draft' } }, asMaster)
 // The deleted post comes back only once its title is free again.
 await expect(
-	Post.restore({ where: { id: post.id } }, as),
+	Post.restore({ where: { id: post.id } }, asMaster),
 ).rejects.toMatchObject({ code: 'UNIQUE_VIOLATION' })
 ```
 
