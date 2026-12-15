@@ -48,11 +48,13 @@ function truncateDay(value: string, unit: Exclude<Unit, 'hour'>): string {
 	return `${pad(y, 4)}-${pad(m)}-${pad(d)}`
 }
 
+// By the zone in lower case, as `Intl` reads it: one format for each zone.
 const formats = new Map<string, Intl.DateTimeFormat>()
 
 /** The wall time of `instant` in `timeZone`: year, month, day, hour, minute, second. */
 function wall(instant: number, timeZone: string): number[] {
-	let format = formats.get(timeZone)
+	const key = timeZone.toLowerCase()
+	let format = formats.get(key)
 	if (format === undefined) {
 		format = new Intl.DateTimeFormat('en-US', {
 			timeZone,
@@ -64,7 +66,7 @@ function wall(instant: number, timeZone: string): number[] {
 			minute: 'numeric',
 			second: 'numeric',
 		})
-		formats.set(timeZone, format)
+		formats.set(key, format)
 	}
 	const parts = new Map(
 		format.formatToParts(instant).map(({ type, value }) => [type, value]),
@@ -73,12 +75,11 @@ function wall(instant: number, timeZone: string): number[] {
 	return types.map((type) => Number(parts.get(type)))
 }
 
-/** The offset of `timeZone` at `instant`, in milliseconds. */
+/** The offset of `timeZone` at `instant`, a whole second, in milliseconds. */
 function offsetAt(instant: number, timeZone: string): number {
 	const [year = 0, month = 1, date = 1, hour = 0, minute = 0, second = 0] =
 		wall(instant, timeZone)
-	const seconds = instant - (((instant % 1000) + 1000) % 1000)
-	return utc(year, month, date, hour) + (minute * 60 + second) * 1000 - seconds
+	return utc(year, month, date, hour) + (minute * 60 + second) * 1000 - instant
 }
 
 /**

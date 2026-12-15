@@ -8,6 +8,7 @@ import {
 	expect,
 	expectTypeOf,
 	it,
+	vi,
 } from 'vitest'
 import type { Identity } from './index.ts'
 import { defineApp, defineModel, master, memory } from './index.ts'
@@ -97,6 +98,19 @@ describe('groupBy truncate and _first', () => {
 			M,
 		)
 		expect(zoned).toStrictEqual([{ at: null }])
+	})
+
+	it('reads a time zone the same in any case, once', async () => {
+		await Day.create({ data: { day: '2026-01-08', at: new Date(0) } }, M)
+		const formats = vi.spyOn(Intl, 'DateTimeFormat')
+		const made = async (timeZone: string) => {
+			formats.mockClear()
+			await Day.groupBy({ by: ['at'], truncate: { at: 'day' }, timeZone }, M)
+			return formats.mock.calls.length
+		}
+		await made('Europe/Berlin')
+		expect(await made('europe/BERLIN')).toBe(await made('Europe/Berlin'))
+		formats.mockRestore()
 	})
 
 	it('requires orderWithin with _first or _last, and refuses it alone', async () => {

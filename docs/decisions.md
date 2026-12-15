@@ -27293,6 +27293,8 @@ Rejected:
 
 ## D-448: `groupBy` groups dates by day, week, month, quarter, year or hour
 
+Amended by D-452.
+
 Choice: completes D-146 and D-150.
 
 1. `groupBy` takes `truncate: { field: unit }`: each field it names is
@@ -27584,3 +27586,32 @@ Rejected:
 - `@ultimabase/sentry` leaving the spans out by default: the application
   calls `Sentry.init`, so the plugin would have to filter a client it did
   not configure, and a span the application asked for would be missing.
+
+## D-452: PostgreSQL reads a time zone by its current name
+
+Choice: amends D-448 point 3.
+
+1. `postgres()` sends a time zone `Intl` names by an old name, as
+   `Intl.supportedValuesOf('timeZone')` lists it, by its current name:
+   `Asia/Calcutta` as `Asia/Kolkata`, `Europe/Kiev` as `Europe/Kyiv`, 18
+   names in all, in any case. Every other name goes as written.
+2. A name the database does not know, PostgreSQL's 22023, fails with
+   `INVALID_QUERY` on `timeZone`: `The database does not know the time zone
+US/Eastern: use its current IANA name.`
+3. A test of `postgres()` groups by each name `Intl` lists, on each server
+   the tests run, so that a new old name fails the tests, not a request.
+
+Why: the audit since 1.3.0-canary.20261209135936. Node and browsers give
+the old names: `Intl.DateTimeFormat().resolvedOptions().timeZone` is
+`Asia/Calcutta` in India. PostgreSQL 15 and 18 in Debian's images, the
+official Docker images, know only the current ones since Debian moved the
+old names out of `tzdata`, so a dashboard grouped by the browser's zone
+failed for every user in India or Ukraine, with a database error, a 500.
+
+Rejected:
+
+- Every old name of the time zone database's `backward` file, about 250:
+  `Intl` gives only the 18; one a developer writes, as `US/Eastern`, fails
+  with a message that says what to write.
+- Asking the database which names it knows: a query more, for a list that
+  changes with `Intl`, not with the database.

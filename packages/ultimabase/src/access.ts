@@ -160,8 +160,8 @@ export type Write = {
 /** The access rules of one query, for a caller other than Master. */
 export class Access {
 	private readonly filters = new Map<string, Filter | undefined>()
-	/** Each field read rule's answer to `opensTo` for the caller (D-447). */
-	private readonly opened = new Map<unknown, boolean>()
+	/** Each field read rule's answer to `opensTo` for the caller, made at the first (D-447). */
+	private opened: Map<unknown, boolean> | undefined
 	/** The rows the write rules' filters must match (D-214). */
 	private readonly written: RowRule[] = []
 	readonly models: Models
@@ -214,14 +214,14 @@ export class Access {
 	private readRule(model: ModelInfo, field: string): unknown {
 		const rule = fieldRule(model, field, 'read')
 		if (rule === undefined) return undefined
-		const open = this.opened.get(rule) ?? opensTo(rule, this.caller)
-		this.opened.set(rule, open)
+		const open = this.opened?.get(rule) ?? opensTo(rule, this.caller)
+		this.opened = (this.opened ?? new Map()).set(rule, open)
 		return open ? undefined : rule
 	}
 
-	/** Whether a field read rule may hide the field, from the whole row (D-44). */
+	/** Whether a field read rule may hide the field, from the whole row (D-44, D-447). */
 	ruled(model: ModelInfo, field: string): boolean {
-		return fieldRule(model, field, 'read') !== undefined
+		return this.readRule(model, field) !== undefined
 	}
 
 	/** Refuses a filter or a sort on a field with a read rule (D-44, D-86). */

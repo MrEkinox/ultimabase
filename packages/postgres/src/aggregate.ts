@@ -13,6 +13,7 @@ import { all, any, isFilters } from './filter.ts'
 import type { Catalog, Kind, Table } from './names.ts'
 import { aggregated, valueKind } from './keys.ts'
 import { Compiler, sorted } from './read.ts'
+import { unknownZone, zoneNamed } from './zones.ts'
 
 /** A value as jsonb keeps it: a decimal as text, a date in UTC. */
 function shown(kind: Kind | undefined, item: Sql): Sql {
@@ -89,7 +90,7 @@ export function compileAggregate(
 		const column = filters.column(table, alias, key.field)
 		return timeZone === undefined
 			? sql`cast(date_trunc(${unit}, cast(${column} as timestamp)) as date)`
-			: sql`date_trunc(${unit}, ${column}, ${timeZone})`
+			: sql`date_trunc(${unit}, ${column}, ${zoneNamed(timeZone)})`
 	}
 	const { within } = read
 	const inner = [
@@ -175,7 +176,13 @@ export async function aggregate(
 	read: AggregateRead,
 	committed = false,
 ): Promise<unknown[][]> {
-	const { rows } = await compileAggregate(catalog, read, committed).execute(db)
+	const zone = read.by?.find((key) => key.truncate?.timeZone)?.truncate
+		?.timeZone
+	const { rows } = await compileAggregate(catalog, read, committed)
+		.execute(db)
+		.catch((error: unknown) => {
+			throw zone === undefined ? error : unknownZone(error, zone)
+		})
 	const table = catalog.table(read.model)
 	const by = read.by ?? []
 	const types = [

@@ -201,7 +201,6 @@ function report(published: unknown): void {
 	if (!('correlationId' in published) || !('message' in published)) return
 	const { error, correlationId, message } = published
 	if (typeof correlationId !== 'string' || typeof message !== 'string') return
-	if (error instanceof PublicError) logged.add(error)
 	// A subscriber that throws ends the process; the server logged the error.
 	try {
 		captureException(error, { tags: { correlationId }, extra: { message } })
@@ -210,18 +209,19 @@ function report(published: unknown): void {
 	}
 }
 
-// The `PublicError`s the server logged, whose issues stay.
-const logged = new WeakSet<Error>()
+// The mechanism of an error Sentry's Hono integration caught after a request.
+const hono = 'auto.http.hono.context_error'
 let filtering = false
 
 /** Each message of `ultimabase:error` an issue; returns its undo. */
 function reportErrors(): () => void {
-	// A `PublicError` Sentry caught itself, as Hono's integration does after
-	// a request, is an answer, not a fault: no issue (D-361, #453).
+	// A `PublicError` Hono's integration caught after a request is an answer,
+	// not a fault: no issue (D-361, #453). One the application captures stays.
 	if (!filtering) {
-		getGlobalScope().addEventProcessor((event, { originalException: e }) =>
-			e instanceof PublicError && !logged.has(e) ? null : event,
-		)
+		getGlobalScope().addEventProcessor((event, { originalException: e }) => {
+			const caught = event.exception?.values?.[0]?.mechanism?.type === hono
+			return e instanceof PublicError && caught ? null : event
+		})
 	}
 	filtering = true
 	const errors = channel('ultimabase:error')
