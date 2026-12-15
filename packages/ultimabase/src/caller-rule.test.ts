@@ -48,10 +48,20 @@ const Note = defineModel({
 	}),
 }).with({ access: allow.public })
 
-let app = defineApp({ database: memory(), models: [Note] })
+// A rule answers `true` to open: a promise, from JavaScript, never does.
+// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the test sends what the types refuse.
+const later = (async () => true) as unknown as CallerRule
+const Memo = defineModel({
+	name: 'Memo',
+	fields: (f) => ({
+		text: f.string().with({ access: { read: allow.caller(later) } }),
+	}),
+}).with({ access: allow.public })
+
+let app = defineApp({ database: memory(), models: [Note, Memo] })
 
 beforeEach(async () => {
-	app = defineApp({ database: memory(), models: [Note] })
+	app = defineApp({ database: memory(), models: [Note, Memo] })
 	await app.start()
 	const data = [
 		{ authorId: 'ada', body: 'ada one' },
@@ -142,4 +152,11 @@ describe('allow.caller alone (D-447)', () => {
 			'where.alone: Note.alone has a read rule; only Master filters on it.',
 		)
 	})
+})
+
+it('never opens a field to a rule that answers a promise (D-447)', async () => {
+	await Memo.create({ data: { text: 'secret' } }, asMaster)
+	expect(await code(async () => Memo.findMany({}, ada))).toBe(
+		'A field rule returns a boolean.',
+	)
 })
