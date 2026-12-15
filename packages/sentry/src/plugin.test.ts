@@ -281,6 +281,8 @@ describe('sentryPlugin', () => {
 		Sentry.captureException(new Error('The disk is full.'), {
 			mechanism: hono,
 		})
+		// One the application captures itself is an issue.
+		Sentry.captureException(new PublicError('CONFLICT', 'Captured.'))
 		// A refusal the server logged, as a commit hook's, is still an issue.
 		channel('ultimabase:error').publish({
 			error: new PublicError('ACCESS_DENIED', 'Logged.'),
@@ -290,7 +292,7 @@ describe('sentryPlugin', () => {
 		await Sentry.flush()
 		expect(
 			issues.map((issue) => issue.exception?.values?.[0]?.value),
-		).toStrictEqual(['The disk is full.', 'Logged.'])
+		).toStrictEqual(['The disk is full.', 'Captured.', 'Logged.'])
 	})
 
 	it('ignore what is not an error the kernel published', async () => {
