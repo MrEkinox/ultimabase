@@ -21,13 +21,13 @@ export type Folder = {
 	readonly snapshot: unknown
 }
 
-/** The `.sql` files of `dir` in name order, and its `schema.json`. */
-export async function read(dir: string): Promise<Folder> {
-	if (!existsSync(dir)) return { files: [], snapshot: undefined }
+/** The `.sql` files of `dir`, in name order. */
+async function sqlFiles(dir: string): Promise<readonly Migration[]> {
+	if (!existsSync(dir)) return []
 	const names = (await readdir(dir))
 		.filter((name) => name.endsWith('.sql'))
 		.toSorted()
-	const files = await Promise.all(
+	return Promise.all(
 		names.map(async (name) => {
 			// A Windows checkout's line endings change neither checksum nor header.
 			const text = await readFile(join(dir, name), 'utf8')
@@ -46,6 +46,11 @@ export async function read(dir: string): Promise<Folder> {
 			}
 		}),
 	)
+}
+
+/** The `.sql` files of `dir` in name order, and its `schema.json`. */
+export async function read(dir: string): Promise<Folder> {
+	const files = await sqlFiles(dir)
 	const json = join(dir, 'schema.json')
 	if (!existsSync(json)) {
 		if (files.length > 0) {
@@ -163,8 +168,8 @@ export async function namingWritten(
 	dir: string,
 ): Promise<unknown> {
 	if (!(error instanceof LosesData)) return error
-	const { files } = await read(dir)
-	const file = files.findLast(({ sql }) => {
+	// Not `read`: a schema.json a merge broke must not hide the refusal.
+	const file = (await sqlFiles(dir)).findLast(({ sql }) => {
 		const held = new Set(sql.split('\n'))
 		return error.statements.every((statement) => held.has(statement))
 	})
