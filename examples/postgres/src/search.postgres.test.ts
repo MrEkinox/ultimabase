@@ -2,7 +2,7 @@
 // how long a statement may run.
 import { testApplication } from '@ultimabase/testing'
 import { postgres } from '@ultimabase/postgres'
-import { allow, defineApp, defineModel, master } from 'ultimabase'
+import { allow, asMaster, defineApp, defineModel } from 'ultimabase'
 import { expect, it, vi } from 'vitest'
 
 // The repository's PostgreSQL tests run on TEST_DATABASE_URL.
@@ -39,13 +39,10 @@ testApplication(app, { database: 'declared' })
 
 it('stems the words of a search in its language', async () => {
 	//#region stems
-	await Article.create(
-		{ data: { body: 'She runs every morning' } },
-		{ as: master },
-	)
+	await Article.create({ data: { body: 'She runs every morning' } }, asMaster)
 	const found = await Article.findMany(
 		{ where: { _search: 'running' } },
-		{ as: master },
+		asMaster,
 	)
 	expect(found.map((article) => article.body)).toEqual([
 		'She runs every morning',

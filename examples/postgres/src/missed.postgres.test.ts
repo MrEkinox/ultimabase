@@ -4,7 +4,7 @@ import { graphqlPlugin } from '@ultimabase/graphql'
 import { httpPlugin } from '@ultimabase/http'
 import { postgres } from '@ultimabase/postgres'
 import { testApplication } from '@ultimabase/testing'
-import { defineApp, master } from 'ultimabase'
+import { asMaster, defineApp } from 'ultimabase'
 import { expect, it, vi } from 'vitest'
 import { Project, Task } from './models.ts'
 import { counted, openTasks } from './open-tasks.ts'
@@ -30,7 +30,7 @@ const running = testApplication(app, { database: 'declared' })
 //#region missed
 it('counts the open tasks again after lost changes', async () => {
 	const tasks = { create: [{ title: 'Write' }] }
-	await Project.create({ data: { name: 'Launch', tasks } }, { as: master })
+	await Project.create({ data: { name: 'Launch', tasks } }, asMaster)
 	await vi.waitFor(() => expect(counted.open).toBe(1))
 	// Raw SQL: a change the feed does not report.
 	await database.sql`update task set done = true`

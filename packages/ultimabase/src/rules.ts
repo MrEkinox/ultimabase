@@ -85,6 +85,9 @@ export function isMaster(caller: object): caller is Master {
 /** Server code acting with every right; only the kernel creates it. */
 export const master: Master = createMaster('code')
 
+/** The options of a query run as Master: `Note.findMany({}, asMaster)`. */
+export const asMaster: { readonly as: Master } = Object.freeze({ as: master })
+
 /** A rule that reads only the caller and the operation fits any access key. */
 export type AnyRule = (facts: {
 	readonly caller: Caller

@@ -7,14 +7,13 @@ import { createClient } from 'graphql-ws'
 import { Window } from 'happy-dom'
 import { createElement } from 'react'
 import { createRoot } from 'react-dom/client'
-import { master } from 'ultimabase'
+import { asMaster } from 'ultimabase'
 import { expect, it, vi } from 'vitest'
 import { app } from './app.ts'
 import { Task } from './models.ts'
 import { TaskList, apolloClient } from './TaskList.tsx'
 
 const running = testApplication(app)
-const M = { as: master } as const
 
 it('shows the tasks live, and more on demand', async () => {
 	for (const [rank, title] of [
@@ -22,7 +21,7 @@ it('shows the tasks live, and more on demand', async () => {
 		[2, 'b'],
 		[3, 'c'],
 	] as const) {
-		await Task.create({ data: { title, rank } }, M)
+		await Task.create({ data: { title, rank } }, asMaster)
 	}
 	const socket = createClient({
 		url: `${running.url.replace(/^http/, 'ws')}/graphql`,
@@ -47,7 +46,7 @@ it('shows the tasks live, and more on demand', async () => {
 	await vi.waitFor(() => {
 		expect(items()).toEqual(['a', 'b', 'c'])
 	})
-	await Task.create({ data: { title: 'new', rank: 0 } }, M)
+	await Task.create({ data: { title: 'new', rank: 0 } }, asMaster)
 	await vi.waitFor(() => {
 		expect(items()).toEqual(['new', 'a', 'b', 'c'])
 	})

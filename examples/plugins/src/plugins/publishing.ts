@@ -11,10 +11,10 @@ import type {
 } from 'ultimabase'
 import {
 	AppUser,
+	asMaster,
 	defineModel,
 	definePlugin,
 	isMaster,
-	master,
 } from 'ultimabase'
 
 //#region command-types
@@ -91,7 +91,7 @@ const definition = definePlugin<Publishing>({
 		editor:
 			(await Editor.count(
 				{ where: { user: { is: { id: user.id } } } },
-				{ as: master },
+				asMaster,
 			)) > 0,
 	}),
 	//#endregion
@@ -114,10 +114,7 @@ const definition = definePlugin<Publishing>({
 	// runs after the `delete` rule and the `beforeDelete` hooks, so as Master.
 	redirect: {
 		delete: ({ where, queries }) =>
-			queries.updateMany(
-				{ where, data: { publishedAt: null } },
-				{ as: master },
-			),
+			queries.updateMany({ where, data: { publishedAt: null } }, asMaster),
 	},
 	//#endregion
 	//#region commands

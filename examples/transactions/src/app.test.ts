@@ -2,7 +2,7 @@
 // in-memory database: Ada holds 100, Grace 0.
 import { asUser, testApplication } from '@ultimabase/testing'
 import { randomUUID } from 'node:crypto'
-import { master, transaction } from 'ultimabase'
+import { asMaster, transaction } from 'ultimabase'
 import { beforeEach, expect, it } from 'vitest'
 import { app } from './app.ts'
 import { Board, Piece } from './board.ts'
@@ -11,22 +11,27 @@ import { like, transfer } from './functions.ts'
 import { Account, Like } from './models.ts'
 
 testApplication(app)
-
-const as = { as: master }
 const ada = { as: asUser({ id: 'ada' }) }
 let from = ''
 let to = ''
 
 beforeEach(async () => {
 	const data = { number: 'A-1', ownerId: 'ada', balance: 100 }
-	from = (await Account.create({ data }, as)).id
-	to = (await Account.create({ data: { number: 'G-1', ownerId: 'grace' } }, as))
-		.id
+	from = (await Account.create({ data }, asMaster)).id
+	to = (
+		await Account.create(
+			{ data: { number: 'G-1', ownerId: 'grace' } },
+			asMaster,
+		)
+	).id
 })
 
 /** Ada's and Grace's balances. */
 async function balances(): Promise<number[]> {
-	const accounts = await Account.findMany({ orderBy: { number: 'asc' } }, as)
+	const accounts = await Account.findMany(
+		{ orderBy: { number: 'asc' } },
+		asMaster,
+	)
 	return accounts.map((account) => account.balance)
 }
 
@@ -35,7 +40,7 @@ it('commits every write', async () => {
 	await transfer.run({ from, to, amount: 30 }, ada)
 	const rows = await Account.findMany(
 		{ orderBy: { number: 'asc' }, select: { balance: true } },
-		as,
+		asMaster,
 	)
 	expect(rows).toEqual([{ balance: 70 }, { balance: 30 }])
 	//#endregion
@@ -44,7 +49,7 @@ it('commits every write', async () => {
 it('closes an account and moves its balance', async () => {
 	//#region closed
 	await closeAccount(from, to)
-	const rows = await Account.findMany({ select: { balance: true } }, as)
+	const rows = await Account.findMany({ select: { balance: true } }, asMaster)
 	expect(rows).toEqual([{ balance: 100 }])
 	//#endregion
 })
@@ -57,7 +62,7 @@ it('keeps the account when the credit fails', async () => {
 	})
 	const rows = await Account.findMany(
 		{ orderBy: { number: 'asc' }, select: { balance: true } },
-		as,
+		asMaster,
 	)
 	expect(rows).toEqual([{ balance: 100 }, { balance: 0 }])
 	//#endregion
@@ -71,7 +76,7 @@ it('rolls every write back when the callback throws', async () => {
 	// The decrement was undone.
 	const rows = await Account.findMany(
 		{ orderBy: { number: 'asc' }, select: { balance: true } },
-		as,
+		asMaster,
 	)
 	expect(rows).toEqual([{ balance: 100 }, { balance: 0 }])
 	//#endregion
@@ -95,8 +100,11 @@ it('rolls back after a failed query, even caught', async () => {
 	const duplicate = { data: { number: 'A-1', ownerId: 'ada' } }
 	await expect(
 		transaction(async () => {
-			await Account.update({ where: { id: from }, data: { balance: 0 } }, as)
-			await Account.create(duplicate, as).catch(() => undefined)
+			await Account.update(
+				{ where: { id: from }, data: { balance: 0 } },
+				asMaster,
+			)
+			await Account.create(duplicate, asMaster).catch(() => undefined)
 		}),
 	).rejects.toMatchObject({ code: 'UNIQUE_VIOLATION' })
 	//#endregion
@@ -112,23 +120,26 @@ it('matches two users liking each other at once', async () => {
 	])
 	// Whichever runs second sees the first like.
 	expect(results.filter((result) => result.matched)).toHaveLength(1)
-	const matched = await Like.count({ where: { matchedAt: { not: null } } }, as)
+	const matched = await Like.count(
+		{ where: { matchedAt: { not: null } } },
+		asMaster,
+	)
 	expect(matched).toBe(2)
 	//#endregion
 })
 
 it('keeps a piece hidden under the mask of its board', async () => {
 	//#region derived
-	const board = await Board.create({ data: { mask: 0b100 } }, as)
+	const board = await Board.create({ data: { mask: 0b100 } }, asMaster)
 	const data = { boardId: board.id, cell: 2 }
-	const piece = await Piece.create({ data }, as)
+	const piece = await Piece.create({ data }, asMaster)
 	expect(piece.visible).toBe(false)
 	const where = { id: piece.id }
-	const moved = await Piece.update({ where, data: { cell: 1 } }, as)
+	const moved = await Piece.update({ where, data: { cell: 1 } }, asMaster)
 	expect(moved.visible).toBe(true)
-	await Board.update({ where: { id: board.id }, data: { mask: 0b10 } }, as)
-	expect(await Piece.findUniqueOrThrow({ where }, as)).toMatchObject({
-		visible: false,
-	})
+	const mask = { where: { id: board.id }, data: { mask: 0b10 } }
+	await Board.update(mask, asMaster)
+	const hidden = await Piece.findUniqueOrThrow({ where }, asMaster)
+	expect(hidden.visible).toBe(false)
 	//#endregion
 })

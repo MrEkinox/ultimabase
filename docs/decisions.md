@@ -27064,3 +27064,36 @@ Rejected:
   4.0 to 4.2: the hook would keep using the deprecated option, and an
   upgrade within Apollo 4 changes no application code.
 
+## D-443: `asMaster`, the options of a query run as Master
+
+Choice: completes D-49.
+
+1. `ultimabase` exports `asMaster`, the frozen object `{ as: master }`,
+   typed `{ readonly as: Master }`, which fits `QueryOptions`.
+2. `master` stays: `{ as: master }` keeps working, and a rule or a hook
+   still compares a caller with `master` or `isMaster`.
+3. The documentation writes `asMaster`; the repository's tests are not
+   rewritten for it.
+
+```ts
+// Before
+import { master } from 'ultimabase'
+await Article.update(
+	{ where: { id }, data: { featured: true } },
+	{ as: master },
+)
+// After
+import { asMaster } from 'ultimabase'
+await Article.update({ where: { id }, data: { featured: true } }, asMaster)
+```
+
+Why: server code passes `{ as: master }` on most of its queries, and 214
+files of this repository, like the application that asked, declare their
+own constant for it (#446). Frozen, the shared object cannot be changed by
+one caller for every other.
+
+Rejected:
+
+- A Master variant of each query, as `findMany(args, master)`: a second
+  spelling of every operation for one argument.
+

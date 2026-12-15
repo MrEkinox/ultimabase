@@ -2,7 +2,7 @@
 // wrong.
 //#region plugin
 import type { PluginTypes } from 'ultimabase'
-import { definePlugin, master } from 'ultimabase'
+import { asMaster, definePlugin } from 'ultimabase'
 import { Task } from './models.ts'
 
 interface OpenTasks extends PluginTypes {
@@ -13,7 +13,7 @@ interface OpenTasks extends PluginTypes {
 export const counted: { open?: number } = {}
 
 const count = async () => {
-	counted.open = await Task.count({ where: { done: false } }, { as: master })
+	counted.open = await Task.count({ where: { done: false } }, asMaster)
 }
 
 export const openTasks = definePlugin<OpenTasks>({

@@ -251,7 +251,8 @@ takes as its second argument, a `PublicError`, or `ACCESS_DENIED` without one.
 
 ## Master
 
-Master skips every rule. Server code passes `{ as: master }`. A transport acts
+Master skips every rule. Server code passes `asMaster`, from `ultimabase`,
+which is `{ as: master }`. A transport acts
 as Master only with the master key (see [HTTP](/docs/next/http)), and in
 production only with a key written `{ key, production: true }` (see
 [Deploy](/docs/next/deploy)). Ada cannot feature an article; Master can:
@@ -261,7 +262,7 @@ production only with a key written `{ key, production: true }` (see
 </include>
 
 A function or a hook receives the `caller` it runs for: `{ as: caller }` runs
-the rules for that caller, `{ as: master }` acts as the server. `allow.readOnly` is no read
+the rules for that caller, `asMaster` acts as the server. `allow.readOnly` is no read
 rule, so the author filters on `featured`:
 
 <include cwd meta='title="src/app.test.ts"'>

@@ -5,6 +5,7 @@
 import { requestFiles } from '../../../scripts/requests.ts'
 import { LiveError, liveFetch } from '@ultimabase/live'
 import { testApplication } from '@ultimabase/testing'
+import { asMaster } from 'ultimabase'
 import type { Client } from 'graphql-ws'
 import { createClient } from 'graphql-ws'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -12,7 +13,7 @@ import { app } from './app.ts'
 import type { Tasks } from './follow.ts'
 import { follow } from './follow.ts'
 import { Task } from './models.ts'
-import { M, next, seeded, titles } from './results.ts'
+import { next, seeded, titles } from './results.ts'
 
 const running = testApplication(app)
 const { document, matches } = requestFiles(
@@ -40,7 +41,7 @@ it('sends a live list once, then only what changed', async () => {
 	await seeded()
 	const results = connected().iterate({ query: document('tasks') })
 	matches('tasks', await next(results))
-	await Task.create({ data: { title: 'new', rank: 0 } }, M)
+	await Task.create({ data: { title: 'new', rank: 0 } }, asMaster)
 	matches('tasks-change', await next(results))
 })
 
@@ -54,7 +55,7 @@ it('applies what changed to the list a client holds', async () => {
 	await vi.waitFor(() => {
 		expect(titles(lists.at(-1))).toEqual(['a', 'b'])
 	})
-	await Task.create({ data: { title: 'new', rank: 0 } }, M)
+	await Task.create({ data: { title: 'new', rank: 0 } }, asMaster)
 	await vi.waitFor(() => {
 		expect(titles(lists.at(-1))).toEqual(['new', 'a'])
 	})
@@ -69,9 +70,9 @@ it('follows a row until it is deleted', async () => {
 		variables: { id: a },
 	})
 	matches('task', await next(results))
-	await Task.update({ where: { id: a }, data: { done: true } }, M)
+	await Task.update({ where: { id: a }, data: { done: true } }, asMaster)
 	matches('task-done', await next(results))
-	await Task.delete({ where: { id: a } }, M)
+	await Task.delete({ where: { id: a } }, asMaster)
 	matches('task-deleted', await next(results))
 })
 
@@ -86,7 +87,7 @@ it('sends the whole window in page mode', async () => {
 	})
 	//#endregion
 	matches('tasks-page', await next(results))
-	await Task.create({ data: { title: 'new', rank: 0 } }, M)
+	await Task.create({ data: { title: 'new', rank: 0 } }, asMaster)
 	matches('tasks-page-change', await next(results))
 })
 
@@ -94,7 +95,7 @@ it('runs a live function again when what it read changes', async () => {
 	const [a = ''] = await seeded()
 	const results = connected().iterate({ query: document('tasks-left') })
 	matches('tasks-left', await next(results))
-	await Task.update({ where: { id: a }, data: { done: true } }, M)
+	await Task.update({ where: { id: a }, data: { done: true } }, asMaster)
 	matches('tasks-left-change', await next(results))
 })
 
@@ -136,7 +137,7 @@ it('follows a list over Server-Sent Events, and grows it', async () => {
 	//#endregion
 	expect(titles(lists.at(-1))).toEqual(['a', 'b', 'c'])
 
-	await Task.create({ data: { title: 'new', rank: 0 } }, M)
+	await Task.create({ data: { title: 'new', rank: 0 } }, asMaster)
 	await vi.waitFor(() => {
 		expect(titles(lists.at(-1))).toEqual(['new', 'a', 'b'])
 	})

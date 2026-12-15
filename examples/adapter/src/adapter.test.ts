@@ -11,12 +11,12 @@ import type {
 	Write,
 } from 'ultimabase'
 import {
+	asMaster,
 	CheckFailed,
 	Conflict,
 	defineApp,
 	feedFields,
 	feedIds,
-	master,
 	memory,
 	MigrationFailed,
 	OutOfRange,
@@ -27,8 +27,6 @@ import {
 import { expect, it } from 'vitest'
 import { Author, Post } from './models.ts'
 import { timed } from './timed.ts'
-
-const M = { as: master }
 const anId: unknown = expect.any(String)
 const aDate: unknown = expect.any(Date)
 
@@ -136,10 +134,10 @@ it('receives the models, the reads and the writes, prepared', async () => {
 	const app = defineApp({ database: adapter, logger, models: [Author, Post] })
 	await app.start()
 	expect(sent.schema).toEqual(schema)
-	const ada = await Author.create({ data: { name: 'Ada' } }, M)
+	const ada = await Author.create({ data: { name: 'Ada' } }, asMaster)
 	await Post.create(
 		{ data: { slug: 'hello', author: { connect: { id: ada.id } } } },
-		M,
+		asMaster,
 	)
 	expect(sent.writes[1]).toEqual({
 		//#region write-checks
@@ -174,7 +172,7 @@ it('receives the models, the reads and the writes, prepared', async () => {
 	})
 	await Post.findMany(
 		{ where: { slug: 'hello' }, include: { author: true } },
-		M,
+		asMaster,
 	)
 	//#region read
 	expect(sent.reads.at(-1)).toEqual({
@@ -287,7 +285,7 @@ it('reports a relation refused by a race', async () => {
 	//#region relation-refused
 	const connect = { id: 'a1' }
 	await expect(
-		Post.create({ data: { slug: 'hello', author: { connect } } }, M),
+		Post.create({ data: { slug: 'hello', author: { connect } } }, asMaster),
 	).rejects.toMatchObject({
 		code: 'NOT_FOUND',
 		message: 'A connected Author does not exist.',
@@ -328,12 +326,12 @@ it('runs a serializable transaction again on a conflict', async () => {
 	await transaction(
 		async () => {
 			attempts += 1
-			await Author.create({ data: { name: 'Ada' } }, M)
+			await Author.create({ data: { name: 'Ada' } }, asMaster)
 		},
 		{ isolation: 'serializable' },
 	)
 	expect(attempts).toBe(2)
-	expect(await Author.count({}, M)).toBe(1)
+	expect(await Author.count({}, asMaster)).toBe(1)
 	//#endregion
 	await app.stop()
 })
@@ -463,7 +461,7 @@ it('logs a slow call', async () => {
 		models: [Author, Post],
 	})
 	await app.start()
-	await Author.findMany({}, M)
+	await Author.findMany({}, asMaster)
 	expect(warnings).toContainEqual(
 		expect.stringMatching(/^find Author took \d+ ms\.$/),
 	)

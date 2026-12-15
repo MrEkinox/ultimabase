@@ -4,7 +4,7 @@
 import { files } from '@ultimabase/files'
 import { FileError, uploader } from '@ultimabase/files/client'
 import { testApplication } from '@ultimabase/testing'
-import { master } from 'ultimabase'
+import { asMaster, master } from 'ultimabase'
 import { expect, it } from 'vitest'
 import { requestFiles } from '../../../scripts/requests.ts'
 import { app } from './app.ts'
@@ -177,9 +177,8 @@ it("refuses another field's id", async () => {
 
 it('uploads and checks the files from server code', async () => {
 	//#region server
-	const as = { as: master }
 	const { id } = await files.upload(png, { for: 'Post.cover', name: 'a.png' })
-	const post = await Post.create({ data: { title: 'Hi', cover: id } }, as)
+	const post = await Post.create({ data: { title: 'Hi', cover: id } }, asMaster)
 	expect(post.cover?.inline.size).toEqual({ width: 1, height: 1 })
 	// The earlier tests' objects outlive their database, which each test
 	// resets: they have no row, and `delete: true` deletes them.
@@ -191,10 +190,9 @@ it('uploads and checks the files from server code', async () => {
 })
 
 it('copies a file, which outlives the post it was read from', async () => {
-	const as = { as: master }
 	const notes = await attachment('notes.txt', 'Bring the slides.')
 	const data = { title: 'Hi', attachments: [notes] }
-	const post = await Post.create({ data }, as)
+	const post = await Post.create({ data }, asMaster)
 	//#region copy
 	// A file of its own, here for a post that keeps it: deleting the first
 	// post does not delete it.
@@ -203,9 +201,9 @@ it('copies a file, which outlives the post it was read from', async () => {
 		as: master,
 	})
 	const kept = { title: 'Kept', attachments: [id] }
-	const { attachments } = await Post.create({ data: kept }, as)
+	const { attachments } = await Post.create({ data: kept }, asMaster)
 	//#endregion
-	await Post.delete({ where: { id: post.id } }, as)
+	await Post.delete({ where: { id: post.id } }, asMaster)
 	const copied = await fetch(attachments[0]?.url ?? '')
 	expect(await copied.text()).toBe('Bring the slides.')
 })
@@ -217,7 +215,7 @@ it('stores a text attachment with Unix line ends', async () => {
 	const upload = { for: 'Post.attachments', name: 'prices.csv', as: master }
 	const { id } = await files.upload(csv, upload)
 	const data = { title: 'Prices', attachments: [id] }
-	const { attachments } = await Post.create({ data }, { as: master })
+	const { attachments } = await Post.create({ data }, asMaster)
 	// Stored without them: 17 bytes.
 	expect(attachments[0]?.size).toBe(17)
 	//#endregion

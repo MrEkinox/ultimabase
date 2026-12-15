@@ -1,7 +1,7 @@
 // Calls the routes as a client does, each test on a new in-memory database.
 import { createHmac } from 'node:crypto'
 import { runJobs, testApplication } from '@ultimabase/testing'
-import { master } from 'ultimabase'
+import { asMaster } from 'ultimabase'
 import { beforeEach, expect, it } from 'vitest'
 import { requestFiles } from '../../../scripts/requests.ts'
 import { app } from './app.ts'
@@ -14,7 +14,6 @@ import { payments } from './webhook.ts'
 const running = testApplication(app)
 //#endregion
 const { check } = requestFiles(new URL('requests/', import.meta.url), running)
-const M = { as: master }
 
 beforeEach(() => {
 	outbox.length = 0
@@ -37,7 +36,7 @@ it('tests a route without the server', async () => {
 
 it('reads a receipt as the caller', async () => {
 	//#region receipt
-	const order = await Order.create({ data: { total: 30 } }, M)
+	const order = await Order.create({ data: { total: 30 } }, asMaster)
 	const response = await shop.request(`/orders/${order.id}/receipt`)
 	expect(await response.text()).toBe(`Order ${order.id}: 30 EUR, due.`)
 	//#endregion
@@ -49,7 +48,7 @@ const signature = (body: string) =>
 
 it('takes a signed payment webhook, each event once', async () => {
 	//#region webhook
-	const order = await Order.create({ data: { total: 30 } }, M)
+	const order = await Order.create({ data: { total: 30 } }, asMaster)
 	const body = JSON.stringify({ event: 'evt_1', order: order.id, amount: 30 })
 	const signed = createHmac('sha256', 'dev-secret').update(body).digest('hex')
 	const headers = { 'content-type': 'application/json', 'x-signature': signed }
@@ -71,7 +70,7 @@ it('refuses a webhook whose body is not valid', async () => {
 })
 
 it('reads a validated query', async () => {
-	await Order.createMany({ data: [{ total: 10 }, { total: 50 }] }, M)
+	await Order.createMany({ data: [{ total: 10 }, { total: 50 }] }, asMaster)
 	const all = await fetch(`${running.url}/orders`)
 	expect(await all.json()).toBe(2)
 	await check('orders', {}, { status: 200 })

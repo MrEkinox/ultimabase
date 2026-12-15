@@ -2,7 +2,7 @@
 // `asUser` acts as a signed-in user, as a session would. Its short regions and
 // the request file beside it are shown on the page (D-282).
 import { asUser, testApplication } from '@ultimabase/testing'
-import { master } from 'ultimabase'
+import { asMaster } from 'ultimabase'
 import { expect, it } from 'vitest'
 import { requestFiles } from '../../../scripts/requests.ts'
 import { app } from './app.ts'
@@ -111,7 +111,7 @@ it('lets Master skip every rule', async () => {
 	).rejects.toMatchObject({ code: 'ACCESS_DENIED' })
 	const featured = await Article.update(
 		{ where: { id: draft.id }, data: { featured: true } },
-		{ as: master },
+		asMaster,
 	)
 	expect(featured.featured).toBe(true)
 	//#endregion

@@ -5,10 +5,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { httpPlugin } from '@ultimabase/http'
 import {
+	asMaster,
 	defineApp,
 	defineFunction,
 	defineModel,
-	master,
 	memory,
 } from 'ultimabase'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -48,7 +48,7 @@ it('refuses a function the transport cannot serve', async () => {
 		name: 'latest',
 		use: [rpc()],
 		output: Note,
-		run: () => Note.create({ data: { text: 'Hello' } }, { as: master }),
+		run: () => Note.create({ data: { text: 'Hello' } }, asMaster),
 	})
 	//#endregion
 	const app = defineApp({

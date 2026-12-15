@@ -1,13 +1,12 @@
 // Moderation: each sign-in is recorded, and a banned user is refused.
 import { testApplication } from '@ultimabase/testing'
-import { master, transaction } from 'ultimabase'
+import { asMaster, transaction } from 'ultimabase'
 import { expect, it } from 'vitest'
 import { app } from './app.ts'
 import { Ban, SignInRecord } from './moderation.ts'
 import { User } from './user.ts'
 
 const running = testApplication(app)
-const as = { as: master }
 
 const signIn = async (): Promise<unknown> => {
 	const response = await fetch(`${running.url}/graphql`, {
@@ -30,20 +29,20 @@ it('records each sign-in, and refuses a banned user', async () => {
 			password: 'correct horse',
 			data: { name: 'Ban' },
 		},
-		as,
+		asMaster,
 	)
 	await signIn()
 	const anAddress: unknown = expect.any(String)
 	const records = { where: { userId: { equals: user.id } } }
-	expect(await SignInRecord.findMany(records, as)).toMatchObject([
+	expect(await SignInRecord.findMany(records, asMaster)).toMatchObject([
 		{ address: anAddress, method: 'password' },
 	])
 	//#region ban
 	const until = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
 	await transaction(async () => {
-		await Ban.create({ data: { userId: user.id, until } }, as)
+		await Ban.create({ data: { userId: user.id, until } }, asMaster)
 		// Ends the sessions already open; onSignIn refuses the next ones.
-		await User.revokeSessions({ id: user.id }, as)
+		await User.revokeSessions({ id: user.id }, asMaster)
 	})
 	//#endregion
 	expect(await signIn()).toMatchObject({

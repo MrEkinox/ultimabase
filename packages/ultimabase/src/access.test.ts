@@ -14,6 +14,7 @@ import {
 	allOf,
 	allow,
 	anyOf,
+	asMaster,
 	defineApp,
 	defineModel,
 	master,
@@ -259,6 +260,12 @@ describe('a model', () => {
 		expect(defaults).toBe(0)
 		await Note.create({ data: { text: 'x' } }, M)
 		expect(defaults).toBe(1)
+	})
+
+	it('opens to asMaster, which no caller can change (D-443)', async () => {
+		await Note.create({ data: { text: 'x' } }, asMaster)
+		expect(await Note.count({}, asMaster)).toBe(1)
+		expect(Reflect.set(asMaster, 'as', ada.as)).toBe(false)
 	})
 
 	it('takes one rule for every operation', async () => {

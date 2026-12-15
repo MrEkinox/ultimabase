@@ -3,7 +3,7 @@
 import { channel } from 'node:diagnostics_channel'
 import * as Sentry from '@sentry/node'
 import { testApplication } from '@ultimabase/testing'
-import { master } from 'ultimabase'
+import { asMaster } from 'ultimabase'
 import { beforeAll, beforeEach, expect, it } from 'vitest'
 import { app, Post, sendDigest } from './app.ts'
 import { mailer } from './services.ts'
@@ -45,7 +45,7 @@ beforeEach(() => {
 it('nests the queries and hooks of a request in its trace', async () => {
 	//#region trace
 	await Sentry.startSpan({ name: 'POST /posts' }, async () =>
-		Post.create({ data: { title: 'Hello' } }, { as: master }),
+		Post.create({ data: { title: 'Hello' } }, asMaster),
 	)
 	await Sentry.flush()
 	// Each span's name, and its parent's.
@@ -63,7 +63,7 @@ it('makes an issue of a failed mail, with its correlation id', async () => {
 	//#region issue
 	mailer.down = true
 	// The post is kept: the hook runs after the commit.
-	await Post.create({ data: { title: 'Hello' } }, { as: master })
+	await Post.create({ data: { title: 'Hello' } }, asMaster)
 	await Sentry.flush()
 	expect(issues).toMatchObject([
 		{
@@ -78,7 +78,7 @@ it('makes an issue of a failed mail, with its correlation id', async () => {
 it('makes an issue of a failure the application logs', async () => {
 	mailer.down = true
 	//#region logged
-	await sendDigest.run({ as: master })
+	await sendDigest.run(asMaster)
 	await Sentry.flush()
 	expect(issues).toMatchObject([
 		{
@@ -96,7 +96,7 @@ it('publishes each failure on a channel another tool can read', async () => {
 	const failures: unknown[] = []
 	const record = (message: unknown) => failures.push(message)
 	channel('ultimabase:error').subscribe(record)
-	await Post.create({ data: { title: 'Hello' } }, { as: master })
+	await Post.create({ data: { title: 'Hello' } }, asMaster)
 	channel('ultimabase:error').unsubscribe(record)
 	expect(failures).toEqual([
 		{
