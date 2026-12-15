@@ -12,7 +12,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { app } from './app.ts'
 import type { Tasks } from './follow.ts'
 import { follow } from './follow.ts'
-import { Task } from './models.ts'
+import { Task, tasksAddedToday } from './models.ts'
 import { next, seeded, titles } from './results.ts'
 
 const running = testApplication(app)
@@ -97,6 +97,11 @@ it('runs a live function again when what it read changes', async () => {
 	matches('tasks-left', await next(results))
 	await Task.update({ where: { id: a }, data: { done: true } }, asMaster)
 	matches('tasks-left-change', await next(results))
+})
+
+it('counts the tasks added today', async () => {
+	await seeded()
+	expect(await tasksAddedToday.run()).toBe(3)
 })
 
 it('refuses a live list over its limits', async () => {

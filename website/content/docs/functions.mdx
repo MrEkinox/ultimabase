@@ -278,12 +278,13 @@ asked, `hasNextPage` is `true`:
 
 ### What `run` receives
 
-| Fact     | Value                                                                  |
-| -------- | ---------------------------------------------------------------------- |
-| `input`  | the validated input, with the schema's defaults and transforms         |
-| `caller` | who calls: see [Access rules](/docs/next/access)                       |
-| `client` | over a transport, `{ address, cookies }`; `undefined` from server code |
-| `logger` | the application's logger, bound to `{ function: name }`                |
+| Fact      | Value                                                                                   |
+| --------- | --------------------------------------------------------------------------------------- |
+| `input`   | the validated input, with the schema's defaults and transforms                          |
+| `caller`  | who calls: see [Access rules](/docs/next/access)                                        |
+| `client`  | over a transport, `{ address, cookies }`; `undefined` from server code                  |
+| `logger`  | the application's logger, bound to `{ function: name }`                                 |
+| `expires` | when the result stops holding: see [Live functions](/docs/next/realtime#live-functions) |
 
 `client.cookies` has `get(name)`, `set(name, value, options?)` and
 `clear(name, options?)`, written on the HTTP response. Over a GraphQL

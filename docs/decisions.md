@@ -9491,7 +9491,7 @@ api: ({ plugins }) => plugins.http.mount(uploads, { bodyLimit: false })
 
 Amended by D-163, D-166, D-178, D-186, D-187, D-195, D-196, D-223, D-226,
 D-229, D-230, D-252, D-254, D-266, D-271, D-272, D-273, D-310,
-D-311, D-312, D-315, D-317, D-332 and D-442.
+D-311, D-312, D-315, D-317, D-332, D-442 and D-444.
 
 Choice: completes D-25; amends D-106 (WebSocket upgrades), D-107 (the
 `Subscription` type), D-109 (live functions) and D-129 (live reads over
@@ -27097,3 +27097,56 @@ Rejected:
 - A Master variant of each query, as `findMany(args, master)`: a second
   spelling of every operation for one argument.
 
+## D-444: A function's `run` says when its result expires
+
+Choice: amends D-154, completes D-364.
+
+1. `run` receives `expires(at: Date)` next to `caller`, `client`, `logger`
+   and `input`: the result stops holding at `at`. Called several times,
+   the earliest time wins; a date that is not valid throws a `TypeError`.
+2. Followed live (D-154), the function runs again at `at`, a second from
+   now at the soonest, and sends its result when it changed. Elsewhere
+   `expires` does nothing; a function a live function's `run` calls passes
+   its expiry on to it.
+3. The expiry reruns that function alone: the caller and the other live
+   reads of its connection are not rebuilt, as they were for any expiry a
+   live function recorded before.
+4. A virtual field's `run` does not receive it: no application asked.
+
+```ts
+// Before: yesterday's counts stay until a write matches a read
+run: async () => {
+	const start = startOfToday()
+	return {
+		signUps: await Account.count(
+			{ where: { createdAt: { gte: start } } },
+			asMaster,
+		),
+	}
+}
+// After: run again at midnight
+run: async ({ expires }) => {
+	const start = startOfToday()
+	expires(startOfTomorrow())
+	return {
+		signUps: await Account.count(
+			{ where: { createdAt: { gte: start } } },
+			asMaster,
+		),
+	}
+}
+```
+
+Why: a live function whose result depends on the clock kept a stale value
+until a write matched one of its reads, hours on a quiet night (#450). The
+engine already followed an expiry recorded during a run; `run` had no way
+to record one. Rerunning the one function costs a run where a rebuild cost
+the caller's reads and a replan of every live read of the connection.
+
+Rejected:
+
+- A free `expires()` exported from `ultimabase`: called outside a run it
+  would do nothing without a sign, and `run` already receives what it may
+  use.
+- A job writing a row at midnight to wake the reads: a write whose only
+  purpose is to wake subscribers.

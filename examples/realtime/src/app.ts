@@ -6,7 +6,7 @@ import { restPlugin } from '@ultimabase/rest'
 import { defineApp, memory } from 'ultimabase'
 import { taskFeedPlugin } from './feed.ts'
 import { maintenancePlugin, refusedInMaintenance } from './maintenance.ts'
-import { Task, tasksLeft } from './models.ts'
+import { Task, tasksAddedToday, tasksLeft } from './models.ts'
 
 export const app = defineApp({
 	// Kept in memory, so the example needs no database.
@@ -33,5 +33,5 @@ export const app = defineApp({
 	],
 	//#endregion
 	models: [Task],
-	functions: [tasksLeft],
+	functions: [tasksLeft, tasksAddedToday],
 })

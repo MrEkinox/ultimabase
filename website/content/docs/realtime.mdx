@@ -222,6 +222,17 @@ Once a task is done:
   `.with({ realtime: { debounce } })` sets the wait.
 - The function runs as the subscriber.
 
+A result that depends on the clock says when it stops holding with
+`expires(at)`, and the function runs again then, though no write happened:
+
+<include cwd meta='title="src/models.ts"'>
+	../examples/realtime/src/models.ts#today
+</include>
+
+- Called several times, the earliest time wins; it runs again a second from
+  now at the soonest.
+- Outside a live function, `expires` does nothing.
+
 ### A plugin's function
 
 A plugin's query lists no `realtime()`: the application names it in

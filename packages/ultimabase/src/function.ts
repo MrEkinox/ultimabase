@@ -132,14 +132,17 @@ export interface Client {
 
 /**
  * What `run` receives: the caller, its client when a transport calls it,
- * its logger (D-364) and the validated input if any (D-113). A wrapper of `run` reads it before
- * `I` is inferred, as `never`: no input then (D-181).
+ * its logger (D-364), `expires` (D-444) and the validated input if any
+ * (D-113). A wrapper of `run` reads it before `I` is inferred, as `never`:
+ * no input then (D-181).
  */
 export type RunFacts<I> = {
 	readonly caller: Caller
 	readonly client: Client | undefined
 	/** The application's logger, bound to the function's name (D-364). */
 	readonly logger: Logger
+	/** The result stops holding at `at`: a live function runs again (D-444). */
+	readonly expires: (at: Date) => void
 } & ([I] extends [never]
 	? unknown
 	: [I] extends [StandardSchema]
