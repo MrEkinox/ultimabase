@@ -8,7 +8,7 @@ import {
 	defineSubscription,
 	stripePayer,
 } from '@ultimabase/stripe'
-import { defineEnum, defineModel, master } from 'ultimabase'
+import { asMaster, defineEnum, defineModel } from 'ultimabase'
 
 //#region payer
 // The payer: Stripe gets its profile again when `customer`'s result changes.
@@ -67,7 +67,7 @@ export const Subscription = defineSubscription({
 				return
 			}
 			const where = { id: record.payer.id }
-			const user = await User.findUniqueOrThrow({ where }, { as: master })
+			const user = await User.findUniqueOrThrow({ where }, asMaster)
 			mails.push({ to: user.email, text: `Your ${record.product} ended.` })
 		},
 	},

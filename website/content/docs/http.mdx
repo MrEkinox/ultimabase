@@ -48,7 +48,7 @@ A route reads its caller, as GraphQL and REST do, and acts as it. This
 route reads an order as the client who calls it, and throws `NOT_FOUND` for
 an order that is not there.
 
-The test writes an order of 30, as Master (`M` is `{ as: master }`), then
+The test writes an order of 30, as Master, then
 calls the route without the server, inside the application
 [`testApplication`](#testing-a-route) starts:
 

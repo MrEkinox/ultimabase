@@ -2,14 +2,12 @@
 // owner writes them. The server sets the projects up as Master. Its short
 // regions are shown on the page (D-282).
 import { asUser, testApplication } from '@ultimabase/testing'
-import { master } from 'ultimabase'
+import { asMaster } from 'ultimabase'
 import { expect, it } from 'vitest'
 import { app } from './app.ts'
 import { Person, Project, Task } from './projects.ts'
 
 testApplication(app)
-
-const asMaster = { as: master }
 
 /** Ada owns a project Grace is a member of; Alan is in none. */
 async function team() {
@@ -58,7 +56,7 @@ it('shows a task to the members of its project only', async () => {
 			where: { id: project.id },
 			data: { members: { disconnect: [{ id: graceId }] } },
 		},
-		{ as: master },
+		asMaster,
 	)
 	expect(await Task.count({}, grace)).toBe(0)
 	//#endregion

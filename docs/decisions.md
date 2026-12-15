@@ -1047,7 +1047,7 @@ export const User = defineUser({ name: 'User', fields }).with({
 
 ## D-44: Field access rules per operation
 
-Amended by D-176, D-199.
+Amended by D-176, D-199, D-447.
 
 Choice: a field's `.with({ access })` takes one rule or one rule per operation
 (`read`, `create`, `update`). A rule has the shape of D-10 and returns `true`
@@ -1321,7 +1321,7 @@ Rejected: one feature set identical on every adapter.
 
 ## D-52: Unique fields on the field, indexes in `defineModel`
 
-Amended by D-170, D-174, D-215, D-437.
+Amended by D-170, D-174, D-215, D-437, D-450.
 
 Choice: a field takes `unique: true` (`f.string({ unique: true })`); indexes
 over one or several fields go in `defineModel`, since they shape the model
@@ -4098,7 +4098,7 @@ await Ticket.update({ where: { id }, data: { label: 'x' } }, { as: master })
 
 ## D-105: `ultimabase.config.ts`, the `ultimabase` commands and a schema snapshot
 
-Amended by D-171, D-232, D-280, D-307, D-347 and D-356.
+Amended by D-171, D-232, D-280, D-307, D-347, D-356, D-445 and D-446.
 
 Choice: amends D-26, D-73 and D-98 point 1.
 
@@ -9491,7 +9491,7 @@ api: ({ plugins }) => plugins.http.mount(uploads, { bodyLimit: false })
 
 Amended by D-163, D-166, D-178, D-186, D-187, D-195, D-196, D-223, D-226,
 D-229, D-230, D-252, D-254, D-266, D-271, D-272, D-273, D-310,
-D-311, D-312, D-315, D-317 and D-332.
+D-311, D-312, D-315, D-317, D-332, D-442 and D-444.
 
 Choice: completes D-25; amends D-106 (WebSocket upgrades), D-107 (the
 `Subscription` type), D-109 (live functions) and D-129 (live reads over
@@ -11480,6 +11480,8 @@ mutation ($id: ID!) {
 ```
 
 ## D-176: `allow.public` and `allow.readOnly` are no field read rule
+
+Amended by D-447.
 
 Choice: amends D-44.
 
@@ -27028,6 +27030,505 @@ Rejected:
 - Keeping the physical rows and saying so in the documentation: every view
   over a filtered `many` would have to repeat that filter, and forgetting it
   leaks hidden rows into a total that looks like the visible list's.
+
+## D-442: `useLiveSubscription` takes `skipToken`
+
+Choice: amends D-154 point 6.
+
+1. `useLiveSubscription(document, options)` takes Apollo's `skipToken` in
+   place of its options, as `useSubscription` does: nothing is subscribed
+   until options are given, and `fetchMore` is refused as before a run.
+   The token goes to `useSubscription` untouched.
+2. `@ultimabase/live` needs `@apollo/client` 4.3 or later, the first whose
+   `useSubscription` takes `skipToken`.
+
+```tsx
+// Before: skip is deprecated, and the variable is forced to a placeholder.
+useLiveSubscription(MessagesDocument, {
+	variables: { chat: id ?? '' },
+	skip: !id,
+})
+// After
+useLiveSubscription(
+	MessagesDocument,
+	id ? { variables: { chat: id } } : skipToken,
+)
+```
+
+Why: Apollo Client 4 deprecates `skip` in favour of `skipToken`, which
+types the variables as required only once they are known. The hook spread
+its options into the object it gave Apollo, so a `skipToken` spread to
+nothing and started the subscription without its variables (#448).
+
+Rejected:
+
+- Turning `skipToken` into `skip: true` inside the hook, to keep Apollo
+  4.0 to 4.2: the hook would keep using the deprecated option, and an
+  upgrade within Apollo 4 changes no application code.
+
+## D-443: `asMaster`, the options of a query run as Master
+
+Choice: completes D-49.
+
+1. `ultimabase` exports `asMaster`, the frozen object `{ as: master }`,
+   typed `{ readonly as: Master }`, which fits `QueryOptions`.
+2. `master` stays: `{ as: master }` keeps working, and a rule or a hook
+   still compares a caller with `master` or `isMaster`.
+3. The documentation writes `asMaster`; the repository's tests are not
+   rewritten for it.
+
+```ts
+// Before
+import { master } from 'ultimabase'
+await Article.update(
+	{ where: { id }, data: { featured: true } },
+	{ as: master },
+)
+// After
+import { asMaster } from 'ultimabase'
+await Article.update({ where: { id }, data: { featured: true } }, asMaster)
+```
+
+Why: server code passes `{ as: master }` on most of its queries, and 214
+files of this repository, like the application that asked, declare their
+own constant for it (#446). Frozen, the shared object cannot be changed by
+one caller for every other.
+
+Rejected:
+
+- A Master variant of each query, as `findMany(args, master)`: a second
+  spelling of every operation for one argument.
+
+## D-444: A function's `run` says when its result expires
+
+Choice: amends D-154, completes D-364.
+
+1. `run` receives `expires(at: Date)` next to `caller`, `client`, `logger`
+   and `input`: the result stops holding at `at`. Called several times,
+   the earliest time wins; a date that is not valid throws a `TypeError`.
+2. Followed live (D-154), the function runs again at `at`, a second from
+   now at the soonest, and sends its result when it changed. Elsewhere
+   `expires` does nothing; a function a live function's `run` calls passes
+   its expiry on to it.
+3. The expiry reruns that function alone: the caller and the other live
+   reads of its connection are not rebuilt, as they were for any expiry a
+   live function recorded before.
+4. A virtual field's `run` does not receive it: no application asked.
+
+```ts
+// Before: yesterday's counts stay until a write matches a read
+run: async () => {
+	const start = startOfToday()
+	return {
+		signUps: await Account.count(
+			{ where: { createdAt: { gte: start } } },
+			asMaster,
+		),
+	}
+}
+// After: run again at midnight
+run: async ({ expires }) => {
+	const start = startOfToday()
+	expires(startOfTomorrow())
+	return {
+		signUps: await Account.count(
+			{ where: { createdAt: { gte: start } } },
+			asMaster,
+		),
+	}
+}
+```
+
+Why: a live function whose result depends on the clock kept a stale value
+until a write matched one of its reads, hours on a quiet night (#450). The
+engine already followed an expiry recorded during a run; `run` had no way
+to record one. Rerunning the one function costs a run where a rebuild cost
+the caller's reads and a replan of every live read of the connection.
+
+Rejected:
+
+- A free `expires()` exported from `ultimabase`: called outside a run it
+  would do nothing without a sign, and `run` already receives what it may
+  use.
+- A job writing a row at midnight to wake the reads: a write whose only
+  purpose is to wake subscribers.
+
+## D-445: `migrate check` says, without a database, whether the migrations lead to the models
+
+Choice: amends D-105.
+
+1. `npx ultimabase migrate check` reads `migrations/` and the models, and
+   never the database. It exits 0 and prints `The migrations lead to the
+models.` when the last file was written for the models; otherwise it
+   exits 1 with the refusal `migrate deploy` would print first: no
+   migration, models changed since the last file, or a merge that left a
+   pending migration before the base branch's.
+2. Like `migrate create`, it loads the `.env` and `.env.local` beside the
+   config: it runs in development and in a pull request's checks, not in
+   production.
+3. It checks only what the files tell; what the database applied stays
+   `migrate status`'s.
+
+```sh
+# Before: the merge shows up when the deployed server refuses to start
+npx ultimabase migrate deploy
+# migrations/schema.json holds the models, and 20261210100727_optional_birth_date.sql
+# was written for others: a merge left your pending migration before it. …
+
+# After: in the pull request's checks, with no database
+npx ultimabase migrate check
+# the same refusal, exit 1
+```
+
+Why: a merge that puts a branch's migration before the base branch's
+newer ones merges without a conflict, and every check a pull request runs
+passes; only `migrate deploy` refused it, on the deployed server (#447).
+The models without a migration are caught the same way.
+
+Rejected:
+
+- Naming the pending file to write again: the files hold no trace of which
+  branch wrote them, and the advice already says what to delete.
+- A warning from `dev` and `generate`: no application asked, and a
+  check a pull request runs catches the case before a merge.
+
+## D-446: A refused sync names the migration that already holds its statements
+
+Choice: amends D-105.
+
+1. When `dev` or `sync` refuses a change that loses data, and a file of
+   `migrations/` holds each of the refused statements, the refusal names
+   that file, the newest one, and offers only `sync --force`: the
+   migration is written, so `migrate create` is no longer advised.
+2. Otherwise the refusal stays as it was, offering `sync --force` or
+   `migrate create`.
+3. Nothing applies such a change without `--force`: a written migration
+   does not make losing a development database's data automatic.
+4. Only the commands know `migrations/`: an application started by code
+   other than `dev` keeps the refusal of point 2.
+
+```
+# Before
+UltimaBase did not sync User: removing "User.legacyPrefs" deletes data.
+  alter table "user" drop column "legacy_prefs";
+Run `npx ultimabase sync --force` to apply it to this development database,
+or `npx ultimabase migrate create <name>` to write it as a migration.
+
+# After, once the migration is written
+UltimaBase did not sync User: removing "User.legacyPrefs" deletes data.
+  alter table "user" drop column "legacy_prefs";
+It is written in migrations/20261210104003_drop_user_legacy_prefs.sql.
+Run `npx ultimabase sync --force` to apply it to this development database.
+```
+
+Why: the refusal sent a developer, or an agent, back to a step already
+done, and a second `migrate create` writes an empty file (#441).
+
+Rejected:
+
+- `dev --apply-written`, applying a written destructive change without
+  `--force`: a branch's migration is not reviewed yet, and the development
+  database may be shared by several checkouts.
+
+## D-447: A read rule on the caller alone lets the callers it allows filter
+
+Choice: amends D-44 and D-176.
+
+1. `allow.caller(rule)` marks a rule that reads only the caller, a
+   `CallerRule`. It returns a rule that answers as `rule` does; the kernel
+   tells it by identity, as it tells `allow.public` (D-176).
+2. In a query of a caller other than Master, a field read rule that is such
+   a rule, or an `anyOf` of which one rule is, `anyOf` within `anyOf`
+   included, runs that rule once, with the caller alone. When it returns
+   `true`, the caller reads the field on every row: for this query the
+   field has no read rule, so the caller filters, sorts, aggregates and
+   groups on it, and no row hides it. Otherwise the field keeps its read
+   rule: run row by row and refused in filters (D-44).
+3. Only `anyOf` is opened: a caller rule within `allOf`, or within a
+   function of one's own, stays part of a rule run row by row.
+4. What is decided before any caller is unchanged: GraphQL and OpenAPI type
+   the field as one a rule may hide, and `search: true` (D-148) and a view's
+   count or aggregate (D-440) refuse it.
+5. `password()` takes `readEmail`, a `CallerRule`. `email` and
+   `passwordSetAt` are then read with
+   `anyOf(readsEmail, allow.caller(readEmail))`: the user, Master and the
+   callers `readEmail` allows, who filter and sort on them. The entry's type
+   stays `UseOf<Password>`. A rule written inline in the registered user
+   model's own `password(...)`, as `signedIn(({ user }) => user.editor)`,
+   reads that model's type while TypeScript infers it, which stops the
+   build (TS7022); a rule declared apart and typed `CallerRule`, as an
+   application's `isAdmin`, does not. The documentation shows the typed
+   rule.
+
+```ts
+// Before: a virtual, its Master read, one more query per page, and no
+// search by email.
+accountEmail: f.virtual(z.string().nullable(), { needs: [] }).with({ access: isStaff }),
+
+// After
+export const User = defineUser({
+	fields: (f) => ({ type: f.enumOf(['user', 'staff']) }),
+	use: [graphql(), password({ readEmail: isStaff })],
+})
+await User.findMany({ where: { email: { endsWith: '@example.com' } } }, staff)
+
+// Any field
+notes: f.string().with({ access: { read: anyOf(author, allow.caller(isEditor)) } }),
+```
+
+Why: a rule that reads only the caller answers the same on every row, so a
+caller it allows already reads every value, and a filter tells them nothing
+more. D-44 refuses filters because the kernel cannot tell what a rule reads
+without running it; the mark says it, and the rule's type and the facts it
+gets, the caller alone, hold it to it. The rule runs once per query instead
+of once per row for the callers it allows (#440).
+
+Rejected:
+
+- a `readAll` key beside `read`: a second key, read apart from the first;
+- running every field rule once with the caller alone to learn whether it
+  reads the row: the kernel does not run a rule to learn what it does
+  (D-176 point 2);
+- `readEmail` in `passwordPlugin(...)`: far from the user model's fields.
+
+## D-448: `groupBy` groups dates by day, week, month, quarter, year or hour
+
+Choice: completes D-146 and D-150.
+
+1. `groupBy` takes `truncate: { field: unit }`: each field it names is
+   grouped by the start of its `unit`, `'day'`, `'week'`, `'month'`,
+   `'quarter'` or `'year'`, and `'hour'` for an instant. A week is ISO's
+   and starts on Monday. The field is in `by` and is a `date` (D-150) or a
+   `dateTime`, `createdAt` and `updatedAt` included; another field, or one
+   outside `by`, fails with `INVALID_QUERY`.
+2. A group's value is the start of its unit: a day's string,
+   `'2026-12-14'`, for a `date`, and a `Date` for a `dateTime`, as the
+   field's value. `having` and `orderBy` read that value, and a row
+   without a value is in the `null` group, as without `truncate`.
+3. An instant is grouped by the calendar of `timeZone`, an IANA name such
+   as `'Europe/Paris'`. It is required when `truncate` names a `dateTime`,
+   and refused otherwise: a `date` has no time zone. A name `Intl` does
+   not know fails with `INVALID_QUERY`, and so does an offset such as
+   `'+01:00'`, whose sign PostgreSQL reads the other way. The name goes to
+   the database as written: `Intl` spells some by older names than
+   PostgreSQL knows, `Asia/Calcutta` for `Asia/Kolkata`. The types require
+   it as well.
+4. A unit starts at its local midnight, or its local hour, as PostgreSQL's
+   `date_trunc(unit, value, timeZone)` gives it: a midnight a clock change
+   skips starts at the first instant after the gap, and a midnight it
+   repeats starts at its second occurrence. An hour keeps the offset of
+   its rows: the two 02:00 hours of an autumn night are two groups.
+   `memory()` computes the same groups with `Intl`.
+5. The adapter contract's `GroupKey` gains `truncate: { unit, timeZone? }`.
+   PostgreSQL runs `date_trunc(unit, column, timeZone)` for an instant and
+   `cast(date_trunc(unit, cast(column as timestamp)) as date)` for a day.
+6. Only `groupBy`: `distinct` and `count` do not take it, as no need asks
+   for it yet.
+
+Why: a dashboard counts sign-ups per week or sales per month; without
+`truncate`, every row is read into the server and bucketed there, or a
+daily table is kept beside the rows (#451). A time zone is required for an
+instant because the server's would make the same query give other weeks on
+another machine, and UTC's are not the days the people who read them live
+in.
+
+Rejected:
+
+- A unit inside `by` (`by: [{ createdAt: 'week' }]`): `by` stays a list of
+  fields, typed as today, and `having` and `orderBy` keep naming them.
+- A default time zone, UTC or the server's: see Why.
+- A week starting on Sunday, or as an option: ISO's week is PostgreSQL's
+  `date_trunc('week')`; no need asks for another.
+- Computing buckets in a view or a virtual: neither groups.
+
+Example:
+
+```ts
+// Before: every row read, and bucketed by hand
+const rows = await DailyCounters.findMany(
+	{
+		where: { day: { gte: from, lte: to } },
+		select: { day: true, signUps: true },
+	},
+	as,
+)
+const weeks = new Map<string, number>()
+for (const { day, signUps } of rows) {
+	const week = mondayOf(day) // the application's own helper
+	weeks.set(week, (weeks.get(week) ?? 0) + signUps)
+}
+// After
+await DailyCounters.groupBy(
+	{
+		by: ['day'],
+		truncate: { day: 'week' },
+		where: { day: { gte: from, lte: to } },
+		_sum: { signUps: true },
+		orderBy: { day: 'asc' },
+	},
+	as,
+)
+// [{ day: '2026-12-07', _sum: { signUps: 42 } }, { day: '2026-12-14', … }]
+await User.groupBy(
+	{
+		by: ['createdAt'],
+		truncate: { createdAt: 'month' },
+		timeZone: 'Europe/Paris',
+		_count: true,
+	},
+	as,
+)
+// [{ createdAt: Date(2026-11-30T23:00:00Z), _count: 12 }, …]
+```
+
+## D-449: `_first` and `_last`, the value of the first and last row in `orderWithin`'s order
+
+Choice: completes D-143, D-146 and D-149.
+
+1. `aggregate` and `groupBy` take `_first` and `_last`, keyed by field as
+   `_min` is: the value of the field in the first, or the last, of the rows
+   in `orderWithin`'s order, `null` included when that row has none, and
+   `null` without rows. They take every field `_count` takes (D-143), and
+   type the value as the field's.
+2. `orderWithin` sorts the rows inside the aggregate, or each group: one
+   field a sort takes, `asc` or `desc`, with `nulls` on an optional one
+   (D-149). Ties are broken by `id`, ascending, and `_last` is the last row
+   of that order, so both are exact. It is required when `_first` or
+   `_last` is in the result, in `orderBy` or in `having`, and refused
+   otherwise: `INVALID_QUERY`. The types require it when the result asks
+   for one.
+3. `orderBy` sorts groups by `_first` and `_last`, and `having` filters
+   them with the field's own filter, as `_min` (D-149).
+4. A field with a read rule is refused to a caller other than Master in
+   `_first`, `_last` and `orderWithin`, as in any aggregate (D-44).
+5. The adapter contract's `Aggregate` operation gains `'first'` and
+   `'last'`, and `AggregateRead` gains `within: { field } & Sort`.
+   PostgreSQL runs `(array_agg(column order by within, id))[1]` and
+   `[count(*)]`; `memory()` sorts each group as a read sorts its rows.
+6. Server code only, as `aggregate` (D-143). A view does not take them
+   (D-440): no need asks for it yet.
+
+Why: a counter kept per day is summed per week, but a total such as the
+number of users at a week's end is its last day's value, not a sum or a
+maximum (#452). Without `_last`, each group costs one more query. One
+`orderWithin` for the whole query keeps `_first` and `_last` keyed by field,
+as the other aggregates are, and covers the needs asked for.
+
+Rejected:
+
+- The first or last value that is not `null`: the row's own value is what
+  the order picks, and `where` leaves out the rows without one.
+- An order per aggregate (`_last: { users: { by: 'day' } }`): a shape no
+  other aggregate has, for no need yet.
+- `_max` as a stand-in: a total that drops gives the wrong value.
+- Without `orderWithin`, the order of `id`: a random id says nothing of
+  time.
+
+Example:
+
+```ts
+// Before: one more query per week for its last day
+const weeks = await DailyCounters.groupBy(
+	{ by: ['day'], truncate: { day: 'week' }, _sum: { signUps: true } },
+	as,
+)
+for (const week of weeks) {
+	const last = await DailyCounters.findFirst(
+		{
+			where: { day: { gte: week.day, lt: nextMonday(week.day) } },
+			orderBy: { day: 'desc' },
+		},
+		as,
+	)
+	week.users = last?.users ?? null
+}
+// After
+await DailyCounters.groupBy(
+	{
+		by: ['day'],
+		truncate: { day: 'week' },
+		_sum: { signUps: true },
+		_last: { users: true },
+		orderWithin: { day: 'asc' },
+		orderBy: { day: 'asc' },
+	},
+	as,
+)
+// [{ day: '2026-12-07', _sum: { signUps: 42 }, _last: { users: 1310 } }, …]
+```
+
+## D-450: A unique index whose missing values are equal
+
+Choice: amends D-52; D-170 and D-215 are unchanged.
+
+1. A `unique: true` index of `defineModel` takes `nulls: 'equal'`: two rows
+   whose values are equal, missing ones included, are in conflict. Without
+   it, as before, a row with a missing value is in conflict with none
+   (`nulls: 'distinct'` is the default and is not written).
+2. `nulls` needs `unique: true` and no `contains`; it takes `where` and
+   `mode: 'insensitive'`. The field option `unique` and a plugin's
+   `addedIndexes` take no `nulls`.
+3. A refused write is `UNIQUE_VIOLATION` naming the index's fields.
+4. A unique target (`findUnique`, `update`, `upsert`) still takes a value
+   for each of the index's fields, never `null`.
+5. `postgres()` creates the key with `nulls not distinct`, PostgreSQL 15's
+   own clause (D-50), named `<table>_<columns>[_lower][_<hash>]_nulls_key`. The
+   name changes with the option, so setting or removing it drops the key
+   and creates it again. Rows that already break it fail the migration,
+   with a `tries` message.
+6. `memory()` compares the missing values as equal for that index, as
+   `postgres()` does.
+
+Why: a key over several fields, some of them optional, is one row per
+combination (a tracked link per page, source, medium and campaign, the last
+two optional). PostgreSQL holds two `NULL`s as different, so without this
+the key refuses nothing once a value is missing. The workaround is a partial
+index per combination of missing fields: 2ⁿ indexes for n optional fields,
+and one forgotten lets duplicates in without an error.
+
+Rejected:
+
+- a partial index per combination (above);
+- a hook that looks for the row first: two concurrent requests both pass it
+  (D-215);
+- storing `''` for a missing value: every reader must know it, and the type
+  says the value is there;
+- `nullsNotDistinct: true`: SQL's words, which read as a double negation;
+- `nulls: 'distinct'` as a value to write: it is the default, and nothing
+  needs to say it;
+- `null` in a unique target: no read or write of the app needs it yet.
+
+Example, before and after:
+
+```ts
+// Before: one index per combination of missing fields
+indexes: [
+	{ fields: ['page', 'source', 'medium', 'campaign'], unique: true },
+	{
+		fields: ['page', 'source', 'campaign'],
+		unique: true,
+		where: { medium: null },
+	},
+	{
+		fields: ['page', 'source', 'medium'],
+		unique: true,
+		where: { campaign: null },
+	},
+	{
+		fields: ['page', 'source'],
+		unique: true,
+		where: { medium: null, campaign: null },
+	},
+]
+// After
+indexes: [
+	{
+		fields: ['page', 'source', 'medium', 'campaign'],
+		unique: true,
+		nulls: 'equal',
+	},
+]
+```
 
 ## D-451: The server's middlewares are two, named; `routes()` adds none
 

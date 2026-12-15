@@ -1,9 +1,10 @@
 // A snapshot read back from a database or `migrations/schema.json` (D-105),
 // checked; a key an earlier version did not write is optional (D-170,
-// D-215).
+// D-215, D-450).
 import type { Check } from './check.ts'
 import type {
 	Column,
+	EqualUnique,
 	ForeignKey,
 	PartialUnique,
 	Search,
@@ -109,6 +110,21 @@ const partialOf = (value: unknown): PartialUnique | undefined =>
 			}
 		: undefined
 
+/** A key whose missing values are equal: a partial key's, `where` optional. */
+const equalOf = (value: unknown): EqualUnique | undefined =>
+	isRecord(value) &&
+	isStrings(value['columns']) &&
+	(value['where'] === undefined || typeof value['where'] === 'string') &&
+	(value['lower'] === undefined || value['lower'] === true)
+		? {
+				columns: value['columns'],
+				...(typeof value['where'] === 'string'
+					? { where: value['where'] }
+					: {}),
+				...(value['lower'] === true ? { lower: true as const } : {}),
+			}
+		: undefined
+
 /** A search, `null` for none, or `undefined` when it is neither. */
 const searchOf = (value: unknown): Search | null | undefined =>
 	value === null
@@ -144,6 +160,10 @@ function tableOf(value: unknown): TableSnapshot | undefined {
 		value['partialUniques'] === undefined
 			? {}
 			: entries(value['partialUniques'], partialOf)
+	const equal =
+		value['equalUniques'] === undefined
+			? {}
+			: entries(value['equalUniques'], equalOf)
 	const model = value['model']
 	if (
 		typeof model !== 'string' ||
@@ -158,7 +178,8 @@ function tableOf(value: unknown): TableSnapshot | undefined {
 		foreignKeys === undefined ||
 		search === undefined ||
 		lower === undefined ||
-		partial === undefined
+		partial === undefined ||
+		equal === undefined
 	) {
 		return undefined
 	}
@@ -175,6 +196,7 @@ function tableOf(value: unknown): TableSnapshot | undefined {
 		search,
 		...(Object.keys(lower).length > 0 ? { lowerUniques: lower } : {}),
 		...(Object.keys(partial).length > 0 ? { partialUniques: partial } : {}),
+		...(Object.keys(equal).length > 0 ? { equalUniques: equal } : {}),
 	}
 }
 

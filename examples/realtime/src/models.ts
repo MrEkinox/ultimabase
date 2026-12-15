@@ -1,4 +1,4 @@
-// The model: tasks that clients follow live, and a live count of those left.
+// The model: tasks that clients follow live, and live counts of them.
 //#region task
 import { graphql } from '@ultimabase/graphql'
 import { realtime } from '@ultimabase/realtime'
@@ -32,5 +32,23 @@ export const tasksLeft = defineFunction({
 	output: z.int(),
 	run: async ({ caller }) =>
 		Task.count({ where: { done: false } }, { as: caller }),
+}).with({ access: allow.public })
+//#endregion
+
+//#region today
+// The tasks added today, UTC: at midnight it runs again, though no write
+// happened.
+export const tasksAddedToday = defineFunction({
+	name: 'tasksAddedToday',
+	query: true,
+	use: [realtime()],
+	output: z.int(),
+	run: async ({ caller, expires }) => {
+		const start = new Date()
+		start.setUTCHours(0, 0, 0, 0)
+		expires(new Date(start.getTime() + 24 * 60 * 60 * 1000))
+		const where = { createdAt: { gte: start } }
+		return Task.count({ where }, { as: caller })
+	},
 }).with({ access: allow.public })
 //#endregion

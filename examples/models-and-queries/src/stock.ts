@@ -1,6 +1,6 @@
 // The shop's stock report, written as server code.
 //#region low-stock
-import { master } from 'ultimabase'
+import { asMaster } from 'ultimabase'
 import { Product } from './models.ts'
 
 /** The five products with the least stock. */
@@ -12,6 +12,6 @@ export const lowStock = () =>
 			take: 5,
 			select: { name: true, stock: true },
 		},
-		{ as: master },
+		asMaster,
 	)
 //#endregion

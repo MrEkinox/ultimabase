@@ -1,9 +1,11 @@
 // `aggregate` (D-143): counts, sums, averages, minimums and maximums of the
-// rows the caller reads, on scalar fields it may filter on.
-import type { Aggregate } from './adapter.ts'
+// rows the caller reads, on scalar fields it may filter on; the first and
+// last values in `orderWithin`'s order (D-449).
+import type { Aggregate, AggregateRead } from './adapter.ts'
 import { InvalidQuery } from './errors.ts'
 import type { Context } from './query-context.ts'
 import { filtered, given } from './query-context.ts'
+import { sortOf } from './query-order.ts'
 import { entries, systemFields, unknownKey } from './query-where.ts'
 import type { ModelInfo } from './schema.ts'
 import { concealed } from './one-sided.ts'
@@ -15,11 +17,21 @@ const operations = {
 	_avg: 'avg',
 	_min: 'min',
 	_max: 'max',
+	_first: 'first',
+	_last: 'last',
 } as const
 export type Key = keyof typeof operations
-export const keys: readonly Key[] = ['_count', '_sum', '_avg', '_min', '_max']
+export const keys: readonly Key[] = [
+	'_count',
+	'_sum',
+	'_avg',
+	'_min',
+	'_max',
+	'_first',
+	'_last',
+]
 
-/** The types each aggregate takes; `_count` takes every scalar. */
+/** The types each aggregate takes; `_count`, `_first` and `_last` take every scalar. */
 export const takes: { readonly [K in Key]?: readonly string[] } = {
 	_sum: ['number', 'decimal'],
 	_avg: ['number', 'decimal'],
@@ -93,6 +105,42 @@ export const wanted = (
 		found.has(key) ? asked(context, key, found.get(key)) : [],
 	)
 
+/**
+ * The rows' order inside the aggregate or each group (D-449): `orderWithin`,
+ * which `_first` and `_last` require and nothing else takes.
+ */
+export function within(
+	{ model, scope }: Context,
+	found: ReadonlyMap<string, unknown>,
+	list: readonly Asked[],
+): AggregateRead['within'] {
+	const needed = list.some(({ key }) => key === '_first' || key === '_last')
+	if (!found.has('orderWithin')) {
+		if (!needed) return undefined
+		throw new InvalidQuery(
+			'orderWithin',
+			'orderWithin is required: _first and _last read the rows in its order.',
+		)
+	}
+	if (!needed) {
+		throw new InvalidQuery(
+			'orderWithin',
+			'orderWithin orders the rows for _first and _last, which the query does not use.',
+		)
+	}
+	const [only, ...rest] = entries(found.get('orderWithin'), 'orderWithin')
+	if (only === undefined || rest.length > 0) {
+		throw new InvalidQuery('orderWithin', 'orderWithin takes one field.')
+	}
+	const [field, order] = only
+	const path = `orderWithin.${field}`
+	typeOf(model, field, path, 'sorted')
+	scope.check(model, field, path, 'sorts')
+	const known = model.fields.get(field)
+	const optional = known?.kind === 'scalar' && known.optional
+	return { field, ...sortOf(order, path, optional) }
+}
+
 export const toAggregate = ({ key, field }: Asked): Aggregate => ({
 	operation: operations[key],
 	...(field !== undefined && { field }),
@@ -126,13 +174,16 @@ export async function aggregate(
 	args: unknown,
 ): Promise<unknown> {
 	const { model } = context
-	const found = given(args, model.name, ['where', ...keys], [])
+	const allowed = ['where', 'orderWithin', ...keys]
+	const found = given(args, model.name, allowed, [])
 	const list = wanted(context, found)
+	const order = within(context, found, list)
 	const where = await filtered(context, found, 'read')
 	const [values = []] = await store.aggregate({
 		model: model.name,
 		...(where && { where }),
 		aggregates: list.map(toAggregate),
+		...(order && { within: order }),
 	})
 	return shaped(found, list, values)
 }

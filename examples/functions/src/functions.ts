@@ -3,11 +3,11 @@
 import { isAuthenticated, signedInRun } from '@ultimabase/auth'
 import { graphql } from '@ultimabase/graphql'
 import {
-	PublicError,
 	allow,
+	asMaster,
 	defineFunction,
 	defineType,
-	master,
+	PublicError,
 } from 'ultimabase'
 import { z } from 'zod'
 import { Book } from './models.ts'
@@ -38,7 +38,7 @@ export const borrowBook = defineFunction({
 		// Book is read-only for clients: the function writes as the server.
 		const lent = await Book.update(
 			{ where: { id: book.id }, data: { borrowedBy: user.id } },
-			{ as: master },
+			asMaster,
 		)
 		const due = new Date(Date.now() + input.days * 86_400_000)
 		return { book: lent, dueOn: due.toISOString().slice(0, 10) }
@@ -55,7 +55,7 @@ export const returnBooks = defineFunction({
 	run: signedInRun(async ({ user }) => {
 		await Book.updateMany(
 			{ where: { borrowedBy: user.id }, data: { borrowedBy: null } },
-			{ as: master },
+			asMaster,
 		)
 	}),
 }).with({

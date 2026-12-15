@@ -27,7 +27,7 @@ const whole: Operand = {
 /**
  * The operands of aggregate `key` of a field: a count's a whole number, a
  * sum's and an average's a number, a decimal's sum a decimal string, a
- * minimum's and a maximum's the field's own.
+ * minimum's, a maximum's, a first's and a last's the field's own.
  */
 function operandOf(
 	context: Context,
@@ -35,7 +35,7 @@ function operandOf(
 	name: string,
 ): Operand | undefined {
 	if (key === '_count') return whole
-	if (key === '_min' || key === '_max') return undefined
+	if (key !== '_sum' && key !== '_avg') return undefined
 	const field = context.model.fields.get(name)
 	return key === '_sum' && field?.kind === 'scalar' && field.type === 'decimal'
 		? decimalSum(field.scale ?? 0)

@@ -25,10 +25,9 @@ The full example, with its tests: [`examples/hooks`](https://github.com/MrEkinox
 
 Each hook receives the `caller` of the query, and may be `async`. A query it
 makes passes its own `{ as }`: `{ as: caller }` for the caller's rules,
-`{ as: master }` for none, with `master` from `ultimabase`.
+`asMaster` for none, from `ultimabase`.
 
 The sections below show the hooks of a support ticket, which starts like this.
-Its tests write `as` for `{ as: master }`.
 
 <include cwd meta='title="src/models.ts"'>
 	../examples/hooks/src/models.ts#ticket-fields

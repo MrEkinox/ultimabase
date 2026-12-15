@@ -3,7 +3,7 @@
 // file a page shows is sent here and its response compared with its JSON
 // file (D-282).
 import { asUser, testApplication } from '@ultimabase/testing'
-import { master } from 'ultimabase'
+import { asMaster } from 'ultimabase'
 import { expect, it, vi } from 'vitest'
 import { z } from 'zod'
 import { requestFiles } from '../../../scripts/requests.ts'
@@ -15,13 +15,12 @@ const { file, check } = requestFiles(
 	new URL('requests/', import.meta.url),
 	testApplication(app),
 )
-const as = { as: master }
 const aString: unknown = expect.any(String)
 const aNumber: unknown = expect.any(Number)
 const credentials = { email: 'ada@example.com', password: 'correct horse' }
 
 const registerAda = () =>
-	User.signUp({ ...credentials, data: { name: 'Ada' } }, as)
+	User.signUp({ ...credentials, data: { name: 'Ada' } }, asMaster)
 
 /** The headers of the session a sign-up opens, as a request file sends them. */
 async function session() {
@@ -36,7 +35,7 @@ it('refuses a new password that is the email', async () => {
 	//#region new-password
 	const signUp = { email: 'ada@example.com', data: { name: 'Ada' } }
 	await expect(
-		User.signUp({ ...signUp, password: 'Ada@Example.com' }, as),
+		User.signUp({ ...signUp, password: 'Ada@Example.com' }, asMaster),
 	).rejects.toMatchObject({
 		code: 'VALIDATION_FAILED',
 		message: 'password: A password cannot be the email.',
@@ -152,7 +151,7 @@ it('changes the email from server code', async () => {
 	// As Master, without any email: the account follows the field.
 	const updated = await User.update(
 		{ where: { id: ada.id }, data: { email: 'Ada@New.Example' } },
-		as,
+		asMaster,
 	)
 	expect(updated).toMatchObject({
 		email: 'ada@new.example',
@@ -168,7 +167,7 @@ it('verifies and resets from server code', async () => {
 	const ada = await registerAda()
 	//#region server-reset
 	// Commands that name a user run as Master or as that user.
-	await User.sendVerificationEmail({ id: ada.id }, as)
+	await User.sendVerificationEmail({ id: ada.id }, asMaster)
 	await User.verifyEmail({ token: await emailed('verify') })
 	// The email has left once the command resolves.
 	await User.requestPasswordReset({ email: 'ada@example.com' })

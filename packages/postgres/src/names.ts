@@ -27,6 +27,8 @@ export type Unique = {
 	readonly lower?: true
 	/** A partial key's predicate: the rows it keeps (D-215). */
 	readonly where?: string
+	/** A key whose missing values are equal (D-450). */
+	readonly equal?: true
 }
 
 export type Table = {
@@ -35,7 +37,8 @@ export type Table = {
 	readonly fields: ReadonlyMap<string, SchemaField>
 	/**
 	 * The primary key, unique fields, unique indexes, one-to-one keys, the
-	 * case-insensitive keys (D-170) and the partial ones (D-215).
+	 * case-insensitive keys (D-170), the partial ones (D-215) and those whose
+	 * missing values are equal (D-450).
 	 */
 	readonly uniques: readonly Unique[]
 }
@@ -151,6 +154,7 @@ export class Catalog {
 				fields: readonly string[]
 				lower: boolean
 				where?: string
+				equal?: boolean
 			}[] = [{ fields: ['id'], lower: false }]
 			for (const field of table.model.fields) {
 				const stored =
@@ -159,26 +163,31 @@ export class Catalog {
 					sets.push({ fields: [field.name], lower: false })
 			}
 			const column = (field: string) => this.column(table, field)
-			for (const { unique, fields, mode, where } of table.model.indexes) {
+			for (const index of table.model.indexes) {
+				const { unique, fields, mode, where, nulls } = index
 				if (!unique) continue
 				const lower = mode === 'insensitive'
+				const equal = nulls === 'equal'
 				sets.push(
 					where === undefined
-						? { fields, lower }
-						: { fields, lower, where: predicate(where, column) },
+						? { fields, lower, equal }
+						: { fields, lower, equal, where: predicate(where, column) },
 				)
 			}
-			const named = sets.map(({ fields, lower, where }, at): Unique => {
+			const named = sets.map((set, at): Unique => {
+				const { fields, lower, where, equal = false } = set
 				const columns = fields.map(column)
-				// A partial key's name tells its predicate apart (D-215).
+				// A partial key's name tells its predicate apart (D-215), and a
+				// key whose missing values are equal its option (D-450).
 				const part = where === undefined ? '' : `_${hash(where)}`
-				const key = `${table.name}_${columns.join('_')}${lower ? '_lower' : ''}${part}_key`
+				const key = `${table.name}_${columns.join('_')}${lower ? '_lower' : ''}${part}${equal ? '_nulls' : ''}_key`
 				const name = constraint(at === 0 ? `${table.name}_pkey` : key)
 				return {
 					name,
 					fields,
 					...(lower ? { lower } : {}),
 					...(where === undefined ? {} : { where }),
+					...(equal ? { equal } : {}),
 				}
 			})
 			tables.set(table.model.name, { ...table, uniques: named })

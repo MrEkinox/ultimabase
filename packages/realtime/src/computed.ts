@@ -1,7 +1,8 @@
 // A live function (D-154): its run as the subscriber, with the reads it made,
 // run again once a write may change one of them, after a quiet wait. Each new
 // result is sent whole; one equal to the last is not. A wake during a run
-// runs it once more after it, and an error closes it.
+// runs it once more after it, and an error closes it. A run that recorded an
+// expiry runs again at that time (D-444).
 import { isDeepStrictEqual } from 'node:util'
 import type { Caller, ExposedFunction } from 'ultimabase'
 import type { Recorded } from 'ultimabase/internal'
@@ -10,6 +11,7 @@ import type { Batch } from './changes.ts'
 import type { LiveMessage } from './messages.ts'
 import type { Owner, Readers } from './readers.ts'
 import type { Loader } from './loader.ts'
+import { waitUntil } from './settings.ts'
 import { anyStale, mayBeStale } from './stale.ts'
 import type { Waited } from './tasks.ts'
 
@@ -29,8 +31,6 @@ export type ComputedOptions = {
 	readonly send: (message: LiveMessage) => void
 	/** How long a wake waits for quiet, in milliseconds. */
 	readonly debounce: number
-	/** Runs once a run kept its reads and expiry. */
-	readonly onRun: () => void
 	/** Runs once an error closed it, after it sent so. */
 	readonly onFail: () => void
 	/** The index it is followed in, for its owner (D-256). */
@@ -45,12 +45,12 @@ export class Computed {
 	#caller: Caller
 	/** What the last run read. */
 	reads: readonly Recorded[] = []
-	/** When the last run stops holding, as a caller that expires. */
-	expires: Date | undefined
 	#revision = 0
 	#last: unknown
 	#first: number | undefined
 	#timer: NodeJS.Timeout | undefined
+	/** Runs it again once the last run's result stops holding (D-444). */
+	#due: NodeJS.Timeout | undefined
 	#running: Promise<void> | undefined
 	#again = false
 	#closed = false
@@ -108,6 +108,7 @@ export class Computed {
 	close(): void {
 		this.#closed = true
 		clearTimeout(this.#timer)
+		clearTimeout(this.#due)
 		this.#timer = undefined
 		this.#options.readers.forget(this)
 	}
@@ -159,13 +160,21 @@ export class Computed {
 		if (!this.#closed) this.#kept(ran)
 	}
 
+	/** Runs it again at `expires`, the last run's, if it recorded one. */
+	#expiring(expires: Date | undefined): void {
+		clearTimeout(this.#due)
+		const wait = waitUntil([expires])
+		if (this.#closed || wait === undefined) return
+		this.#due = setTimeout(() => this.#wake(), wait)
+		this.#due.unref()
+	}
+
 	/** Keeps a run's reads and sends its result, unless the last was equal. */
 	#kept(ran: Ran): void {
 		this.reads = ran.reads
 		const { readers, owner } = this.#options
 		if (!this.#closed) readers.followReads(owner, this, ran.reads)
-		this.expires = ran.expires
-		this.#options.onRun()
+		this.#expiring(ran.expires)
 		if (this.#revision > 0 && isDeepStrictEqual(ran.result, this.#last)) {
 			return
 		}

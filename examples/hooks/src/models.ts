@@ -1,6 +1,6 @@
 // Support tickets, the activity they record, and comments under a limit.
 import { graphql } from '@ultimabase/graphql'
-import { PublicError, allow, defineModel, master } from 'ultimabase'
+import { allow, asMaster, defineModel, PublicError } from 'ultimabase'
 import { outbox } from './outbox.ts'
 
 //#region ticket-fields
@@ -53,7 +53,7 @@ export const Ticket = defineModel({
 						text: `${previous.status} → ${record.status}`,
 					},
 				},
-				{ as: master },
+				asMaster,
 			)
 		},
 		//#endregion
@@ -99,7 +99,7 @@ export const Comment = defineModel({
 			const since = new Date(Date.now() - 60_000)
 			const recent = await Comment.count(
 				{ where: { authorId: caller.user.id, createdAt: { gt: since } } },
-				{ as: master },
+				asMaster,
 			)
 			if (recent >= 5) {
 				throw new PublicError('TOO_MANY_ATTEMPTS', 'Wait a minute.', {

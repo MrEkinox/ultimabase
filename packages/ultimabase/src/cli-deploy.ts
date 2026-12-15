@@ -1,5 +1,6 @@
 // `migrate deploy`, `migrate status` and `reset` (D-105): the migration
-// files against those the database applied.
+// files against those the database applied; `migrate check`, against the
+// models alone (D-445).
 import type { Counted, Migration, Migrations, Run, Stored } from './adapter.ts'
 import { MigrationFailed } from './adapter.ts'
 import type { Internals } from './app-internals.ts'
@@ -162,6 +163,17 @@ export async function migrateDeploy(
 	} finally {
 		await database.stop()
 	}
+}
+
+/** Refuses files that do not lead to the models, without the database (D-445). */
+export async function migrateCheck(
+	{ options }: Internals,
+	dir: string,
+): Promise<string> {
+	const schema = migrationsOf(options.database).snapshot(schemaOf(options))
+	const late = behind(await read(dir), hashOf(schema))
+	if (late !== undefined) throw new Refused(late)
+	return 'The migrations lead to the models.'
 }
 
 /** What a deploy would do or refuse; `ok` when it has nothing to do. */

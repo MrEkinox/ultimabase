@@ -13,7 +13,7 @@ A job, its input validated and stored with each run:
 ```ts
 // The calls, whose video room closes in a job ten minutes after they end.
 import { defineJob } from '@ultimabase/jobs'
-import { defineModel, master } from 'ultimabase'
+import { asMaster, defineModel } from 'ultimabase'
 import { z } from 'zod'
 import { closeVideoRoom, fetchRoom } from './services.ts'
 

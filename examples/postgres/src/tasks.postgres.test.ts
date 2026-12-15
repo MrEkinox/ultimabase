@@ -1,6 +1,6 @@
 // The application's queries on PostgreSQL, in a schema of this file's own.
 import { testApplication } from '@ultimabase/testing'
-import { master } from 'ultimabase'
+import { asMaster } from 'ultimabase'
 import { expect, it, vi } from 'vitest'
 import { app } from './app.ts'
 import { Project, Task } from './models.ts'
@@ -19,15 +19,15 @@ vi.hoisted(() => {
 testApplication(app, { database: 'declared' })
 
 it('starts with empty tables', async () => {
-	expect(await Project.count({}, { as: master })).toBe(0)
+	expect(await Project.count({}, asMaster)).toBe(0)
 })
 //#endregion
 
 it('deletes the tasks with their project', async () => {
 	const project = await Project.create(
 		{ data: { name: 'Launch', tasks: { create: [{ title: 'Write' }] } } },
-		{ as: master },
+		asMaster,
 	)
-	await Project.delete({ where: { id: project.id } }, { as: master })
-	expect(await Task.count({}, { as: master })).toBe(0)
+	await Project.delete({ where: { id: project.id } }, asMaster)
+	expect(await Task.count({}, asMaster)).toBe(0)
 })

@@ -2,7 +2,7 @@
 // database seeded with Ada's three posts. Each request file a page shows is
 // sent here and its response compared with its JSON file (D-282).
 import { testApplication } from '@ultimabase/testing'
-import { master } from 'ultimabase'
+import { asMaster } from 'ultimabase'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { requestFiles } from '../../../scripts/requests.ts'
 import { app } from './app.ts'
@@ -84,11 +84,11 @@ describe('names', () => {
 	it('reads a hidden model through its relation only', async () => {
 		const notes = await Post.findUniqueOrThrow(
 			{ where: { slug: 'notes' } },
-			{ as: master },
+			asMaster,
 		)
 		await Revision.create(
 			{ data: { text: 'First draft', post: { connect: { id: notes.id } } } },
-			{ as: master },
+			asMaster,
 		)
 		await check('hidden')
 		const root = await send('{ revisions { totalCount } }')

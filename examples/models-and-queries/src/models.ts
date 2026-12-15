@@ -2,7 +2,7 @@
 // a command.
 import { randomUUID } from 'node:crypto'
 import { graphql } from '@ultimabase/graphql'
-import { allow, defineModel, master, PublicError } from 'ultimabase'
+import { allow, asMaster, defineModel, PublicError } from 'ultimabase'
 import { z } from 'zod'
 import { text } from './presets.ts'
 import { Price, Status } from './types.ts'
@@ -120,7 +120,7 @@ export const Product = defineModel({
 					where: { id },
 					data: { stock: { increment: count }, restockedAt: new Date() },
 				},
-				{ as: master },
+				asMaster,
 			)
 			return stock
 		},

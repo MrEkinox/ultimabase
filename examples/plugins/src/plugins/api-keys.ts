@@ -4,10 +4,10 @@
 import { createHash, randomBytes } from 'node:crypto'
 import type { PluginContext, PluginOf, PluginTypes } from 'ultimabase'
 import {
+	asMaster,
 	defineFunction,
 	defineModel,
 	definePlugin,
-	master,
 	PublicError,
 	Refused,
 } from 'ultimabase'
@@ -46,7 +46,7 @@ export const createApiKey = defineFunction({
 	run: async ({ input }) => {
 		const key = randomBytes(24).toString('base64url')
 		const data = { ...input, hash: hashOf(key) }
-		await ApiKey.create({ data }, { as: master })
+		await ApiKey.create({ data }, asMaster)
 		return { key }
 	},
 })
@@ -89,7 +89,7 @@ const definition = definePlugin<ApiKeys>({
 		const cache = cacheOf(context)
 		let owner = cache.get(hash)
 		if (owner === undefined) {
-			const found = await ApiKey.findUnique({ where: { hash } }, { as: master })
+			const found = await ApiKey.findUnique({ where: { hash } }, asMaster)
 			owner = found?.owner ?? null
 			if (!blind.has(context)) cache.set(hash, owner)
 		}

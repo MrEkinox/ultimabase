@@ -7,7 +7,8 @@ import type {
 	OperationVariables,
 	TypedDocumentNode,
 } from '@apollo/client'
-import { useSubscription } from '@apollo/client/react'
+import type { SkipToken } from '@apollo/client/react'
+import { skipToken, useSubscription } from '@apollo/client/react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { LiveControl, LiveGrowth } from './apollo.ts'
 import { LiveError } from './error.ts'
@@ -36,11 +37,12 @@ export function useLiveSubscription<
 	TVariables extends OperationVariables = OperationVariables,
 >(
 	subscription: DocumentNode | TypedDocumentNode<TData, TVariables>,
-	// As `useSubscription`: its options once a variable is required.
-	...[options]: {} extends TVariables
-		? [options?: useSubscription.Options<TData, TVariables>]
-		: [options: useSubscription.Options<TData, TVariables>]
+	// As `useSubscription`: options, required with a variable, or skipToken.
+	...[given]: {} extends TVariables
+		? [options?: SkipToken | useSubscription.Options<TData, TVariables>]
+		: [options: SkipToken | useSubscription.Options<TData, TVariables>]
 ): LiveSubscriptionResult<TData> {
+	const options = given === skipToken ? undefined : given
 	const [fetchingMore, setFetchingMore] = useState(false)
 	const [failure, setFailure] = useState<Failure>()
 	const onError = useRef(options?.onError)
@@ -91,9 +93,9 @@ export function useLiveSubscription<
 	} as useSubscription.Options<TData, TVariables>
 	const subscribed: (
 		document: DocumentNode | TypedDocumentNode<TData, TVariables>,
-		options: useSubscription.Options<TData, TVariables>,
+		options: SkipToken | useSubscription.Options<TData, TVariables>,
 	) => useSubscription.Result<TData> = useSubscription
-	const result = subscribed(subscription, asked)
+	const result = subscribed(subscription, given === skipToken ? given : asked)
 	// A growth's failure ends with its subscription: its variables changed, or
 	// it restarted, and the link set what grows the new one.
 	const failed = failure?.by === live.control.fetchMore ? failure : undefined

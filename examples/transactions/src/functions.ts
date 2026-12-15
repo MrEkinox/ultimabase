@@ -2,7 +2,7 @@
 // and matches the two when the other's like is there.
 //#region transfer
 //#region transfer-input
-import { PublicError, defineFunction, master, transaction } from 'ultimabase'
+import { asMaster, defineFunction, PublicError, transaction } from 'ultimabase'
 import { z } from 'zod'
 import { Account, Like } from './models.ts'
 
@@ -19,7 +19,6 @@ export const transfer = defineFunction({
 		)
 		//#endregion
 		//#region transfer-write
-		const as = { as: master }
 		await transaction(async () => {
 			// The update locks the row: a second transfer waits for this one.
 			const from = await Account.update(
@@ -27,7 +26,7 @@ export const transfer = defineFunction({
 					where: { id: input.from },
 					data: { balance: { decrement: input.amount } },
 				},
-				as,
+				asMaster,
 			)
 			if (from.balance < 0) {
 				// Throwing rolls back the decrement.
@@ -38,7 +37,7 @@ export const transfer = defineFunction({
 					where: { id: input.to },
 					data: { balance: { increment: input.amount } },
 				},
-				as,
+				asMaster,
 			)
 		})
 		//#endregion
@@ -54,7 +53,6 @@ export const like = defineFunction({
 	output: z.object({ matched: z.boolean() }),
 	run: async ({ input, caller }) => {
 		const me = caller.kind === 'user' ? caller.user.id : ''
-		const as = { as: master }
 		//#endregion
 		//#region like-write
 		// Two likes at once: one commits, the other runs again and matches.
@@ -62,11 +60,11 @@ export const like = defineFunction({
 			async () => {
 				const mine = await Like.create(
 					{ data: { userId: me, targetId: input.user } },
-					as,
+					asMaster,
 				)
 				const theirs = await Like.findFirst(
 					{ where: { userId: input.user, targetId: me } },
-					as,
+					asMaster,
 				)
 				if (theirs === null) return { matched: false }
 				await Like.updateMany(
@@ -74,7 +72,7 @@ export const like = defineFunction({
 						where: { id: { in: [mine.id, theirs.id] } },
 						data: { matchedAt: new Date() },
 					},
-					as,
+					asMaster,
 				)
 				return { matched: true }
 			},

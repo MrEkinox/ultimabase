@@ -149,8 +149,9 @@ The subscription is Apollo's own document:
 </include>
 
 `useLiveSubscription`, from `@ultimabase/live/react`, takes the options of
-Apollo's `useSubscription` and returns its result plus `fetchMore`, which adds
-rows to the list on the same socket, and `fetchingMore`, true while it runs:
+Apollo's `useSubscription`, or its `skipToken` while the variables are not
+known, and returns its result plus `fetchMore`, which adds rows to the list on
+the same socket, and `fetchingMore`, true while it runs:
 
 <include cwd meta='title="src/TaskList.tsx"'>
 	../examples/realtime/src/TaskList.tsx#list
@@ -220,6 +221,17 @@ Once a task is done:
 - A run waits for 50 ms of quiet after a write, and at most a second.
   `.with({ realtime: { debounce } })` sets the wait.
 - The function runs as the subscriber.
+
+A result that depends on the clock says when it stops holding with
+`expires(at)`, and the function runs again then, though no write happened:
+
+<include cwd meta='title="src/models.ts"'>
+	../examples/realtime/src/models.ts#today
+</include>
+
+- Called several times, the earliest time wins; it runs again a second from
+  now at the soonest.
+- Outside a live function, `expires` does nothing.
 
 ### A plugin's function
 

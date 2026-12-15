@@ -3,7 +3,7 @@
 import type { Jobs } from '@ultimabase/jobs'
 import { defineJob, jobsPlugin } from '@ultimabase/jobs'
 import type { PluginTypes } from 'ultimabase'
-import { definePlugin, master } from 'ultimabase'
+import { asMaster, definePlugin } from 'ultimabase'
 import { Call } from './models.ts'
 import { outbox } from './services.ts'
 
@@ -18,7 +18,7 @@ const weeklyDigest = defineJob({
 		const since = new Date(Date.now() - week)
 		const calls = await Call.count(
 			{ where: { createdAt: { gte: since } } },
-			{ as: master },
+			asMaster,
 		)
 		outbox.push(`Calls this week: ${calls}.`)
 	},

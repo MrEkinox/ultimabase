@@ -122,7 +122,6 @@ export class Viewer implements Owner {
 				compute,
 				send,
 				debounce: exposed.with?.debounce ?? debounce,
-				onRun: () => this.#reschedule(),
 				onFail: () => this.#computed.delete(computed),
 				readers: this.#readers,
 				owner: this,
@@ -277,10 +276,9 @@ export class Viewer implements Owner {
 		clearTimeout(this.#due)
 		this.#due = undefined
 		if (this.#closed) return
-		const subscriptions = [...this.#live.values(), ...this.#computed.keys()]
 		const wait = waitUntil([
 			this.#expires,
-			...subscriptions.map(({ expires }) => expires),
+			...[...this.#live.values()].map(({ expires }) => expires),
 		])
 		if (wait === undefined) return
 		this.#due = setTimeout(this.#onDue, wait)

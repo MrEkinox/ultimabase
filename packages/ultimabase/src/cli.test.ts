@@ -617,6 +617,32 @@ describe('migrate status', () => {
 	})
 })
 
+describe('migrate check', () => {
+	it('says without the database whether the migrations lead to the models (D-445)', async () => {
+		const database = `{ ...migrating(fakeState('check')), start: () => { throw new Error('started') } }`
+		const first = await config('check', { Locker: ['label'] }, { database })
+		expect(await run('migrate', 'check', '--config', first)).toBe(1)
+		expect(err).toStrictEqual([
+			'migrations/ holds no migration: run `npx ultimabase migrate create <name>` first.',
+		])
+		await run('migrate', 'create', 'init', '--config', first)
+		const [init] = await migrations()
+		out = []
+		expect(await run('migrate', 'check', '--config', first)).toBe(0)
+		expect(out).toStrictEqual(['The migrations lead to the models.'])
+		const models = { Locker: ['label', 'size'] }
+		const second = await config('check', models, { database })
+		expect(await run('migrate', 'check', '--config', second)).toBe(1)
+		expect(err[1]).toBe(
+			`The models changed after ${init} was written: run \`npx ultimabase migrate create <name>\`, then deploy again.`,
+		)
+		const merged = JSON.stringify({ models })
+		await writeFile(join(dir, 'migrations', 'schema.json'), merged)
+		expect(await run('migrate', 'check', '--config', second)).toBe(1)
+		expect(err[2]).toMatch(/^migrations\/schema.json holds the models, and /)
+	})
+})
+
 describe('reset', () => {
 	it('drops the tables, applies every migration, and says what the next start syncs', async () => {
 		const state = fakeState('reset')
@@ -719,6 +745,27 @@ describe('sync', () => {
 			'Synced Locker: removed label, added title.',
 		)
 		expect(state.runs).toHaveLength(2)
+	})
+
+	it('names the migration that already holds a refused change (D-446)', async () => {
+		fakeState('written')
+		const first = await config('written', { Locker: ['label'] })
+		await run('sync', '--config', first)
+		await run('migrate', 'create', 'init', '--config', first)
+		const second = await config('written', { Locker: ['title'] })
+		expect(await run('sync', '--config', second)).toBe(1)
+		expect(err[0]).toContain('or `npx ultimabase migrate create <name>`')
+		await run('migrate', 'create', 'drop_label', '--config', second)
+		const [, drop] = await migrations()
+		const holds = [
+			'  drop Locker.label;',
+			`It is written in migrations/${drop}.`,
+			'Run `npx ultimabase sync --force` to apply it to this development database.',
+		].join('\n')
+		expect(await run('sync', '--config', second)).toBe(1)
+		expect(err[1]?.endsWith(holds)).toBe(true)
+		expect(await serve(second, io())).toBe(1)
+		expect(err[2]).toBe(err[1])
 	})
 
 	it('names a statement the database refuses, and how to fix its rows', async () => {
@@ -890,6 +937,7 @@ describe('the .env file (D-171)', () => {
 			['sync'],
 			['reset'],
 			['migrate', 'create', 'init'],
+			['migrate', 'check'],
 			['generate'],
 		]) {
 			delete process.env['ULTIMABASE_CLI_ENV']

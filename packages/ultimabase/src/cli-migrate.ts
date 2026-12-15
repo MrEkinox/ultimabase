@@ -1,5 +1,5 @@
 // `migrate create` and `sync` (D-105), and the migration files both
-// `migrate` commands read.
+// `migrate` commands read, which name a sync's refusal (D-446).
 import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
@@ -8,7 +8,7 @@ import type { Migration, Statement } from './adapter.ts'
 import type { Internals } from './app-internals.ts'
 import { kernelLogger, schemaOf } from './lifecycle.ts'
 import { Refused } from './errors.ts'
-import { hashOf, migrationsOf, synced } from './migrate.ts'
+import { hashOf, LosesData, migrationsOf, synced } from './migrate.ts'
 
 export const header = '-- ultimabase schema '
 
@@ -154,9 +154,34 @@ export async function migrateCreate(
 	return `Wrote migrations/${file}.`
 }
 
+/**
+ * A sync's refusal to lose data, naming the newest migration that holds
+ * its statements, if one does (D-446); any other error as it is.
+ */
+export async function namingWritten(
+	error: unknown,
+	dir: string,
+): Promise<unknown> {
+	if (!(error instanceof LosesData)) return error
+	const { files } = await read(dir)
+	const file = files.findLast(({ sql }) => {
+		const held = new Set(sql.split('\n'))
+		return error.statements.every((statement) => held.has(statement))
+	})
+	if (file === undefined) return error
+	return new Refused(
+		[
+			...error.lines,
+			`It is written in migrations/${file.name}.`,
+			'Run `npx ultimabase sync --force` to apply it to this development database.',
+		].join('\n'),
+	)
+}
+
 /** Syncs a development database, losing data only with `force`. */
 export async function sync(
 	{ options }: Internals,
+	dir: string,
 	force: boolean,
 ): Promise<string | undefined> {
 	if (process.env['NODE_ENV'] === 'production') {
@@ -174,6 +199,8 @@ export async function sync(
 		return ran === undefined
 			? 'The database already matches the models.'
 			: undefined
+	} catch (error) {
+		throw await namingWritten(error, dir)
 	} finally {
 		await database.stop()
 	}

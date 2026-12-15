@@ -42,6 +42,7 @@ import type {
 } from './one-of-types.ts'
 import type { HiddenKeys, Picked } from './read-row.ts'
 import type {
+	AggregateChecked,
 	GroupByArgs,
 	GroupChecked,
 	GroupField,
@@ -365,7 +366,7 @@ export interface Queries<F, X = never, N = never>
 	/** Of the rows the caller reads; server code only (D-143). */
 	aggregate<const A extends AggregateArgs<F>>(
 		this: void,
-		args: A & NoInfer<Exact<A, AggregateArgs<F>>>,
+		args: A & NoInfer<AggregateChecked<F, A>>,
 		options?: QueryOptions,
 	): Promise<Aggregates<F, A>>
 	/** Of the rows the caller reads, by `by`; server code only (D-146). */

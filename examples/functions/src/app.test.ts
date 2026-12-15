@@ -2,7 +2,7 @@
 // on a new in-memory database holding two books. Its short regions and the
 // request files are shown on the page (D-282).
 import { asUser, testApplication } from '@ultimabase/testing'
-import { master } from 'ultimabase'
+import { asMaster } from 'ultimabase'
 import { beforeEach, expect, it } from 'vitest'
 import { requestFiles } from '../../../scripts/requests.ts'
 import { app } from './app.ts'
@@ -20,8 +20,8 @@ const grace = { as: asUser({ id: 'grace' }) }
 let dune = ''
 
 beforeEach(async () => {
-	await Book.create({ data: { title: 'Emma' } }, { as: master })
-	dune = (await Book.create({ data: { title: 'Dune' } }, { as: master })).id
+	await Book.create({ data: { title: 'Emma' } }, asMaster)
+	dune = (await Book.create({ data: { title: 'Dune' } }, asMaster)).id
 })
 
 it('runs from server code, as a caller', async () => {

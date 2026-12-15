@@ -1,7 +1,7 @@
 //#region job
 // The calls, whose video room closes in a job ten minutes after they end.
 import { defineJob } from '@ultimabase/jobs'
-import { defineModel, master } from 'ultimabase'
+import { asMaster, defineModel } from 'ultimabase'
 import { z } from 'zod'
 import { closeVideoRoom, fetchRoom } from './services.ts'
 
@@ -49,7 +49,7 @@ export const syncRoom = defineJob({
 		const { participants } = fetchRoom(input.room)
 		await Call.updateMany(
 			{ where: { room: input.room }, data: { participants } },
-			{ as: master },
+			asMaster,
 		)
 	},
 })

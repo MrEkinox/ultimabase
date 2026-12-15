@@ -1,7 +1,7 @@
 // The models: products in stock, and the orders that take from it.
 //#region product
 import { graphql } from '@ultimabase/graphql'
-import { PublicError, allow, defineModel, master } from 'ultimabase'
+import { allow, asMaster, defineModel, PublicError } from 'ultimabase'
 
 export const Product = defineModel({
 	name: 'Product',
@@ -44,7 +44,7 @@ export const Order = defineModel({
 					where: { id: record.product.id },
 					data: { stock: { decrement: record.quantity } },
 				},
-				{ as: master },
+				asMaster,
 			)
 		},
 	},

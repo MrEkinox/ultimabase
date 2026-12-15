@@ -2,7 +2,7 @@
 // Starts the application before each test, on a new in-memory database and
 // a free port, and stops it after.
 import { asUser, testApplication } from '@ultimabase/testing'
-import { master } from 'ultimabase'
+import { asMaster } from 'ultimabase'
 import { expect, it } from 'vitest'
 import { app } from './app.ts'
 import { Note } from './models.ts'
@@ -12,12 +12,12 @@ const running = testApplication(app)
 
 //#region fresh
 it('writes a note', async () => {
-	await Note.create({ data: { text: 'Milk', ownerId: 'ada' } }, { as: master })
-	expect(await Note.count({}, { as: master })).toBe(1)
+	await Note.create({ data: { text: 'Milk', ownerId: 'ada' } }, asMaster)
+	expect(await Note.count({}, asMaster)).toBe(1)
 })
 
 it('starts on an empty database', async () => {
-	expect(await Note.count({}, { as: master })).toBe(0)
+	expect(await Note.count({}, asMaster)).toBe(0)
 })
 //#endregion
 

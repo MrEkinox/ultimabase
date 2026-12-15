@@ -2,7 +2,7 @@
 //#region model
 import { graphql } from '@ultimabase/graphql'
 import { allOf, allow, anyOf, defineModel } from 'ultimabase'
-import type { Caller } from 'ultimabase'
+import type { Caller, CallerRule } from 'ultimabase'
 
 // A comment: everyone reads, and only a signed-in user creates; no one
 // updates or deletes, as a missing key is closed.
@@ -24,6 +24,12 @@ const userId = (caller: Caller) =>
 	caller.kind === 'user' ? caller.user.id : undefined
 //#endregion
 
+//#region editor
+// A rule on the caller alone: who edits the newsroom.
+const editors = new Set(['lin'])
+const isEditor: CallerRule = ({ caller }) => editors.has(userId(caller) ?? '')
+//#endregion
+
 export const Article = defineModel({
 	name: 'Article',
 	use: [graphql()],
@@ -40,10 +46,14 @@ export const Article = defineModel({
 		}),
 		//#endregion
 		//#region field-notes
-		// The author's notes: other readers get the article without them.
+		// The author's and the editors' notes: other readers get the article
+		// without them.
 		notes: f.string({ optional: true }).with<{ authorId: string }>({
 			access: {
-				read: ({ caller, record }) => record.authorId === userId(caller),
+				read: anyOf(
+					({ caller, record }) => record.authorId === userId(caller),
+					allow.caller(isEditor),
+				),
 			},
 		}),
 		//#endregion

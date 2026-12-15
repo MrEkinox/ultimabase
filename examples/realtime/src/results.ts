@@ -1,10 +1,9 @@
 // What the tests do around a subscription (D-282).
-import { master } from 'ultimabase'
+import { asMaster } from 'ultimabase'
 import type { Tasks } from './follow.ts'
 import { Task } from './models.ts'
 
 /** What a test writes with, with no access rule in its way. */
-export const M = { as: master } as const
 
 /** The next result of a subscription. */
 export async function next<T>(results: AsyncIterator<T>): Promise<T> {
@@ -26,7 +25,7 @@ export async function seeded(): Promise<string[]> {
 		[2, 'b'],
 		[3, 'c'],
 	] as const) {
-		ids.push((await Task.create({ data: { title, rank } }, M)).id)
+		ids.push((await Task.create({ data: { title, rank } }, asMaster)).id)
 	}
 	return ids
 }

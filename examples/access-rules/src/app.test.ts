@@ -2,7 +2,7 @@
 // `asUser` acts as a signed-in user, as a session would. Its short regions and
 // the request file beside it are shown on the page (D-282).
 import { asUser, testApplication } from '@ultimabase/testing'
-import { master } from 'ultimabase'
+import { asMaster } from 'ultimabase'
 import { expect, it } from 'vitest'
 import { requestFiles } from '../../../scripts/requests.ts'
 import { app } from './app.ts'
@@ -15,6 +15,7 @@ const { check } = requestFiles(
 
 const ada = { as: asUser({ id: 'ada' }) }
 const grace = { as: asUser({ id: 'grace' }) }
+const lin = { as: asUser({ id: 'lin' }) }
 
 it('lets a signed-in user write a comment, and no one else', async () => {
 	//#region comment
@@ -64,6 +65,13 @@ it('shows each caller the rows its read rule lets through', async () => {
 			'where.notes: Article.notes has a read rule; only Master filters on it.',
 	})
 	//#endregion
+	//#region read-editor
+	// The editors' rule opens the field to them: they read it and filter on it.
+	const where = { notes: { contains: 'E' } }
+	expect(
+		await Article.findMany({ where, select: { notes: true } }, lin),
+	).toEqual([{ notes: 'Embargo.' }])
+	//#endregion
 })
 
 it('refuses a write its rule does not allow', async () => {
@@ -111,7 +119,7 @@ it('lets Master skip every rule', async () => {
 	).rejects.toMatchObject({ code: 'ACCESS_DENIED' })
 	const featured = await Article.update(
 		{ where: { id: draft.id }, data: { featured: true } },
-		{ as: master },
+		asMaster,
 	)
 	expect(featured.featured).toBe(true)
 	//#endregion

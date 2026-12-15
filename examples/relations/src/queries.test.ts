@@ -1,22 +1,20 @@
 // Writes and reads the relations from server code, as Master, each test on a
 // new in-memory database. Its short regions are shown on the page (D-282).
 import { testApplication } from '@ultimabase/testing'
-import { InvalidQuery, master } from 'ultimabase'
+import { asMaster, InvalidQuery } from 'ultimabase'
 import { describe, expect, it } from 'vitest'
 import { app } from './app.ts'
 import { Author, Book, Publisher, Tag } from './models.ts'
 
 testApplication(app)
 
-const as = { as: master }
-
 /** The book of a title. */
 const titled = (title: string) =>
-	Book.findFirstOrThrow({ where: { title } }, as)
+	Book.findFirstOrThrow({ where: { title } }, asMaster)
 
 /** Two authors, their books at Ace, and the books' tags. */
 async function library() {
-	const ace = await Publisher.create({ data: { name: 'Ace' } }, as)
+	const ace = await Publisher.create({ data: { name: 'Ace' } }, asMaster)
 	// The author, her books and their tags, in one write.
 	const ursula = await Author.create(
 		{
@@ -37,11 +35,11 @@ async function library() {
 				},
 			},
 		},
-		as,
+		asMaster,
 	)
 	const octavia = await Author.create(
 		{ data: { name: 'Octavia E. Butler' } },
-		as,
+		asMaster,
 	)
 	const kindred = await Book.create(
 		{
@@ -51,13 +49,13 @@ async function library() {
 				publisher: { connect: { id: ace.id } },
 			},
 		},
-		as,
+		asMaster,
 	)
 	const dispossessed = await titled('The Dispossessed')
 	const lathe = await titled('The Lathe of Heaven')
 	const classic = await Tag.findUniqueOrThrow(
 		{ where: { label: 'classic' } },
-		as,
+		asMaster,
 	)
 	return { ace, ursula, octavia, kindred, dispossessed, lathe, classic }
 }
@@ -67,7 +65,7 @@ const labels = async (id: string) =>
 	(
 		await Book.findUniqueOrThrow(
 			{ where: { id }, include: { tags: { orderBy: { label: 'asc' } } } },
-			as,
+			asMaster,
 		)
 	).tags.map((tag) => tag.label)
 
@@ -84,7 +82,7 @@ describe('writing relations', () => {
 					tags: { create: [{ label: 'dystopia' }, { label: 'afrofuturism' }] },
 				},
 			},
-			as,
+			asMaster,
 		)
 		//#endregion
 		expect(await labels(sower.id)).toEqual(['afrofuturism', 'dystopia'])
@@ -98,7 +96,7 @@ describe('writing relations', () => {
 				where: { id: lathe.id },
 				data: { tags: { connect: [{ id: classic.id }] } },
 			},
-			as,
+			asMaster,
 		)
 		//#endregion
 		expect(await labels(lathe.id)).toEqual(['classic'])
@@ -109,7 +107,7 @@ describe('writing relations', () => {
 				where: { id: classic.id },
 				data: { books: { disconnect: [{ id: lathe.id }] } },
 			},
-			as,
+			asMaster,
 		)
 		//#endregion
 		expect(await labels(lathe.id)).toEqual([])
@@ -123,12 +121,12 @@ describe('writing relations', () => {
 				where: { id: kindred.id },
 				data: { author: { connect: { id: ursula.id } } },
 			},
-			as,
+			asMaster,
 		)
 		//#endregion
 		const moved = await Book.findUniqueOrThrow(
 			{ where: { id: kindred.id }, include: { author: true } },
-			as,
+			asMaster,
 		)
 		expect(moved.author?.name).toBe('Ursula K. Le Guin')
 	})
@@ -141,7 +139,7 @@ describe('writing relations', () => {
 				where: { id: dispossessed.id },
 				data: { tags: { set: [{ id: classic.id }] } },
 			},
-			as,
+			asMaster,
 		)
 		//#endregion
 		expect(await labels(dispossessed.id)).toEqual(['classic'])
@@ -156,7 +154,7 @@ describe('writing relations', () => {
 				where: { id: dispossessed.id },
 				data: { tags: { connectOrCreate: [utopia, anarchy] } },
 			},
-			as,
+			asMaster,
 		)
 		//#endregion
 		expect(await labels(dispossessed.id)).toEqual([
@@ -178,7 +176,7 @@ describe('writing relations', () => {
 					},
 				},
 			},
-			as,
+			asMaster,
 		)
 		//#endregion
 		//#region delete
@@ -187,12 +185,12 @@ describe('writing relations', () => {
 				where: { id: ursula.id },
 				data: { books: { delete: [{ id: dispossessed.id }] } },
 			},
-			as,
+			asMaster,
 		)
 		//#endregion
 		const books = await Book.findMany(
 			{ where: { author: { is: { id: ursula.id } } } },
-			as,
+			asMaster,
 		)
 		expect(books.map((book) => book.title)).toEqual(['Lathe'])
 	})
@@ -210,7 +208,7 @@ describe('reading relations', () => {
 					books: { orderBy: { title: 'asc' }, include: { publisher: true } },
 				},
 			},
-			as,
+			asMaster,
 		)
 		//#endregion
 		expect(author.books.map((book) => book.title)).toEqual([
@@ -225,7 +223,7 @@ describe('reading relations', () => {
 				where: { title: 'Kindred' },
 				select: { title: true, author: { select: { name: true } } },
 			},
-			as,
+			asMaster,
 		)
 		expect(books).toEqual([
 			{ title: 'Kindred', author: { name: 'Octavia E. Butler' } },
@@ -239,21 +237,21 @@ describe('reading relations', () => {
 		// `is` and `isNot` on a `one`
 		const hers = await Book.findMany(
 			{ where: { author: { is: { name: 'Octavia E. Butler' } } } },
-			as,
+			asMaster,
 		)
 		expect(hers.map((book) => book.title)).toEqual(['Kindred'])
 		//#endregion
 		//#region filter-many
 		const withClassic = await Author.findMany(
 			{ where: { books: { some: { tags: { some: { label: 'classic' } } } } } },
-			as,
+			asMaster,
 		)
 		expect(withClassic.map((author) => author.name)).toEqual([
 			'Ursula K. Le Guin',
 		])
 		const untagged = await Author.findMany(
 			{ where: { books: { every: { tags: { none: {} } } } } },
-			as,
+			asMaster,
 		)
 		expect(untagged.map((author) => author.name)).toEqual(['Octavia E. Butler'])
 		//#endregion
@@ -267,7 +265,7 @@ describe('reading relations', () => {
 				orderBy: { books: { _count: 'desc' } },
 				include: { _count: { select: { books: true } } },
 			},
-			as,
+			asMaster,
 		)
 		expect(authors.map((author) => author._count.books)).toEqual([2, 1])
 		//#endregion
@@ -280,7 +278,7 @@ describe('reading relations', () => {
 		//#region order-through
 		const books = await Book.findMany(
 			{ orderBy: [{ author: { name: 'asc' } }, { title: 'asc' }] },
-			as,
+			asMaster,
 		)
 		expect(books.map((book) => book.title)).toEqual([
 			'Kindred',
@@ -295,9 +293,9 @@ describe('deleting a target', () => {
 	it('deletes an author’s books with her, and keeps their tags', async () => {
 		const { ursula } = await library()
 		//#region cascade
-		await Author.delete({ where: { id: ursula.id } }, as)
-		expect(await Book.count({}, as)).toBe(1)
-		expect(await Tag.count({}, as)).toBe(2)
+		await Author.delete({ where: { id: ursula.id } }, asMaster)
+		expect(await Book.count({}, asMaster)).toBe(1)
+		expect(await Tag.count({}, asMaster)).toBe(2)
 		//#endregion
 	})
 
@@ -305,7 +303,7 @@ describe('deleting a target', () => {
 		const { ace } = await library()
 		//#region restrict
 		await expect(
-			Publisher.delete({ where: { id: ace.id } }, as),
+			Publisher.delete({ where: { id: ace.id } }, asMaster),
 		).rejects.toMatchObject({
 			code: 'RELATION_RESTRICTED',
 			message: 'Book.publisher references a Publisher the delete removes.',
@@ -323,7 +321,7 @@ describe('refused writes', () => {
 			author: { connect: { id: ursula.id } },
 			publisher: { connect: { id: '01890000-0000-7000-8000-000000000000' } },
 		}
-		await expect(Book.create({ data }, as)).rejects.toMatchObject({
+		await expect(Book.create({ data }, asMaster)).rejects.toMatchObject({
 			code: 'NOT_FOUND',
 			message: 'A connected Publisher does not exist.',
 		})
@@ -342,7 +340,7 @@ describe('refused writes', () => {
 			Publisher.create(
 				// @ts-expect-error -- the publisher is the one being created
 				{ data: { name: 'Tor', books: { create: [book] } } },
-				as,
+				asMaster,
 			),
 		).rejects.toThrow(InvalidQuery)
 		//#endregion

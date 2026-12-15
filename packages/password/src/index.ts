@@ -6,6 +6,7 @@ export type { Credentials } from './input.ts'
 export type {
 	Password,
 	PasswordCommands,
+	PasswordEntryOptions,
 	PasswordOptions,
 	UserField,
 } from './plugin.ts'

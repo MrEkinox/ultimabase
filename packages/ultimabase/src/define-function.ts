@@ -13,6 +13,7 @@ import {
 	withOnce,
 } from './definition.ts'
 import { describedBy } from './described.ts'
+import { recordExpiry } from './recorder.ts'
 import { entriesOf } from './plugin-use.ts'
 import { callerOf } from './engine.ts'
 import { PublicError, Refused } from './errors.ts'
@@ -115,7 +116,12 @@ export async function called(
 			const caller = await app.complete(identity)
 			allowed(record, caller, app)
 			const logger = app.functionLoggers.get(value)
-			const facts: { [key: string]: unknown } = { caller, client, logger }
+			const facts: { [key: string]: unknown } = {
+				caller,
+				client,
+				logger,
+				expires: recordExpiry,
+			}
 			const standard = standardOf(schema)
 			if (standard !== undefined) {
 				const result = await checked(standard, input, [], name)

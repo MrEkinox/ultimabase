@@ -1,6 +1,6 @@
 // Cards kept in the order of their board: a card created without a position
 // goes after the last one, those the caller cannot read included.
-import { allow, defineModel, master } from 'ultimabase'
+import { allow, asMaster, defineModel } from 'ultimabase'
 
 //#region card
 export const Card = defineModel({
@@ -55,7 +55,7 @@ export const Board = defineModel({
 async function after(board: string): Promise<number> {
 	const { _max } = await Card.aggregate(
 		{ where: { board: { is: { id: board } } }, _max: { position: true } },
-		{ as: master },
+		asMaster,
 	)
 	return (_max.position ?? -1) + 1
 }

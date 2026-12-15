@@ -210,6 +210,7 @@ function createModel(definition: {
 				...(index.contains === undefined ? {} : { contains: index.contains }),
 				...(index.mode === undefined ? {} : { mode: index.mode }),
 				...(index.where === undefined ? {} : { where: index.where }),
+				...(index.nulls === undefined ? {} : { nulls: index.nulls }),
 			})),
 			// A plugin's, checked with the model's at startup (D-122).
 			...indexes,

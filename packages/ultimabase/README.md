@@ -79,15 +79,15 @@ export const app = defineApp({
 })
 ```
 
-Your server code, acting as `master`, past every rule, writes a published post
-and a draft:
+Your server code, acting as Master with `asMaster`, past every rule, writes a
+published post and a draft:
 
 <!-- examples/introduction/src/app.test.ts#seed -->
 
 ```ts
 await Post.createMany(
 	{ data: [{ title: 'Hello', published: true }, { title: 'Draft' }] },
-	{ as: master },
+	asMaster,
 )
 ```
 

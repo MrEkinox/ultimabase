@@ -3,7 +3,7 @@
 // server, each run on one.
 import { httpPlugin } from '@ultimabase/http'
 import { defineJob, jobsPlugin } from '@ultimabase/jobs'
-import { defineApp, master, memory } from 'ultimabase'
+import { asMaster, defineApp, memory } from 'ultimabase'
 import { digestPlugin } from './digest.ts'
 import { Call, closeRoom, syncRoom } from './models.ts'
 import { outbox } from './services.ts'
@@ -17,10 +17,7 @@ export const purgeCalls = defineJob({
 	every: 60 * 60 * 1000,
 	run: async () => {
 		const before = new Date(Date.now() - 30 * day)
-		await Call.deleteMany(
-			{ where: { endedAt: { lt: before } } },
-			{ as: master },
-		)
+		await Call.deleteMany({ where: { endedAt: { lt: before } } }, asMaster)
 	},
 })
 //#endregion
@@ -35,7 +32,7 @@ export const nightlyReport = defineJob({
 		const since = new Date(Date.now() - day)
 		const ended = await Call.count(
 			{ where: { endedAt: { gte: since } } },
-			{ as: master },
+			asMaster,
 		)
 		outbox.push(`Calls ended yesterday: ${ended}.`)
 	},

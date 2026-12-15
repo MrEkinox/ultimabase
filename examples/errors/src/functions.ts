@@ -1,7 +1,7 @@
 // The shop's operations: one refuses with an error of its own, the other
 // fails with an error the client never sees.
 //#region public
-import { PublicError, allow, defineFunction, master } from 'ultimabase'
+import { allow, asMaster, defineFunction, PublicError } from 'ultimabase'
 import { z } from 'zod'
 import { Product } from './models.ts'
 
@@ -11,7 +11,7 @@ export const order = defineFunction({
 	run: async ({ input: { sku, quantity } }) => {
 		const product = await Product.findUniqueOrThrow(
 			{ where: { sku } },
-			{ as: master },
+			asMaster,
 		)
 		if (product.stock < quantity) {
 			throw new PublicError('OUT_OF_STOCK', `Only ${product.stock} left.`, {
@@ -20,7 +20,7 @@ export const order = defineFunction({
 		}
 		await Product.update(
 			{ where: { id: product.id }, data: { stock: { decrement: quantity } } },
-			{ as: master },
+			asMaster,
 		)
 	},
 }).with({ access: allow.public })

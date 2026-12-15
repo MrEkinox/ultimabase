@@ -5,7 +5,7 @@ import { graphqlPlugin } from '@ultimabase/graphql'
 import { httpPlugin } from '@ultimabase/http'
 import { passwordPlugin } from '@ultimabase/password'
 import { testApplication } from '@ultimabase/testing'
-import { defineApp, master, memory } from 'ultimabase'
+import { asMaster, defineApp, memory } from 'ultimabase'
 import { afterEach, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 import { Post } from './models.ts'
@@ -49,7 +49,7 @@ it('ends a session 8 hours after its last use', async () => {
 			password: 'correct horse',
 			data: { name: 'Ada' },
 		},
-		{ as: master },
+		asMaster,
 	)
 	const response = await post(
 		`mutation ($input: SignInInput!) { signIn(input: $input) { token } }`,
