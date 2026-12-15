@@ -4098,7 +4098,7 @@ await Ticket.update({ where: { id }, data: { label: 'x' } }, { as: master })
 
 ## D-105: `ultimabase.config.ts`, the `ultimabase` commands and a schema snapshot
 
-Amended by D-171, D-232, D-280, D-307, D-347 and D-356.
+Amended by D-171, D-232, D-280, D-307, D-347, D-356 and D-445.
 
 Choice: amends D-26, D-73 and D-98 point 1.
 
@@ -27150,3 +27150,43 @@ Rejected:
   use.
 - A job writing a row at midnight to wake the reads: a write whose only
   purpose is to wake subscribers.
+
+## D-445: `migrate check` says, without a database, whether the migrations lead to the models
+
+Choice: amends D-105.
+
+1. `npx ultimabase migrate check` reads `migrations/` and the models, and
+   never the database. It exits 0 and prints `The migrations lead to the
+models.` when the last file was written for the models; otherwise it
+   exits 1 with the refusal `migrate deploy` would print first: no
+   migration, models changed since the last file, or a merge that left a
+   pending migration before the base branch's.
+2. Like `migrate create`, it loads the `.env` and `.env.local` beside the
+   config: it runs in development and in a pull request's checks, not in
+   production.
+3. It checks only what the files tell; what the database applied stays
+   `migrate status`'s.
+
+```sh
+# Before: the merge shows up when the deployed server refuses to start
+npx ultimabase migrate deploy
+# migrations/schema.json holds the models, and 20261210100727_optional_birth_date.sql
+# was written for others: a merge left your pending migration before it. …
+
+# After: in the pull request's checks, with no database
+npx ultimabase migrate check
+# the same refusal, exit 1
+```
+
+Why: a merge that puts a branch's migration before the base branch's
+newer ones merges without a conflict, and every check a pull request runs
+passes; only `migrate deploy` refused it, on the deployed server (#447).
+The models without a migration are caught the same way.
+
+Rejected:
+
+- Naming the pending file to write again: the files hold no trace of which
+  branch wrote them, and the advice already says what to delete.
+- A warning from `dev` and `generate`: no application asked, and a
+  check a pull request runs catches the case before a merge.
+

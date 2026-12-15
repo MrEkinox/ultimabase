@@ -1,5 +1,5 @@
 // The `ultimabase` command (D-105): `dev`, `start`, `sync`, `reset`,
-// `migrate` and `generate` (D-201).
+// `migrate` (D-445) and `generate` (D-201).
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { dirname, extname, join } from 'node:path'
@@ -8,7 +8,12 @@ import { parseArgs } from 'node:util'
 import type { Internals } from './app-internals.ts'
 import { configPath, load } from './cli-config.ts'
 import { unattended } from './cli-dev.ts'
-import { migrateDeploy, migrateStatus, reset } from './cli-deploy.ts'
+import {
+	migrateCheck,
+	migrateDeploy,
+	migrateStatus,
+	reset,
+} from './cli-deploy.ts'
 import { migrateCreate, sync } from './cli-migrate.ts'
 import { Refused } from './errors.ts'
 import { staleOf, written } from './generate.ts'
@@ -27,12 +32,14 @@ const usage = `Usage: ultimabase <command> [--config <path>]
                          empty one for your SQL.
   migrate deploy         Apply the pending migrations.
   migrate status         Say what a deploy would do; exit 1 if anything.
+  migrate check          Say, without the database, whether the
+                         migrations lead to the models; exit 1 if not.
   generate [--check]     Write the files the plugins generate, without
                          starting the application. --check writes
                          nothing, and exits 1 if a file is out of date.
 
-dev, sync, reset, migrate create and generate load the .env and the
-.env.local beside the config; .env.local wins.`
+dev, sync, reset, migrate create, migrate check and generate load the
+.env and the .env.local beside the config; .env.local wins.`
 
 export type Io = {
 	readonly cwd: string
@@ -138,7 +145,8 @@ async function run(args: readonly string[], io: Io): Promise<number> {
 		rest.length === 0 &&
 		(command === 'migrate'
 			? (sub === 'create' && name !== undefined) ||
-				(['deploy', 'status'].includes(sub ?? '') && name === undefined)
+				(['deploy', 'status', 'check'].includes(sub ?? '') &&
+					name === undefined)
 			: ['dev', 'start', 'sync', 'reset', 'generate'].includes(command ?? '') &&
 				sub === undefined)
 	if (values.help) {
@@ -180,7 +188,8 @@ async function run(args: readonly string[], io: Io): Promise<number> {
 		for (const line of await reset(app, dir, values.force)) io.out(line)
 	} else if (sub === 'deploy') {
 		for (const line of await migrateDeploy(app, dir)) io.out(line)
-	} else if (sub === 'status') {
+	} else if (sub === 'check') io.out(await migrateCheck(app, dir))
+	else if (sub === 'status') {
 		const { lines, ok } = await migrateStatus(app, dir)
 		for (const line of lines) io.out(line)
 		return ok ? 0 : 1

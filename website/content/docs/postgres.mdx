@@ -211,6 +211,11 @@ migration is deployed, write it again:
 3. Run `npx ultimabase migrate create <name>`, then paste your SQL back.
 4. Run `npx ultimabase reset`: your database applied the old file.
 
+`npx ultimabase migrate check` finds this before a deploy does. It reads
+the files and the models, never the database, so a pull request's checks
+can run it: it exits 1 with the refusal a deploy would print. It also
+catches models changed without a migration.
+
 ## Tests
 
 `testApplication(app, { database: 'declared' })` runs a test file on the
@@ -345,11 +350,12 @@ its data: give Locker.title dbName: 'label'.` That `dbName` keeps the old
 | `ultimabase migrate create <name>` | Writes the models' changes as a migration, or an empty one for your SQL. `name` holds lowercase letters, digits and `_`.  |
 | `ultimabase migrate deploy`        | Applies the pending migrations.                                                                                           |
 | `ultimabase migrate status`        | Says what a deploy would do; exits 1 if anything.                                                                         |
+| `ultimabase migrate check`         | Says, without the database, whether the migrations lead to the models; exits 1 if not.                                    |
 | `ultimabase start`                 | Starts the application in production (see [Deploy](/docs/next/deploy)).                                                   |
 
 Each takes `--config <path>` for a config other than `ultimabase.config.ts`,
-and exits 1 when it fails. `dev`, `sync`, `reset`, `migrate create` and
-`generate` load the `.env` and `.env.local` files beside the config, `.env.local`
+and exits 1 when it fails. `dev`, `sync`, `reset`, `migrate create`,
+`migrate check` and `generate` load the `.env` and `.env.local` files beside the config, `.env.local`
 winning, without changing a variable already set; `start`, `migrate deploy`
 and `migrate status` never read them.
 
