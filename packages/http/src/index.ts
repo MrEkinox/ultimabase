@@ -255,14 +255,27 @@ export const routes = (): Routes => {
 	const own = new Hono<HttpEnv>()
 	// Mounted, they read the server's caller: a middleware of their own would
 	// run on each request the server answers, and be one more span (D-451).
-	// Alone, the anonymous caller is held before them.
-	own.fetch = (request, env, context) =>
-		new Hono<HttpEnv>()
-			.use(async (c, next) => {
-				hold(c, anonymous, '')
-				await next()
-			})
-			.route('/', own)
-			.fetch(request, env, context)
+	// Alone, the anonymous caller is held before them, by an application
+	// built again only when a route or the error handler changed: `route`
+	// copies them when it mounts.
+	let alone: Hono<HttpEnv> | undefined
+	let count = 0
+	const onError = own.onError
+	own.onError = (handler) => {
+		alone = undefined
+		return onError(handler)
+	}
+	own.fetch = (request, env, context) => {
+		if (alone === undefined || count !== own.routes.length) {
+			count = own.routes.length
+			alone = new Hono<HttpEnv>()
+				.use(async (c, next) => {
+					hold(c, anonymous, '')
+					await next()
+				})
+				.route('/', own)
+		}
+		return alone.fetch(request, env, context)
+	}
 	return own
 }

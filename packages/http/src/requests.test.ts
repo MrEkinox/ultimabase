@@ -363,6 +363,21 @@ describe('routes alone', () => {
 		})
 		expect(malformed.status).toBe(400)
 	})
+
+	it('serve a route or an error handler added after a request', async () => {
+		const alone = routes().get('/a', (c) => c.text('a'))
+		expect(await (await alone.request('/a')).text()).toBe('a')
+		alone.get('/b', () => {
+			throw new Error('b failed')
+		})
+		expect((await alone.request('/b')).status).toBe(500)
+		alone.onError((error, c) => c.text(error.message, 418))
+		const failed = await alone.request('/b')
+		expect([failed.status, await failed.text()]).toStrictEqual([
+			418,
+			'b failed',
+		])
+	})
 })
 
 describe('c.var.logger', () => {
