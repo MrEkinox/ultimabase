@@ -404,6 +404,25 @@ describe('a live function', () => {
 		expect(runs).toBe(2)
 	})
 
+	it('forgets its expiry once closed', async () => {
+		const set = vi.spyOn(globalThis, 'setTimeout')
+		const clear = vi.spyOn(globalThis, 'clearTimeout')
+		try {
+			ends = new Date(Date.now() + 3_600_000)
+			const { handle } = await followed()
+			// The timer set for the expiry, an hour away.
+			const at = set.mock.calls.findIndex(([, wait]) => (wait ?? 0) > 3_000_000)
+			const due: unknown = set.mock.results[at]?.value
+			expect(due).toBeDefined()
+			handle.close()
+			// A closed function keeps no timer alive until then.
+			expect(clear).toHaveBeenCalledWith(due)
+		} finally {
+			set.mockRestore()
+			clear.mockRestore()
+		}
+	})
+
 	it('is refused when its first run fails', async () => {
 		failing = new Error('Broken.')
 		await expect(followed()).rejects.toThrow('Broken.')
