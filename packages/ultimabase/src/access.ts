@@ -219,9 +219,9 @@ export class Access {
 		return open ? undefined : rule
 	}
 
-	/** Whether a field read rule may hide the field, from the whole row (D-44). */
+	/** Whether a field read rule may hide the field, from the whole row (D-44, D-447). */
 	ruled(model: ModelInfo, field: string): boolean {
-		return fieldRule(model, field, 'read') !== undefined
+		return this.readRule(model, field) !== undefined
 	}
 
 	/** Refuses a filter or a sort on a field with a read rule (D-44, D-86). */
