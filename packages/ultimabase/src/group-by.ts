@@ -30,8 +30,8 @@ type Truncate = NonNullable<GroupKey['truncate']>
 const units = ['hour', 'day', 'week', 'month', 'quarter', 'year'] as const
 
 /**
- * An IANA time zone name `Intl` knows, as written (D-448): `Intl` spells some
- * by names older than the database's, `Asia/Calcutta` for `Asia/Kolkata`.
+ * An IANA time zone name `Intl` knows, as written (D-448): the adapter reads
+ * an old one `Intl` gives, `Asia/Calcutta`, by its current name (D-452).
  */
 function zoneOf(value: unknown): string {
 	const message = 'timeZone must be an IANA time zone, such as Europe/Paris.'

@@ -208,8 +208,9 @@ is the start of its unit:
 </include>
 
 An instant's day depends on a time zone: a `dateTime` needs `timeZone`, an IANA
-name such as `Europe/Paris`. A day a clock change skips or repeats starts as
-PostgreSQL's `date_trunc` says:
+name such as `Europe/Paris`, or the one a browser gives: PostgreSQL reads
+`Asia/Calcutta` as `Asia/Kolkata`. A day a clock change skips or repeats starts
+as PostgreSQL's `date_trunc` says:
 
 <include cwd meta='title="src/queries.test.ts"'>
 	../examples/models-and-queries/src/queries.test.ts#group-by-time-zone
