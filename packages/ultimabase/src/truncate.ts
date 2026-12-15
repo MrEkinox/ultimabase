@@ -73,12 +73,11 @@ function wall(instant: number, timeZone: string): number[] {
 	return types.map((type) => Number(parts.get(type)))
 }
 
-/** The offset of `timeZone` at `instant`, in milliseconds. */
+/** The offset of `timeZone` at `instant`, a whole second, in milliseconds. */
 function offsetAt(instant: number, timeZone: string): number {
 	const [year = 0, month = 1, date = 1, hour = 0, minute = 0, second = 0] =
 		wall(instant, timeZone)
-	const seconds = instant - (((instant % 1000) + 1000) % 1000)
-	return utc(year, month, date, hour) + (minute * 60 + second) * 1000 - seconds
+	return utc(year, month, date, hour) + (minute * 60 + second) * 1000 - instant
 }
 
 /**

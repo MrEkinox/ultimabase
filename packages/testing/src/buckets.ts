@@ -153,6 +153,8 @@ export function buckets(create: () => Adapter): void {
 				// Lord Howe moves by half an hour; Kolkata is half an hour off.
 				['Australia/Lord_Howe', '2026-04-04T15:10:00Z', '2026-04-04T13:00:00Z'],
 				['Asia/Kolkata', '2026-01-01T10:10:00Z', '2025-12-31T18:30:00Z'],
+				// Before 1970 an instant's milliseconds count below zero.
+				['UTC', '1969-07-20T20:17:40.250Z', '1969-07-20T00:00:00Z'],
 			] as const
 			for (const [zone, at] of rows) {
 				await Tick.create({ data: { zone, at: instant(at) } }, M)
@@ -182,6 +184,7 @@ export function buckets(create: () => Adapter): void {
 				'2025-11-02T04:00:00.000Z',
 				'2025-11-02T06:00:00.000Z',
 			])
+			expect(await hours('UTC')).toStrictEqual(['1969-07-20T20:00:00.000Z'])
 		})
 	})
 }
