@@ -4556,7 +4556,7 @@ npx ultimabase reset --force
 
 ## D-106: `httpPlugin()`, its Hono routes and the caller they read
 
-Amended by D-153, D-166, D-204, D-205, D-223 and D-348.
+Amended by D-153, D-166, D-204, D-205, D-223, D-348 and D-451.
 
 Choice: completes D-27, D-49, D-59 and D-66.
 
