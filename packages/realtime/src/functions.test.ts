@@ -60,8 +60,9 @@ const titles = defineFunction({
 	query: true,
 	use: [realtime()],
 	output: z.array(z.string()),
-	run: async ({ caller }) => {
+	run: async ({ caller, expires }) => {
 		runs += 1
+		if (ends !== undefined) expires(ends)
 		started?.()
 		await held
 		if (failing !== undefined) throw failing
@@ -390,6 +391,17 @@ describe('a live function', () => {
 		expect(builds).toBe(built)
 		// Outside a live function, it does nothing.
 		expect(await stamped.run()).toBe(3)
+	})
+
+	it('forgets an expiry a later run did not record', async () => {
+		// An expiry is at least a second away.
+		ends = new Date(Date.now() + 1000)
+		await followed()
+		ends = undefined
+		await update('p1', { open: false })
+		await vi.waitFor(() => expect(runs).toBe(2))
+		await new Promise((done) => setTimeout(done, 1200))
+		expect(runs).toBe(2)
 	})
 
 	it('is refused when its first run fails', async () => {
