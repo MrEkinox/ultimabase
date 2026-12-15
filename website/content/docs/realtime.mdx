@@ -149,8 +149,9 @@ The subscription is Apollo's own document:
 </include>
 
 `useLiveSubscription`, from `@ultimabase/live/react`, takes the options of
-Apollo's `useSubscription` and returns its result plus `fetchMore`, which adds
-rows to the list on the same socket, and `fetchingMore`, true while it runs:
+Apollo's `useSubscription`, or its `skipToken` while the variables are not
+known, and returns its result plus `fetchMore`, which adds rows to the list on
+the same socket, and `fetchingMore`, true while it runs:
 
 <include cwd meta='title="src/TaskList.tsx"'>
 	../examples/realtime/src/TaskList.tsx#list

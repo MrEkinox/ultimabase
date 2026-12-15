@@ -9491,7 +9491,7 @@ api: ({ plugins }) => plugins.http.mount(uploads, { bodyLimit: false })
 
 Amended by D-163, D-166, D-178, D-186, D-187, D-195, D-196, D-223, D-226,
 D-229, D-230, D-252, D-254, D-266, D-271, D-272, D-273, D-310,
-D-311, D-312, D-315, D-317 and D-332.
+D-311, D-312, D-315, D-317, D-332 and D-442.
 
 Choice: completes D-25; amends D-106 (WebSocket upgrades), D-107 (the
 `Subscription` type), D-109 (live functions) and D-129 (live reads over
@@ -27028,3 +27028,39 @@ Rejected:
 - Keeping the physical rows and saying so in the documentation: every view
   over a filtered `many` would have to repeat that filter, and forgetting it
   leaks hidden rows into a total that looks like the visible list's.
+
+## D-442: `useLiveSubscription` takes `skipToken`
+
+Choice: amends D-154 point 6.
+
+1. `useLiveSubscription(document, options)` takes Apollo's `skipToken` in
+   place of its options, as `useSubscription` does: nothing is subscribed
+   until options are given, and `fetchMore` is refused as before a run.
+   The token goes to `useSubscription` untouched.
+2. `@ultimabase/live` needs `@apollo/client` 4.3 or later, the first whose
+   `useSubscription` takes `skipToken`.
+
+```tsx
+// Before: skip is deprecated, and the variable is forced to a placeholder.
+useLiveSubscription(MessagesDocument, {
+	variables: { chat: id ?? '' },
+	skip: !id,
+})
+// After
+useLiveSubscription(
+	MessagesDocument,
+	id ? { variables: { chat: id } } : skipToken,
+)
+```
+
+Why: Apollo Client 4 deprecates `skip` in favour of `skipToken`, which
+types the variables as required only once they are known. The hook spread
+its options into the object it gave Apollo, so a `skipToken` spread to
+nothing and started the subscription without its variables (#448).
+
+Rejected:
+
+- Turning `skipToken` into `skip: true` inside the hook, to keep Apollo
+  4.0 to 4.2: the hook would keep using the deprecated option, and an
+  upgrade within Apollo 4 changes no application code.
+
