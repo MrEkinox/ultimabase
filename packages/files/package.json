@@ -64,7 +64,7 @@
 		"@ultimabase/realtime": "workspace:*",
 		"pg": "8.23.1",
 		"ultimabase": "workspace:*",
-		"vite": "8.3.4",
+		"vite": "8.3.7",
 		"vitest": "5.0.5"
 	}
 }
