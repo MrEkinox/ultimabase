@@ -182,7 +182,7 @@ export const News = defineModel({
 `News` is published as soon as it is created:
 
 ```ts title="src/app.test.ts"
-const news = await News.create({ data: { title: 'Open' } }, M)
+const news = await News.create({ data: { title: 'Open' } }, asMaster)
 expect(news.publishedAt).toBeInstanceOf(Date)
 expect(await News.count({}, { as: asUser({ id: 'bob' }) })).toBe(1)
 ```
@@ -259,10 +259,7 @@ thousand rows calls it once, so it writes them with one `updateMany`.
 // runs after the `delete` rule and the `beforeDelete` hooks, so as Master.
 redirect: {
 	delete: ({ where, queries }) =>
-		queries.updateMany(
-			{ where, data: { publishedAt: null } },
-			{ as: master },
-		),
+		queries.updateMany({ where, data: { publishedAt: null } }, asMaster),
 },
 ```
 
@@ -270,11 +267,11 @@ The row stays, as a draft. A news item that was deleted is read by editors
 alone, and is found by `drafts`:
 
 ```ts title="src/app.test.ts"
-const news = await News.create({ data: { title: 'Open' } }, M)
-await News.delete({ where: { id: news.id } }, M)
+const news = await News.create({ data: { title: 'Open' } }, asMaster)
+await News.delete({ where: { id: news.id } }, asMaster)
 // The row stays, as a draft: nobody else reads it.
 expect(await News.count({}, { as: asUser({ id: 'bob' }) })).toBe(0)
-expect(await News.drafts.findMany({}, M)).toMatchObject([
+expect(await News.drafts.findMany({}, asMaster)).toMatchObject([
 	{ title: 'Open', publishedAt: null },
 ])
 ```
@@ -317,11 +314,11 @@ commands: ({ queries }) => ({
 A draft is counted, published, and no longer a draft:
 
 ```ts title="src/app.test.ts"
-const draft = await Article.create({ data: { title: 'Launch' } }, M)
-expect(await Article.drafts.count({}, M)).toBe(1)
-const published = await Article.publish({ where: { id: draft.id } }, M)
+const draft = await Article.create({ data: { title: 'Launch' } }, asMaster)
+expect(await Article.drafts.count({}, asMaster)).toBe(1)
+const published = await Article.publish({ where: { id: draft.id } }, asMaster)
 expect(published.publishedAt).toBeInstanceOf(Date)
-expect(await Article.drafts.count({}, M)).toBe(0)
+expect(await Article.drafts.count({}, asMaster)).toBe(0)
 ```
 
 The `titles` function then lists it:
@@ -342,7 +339,7 @@ A caller who does not read the draft does not find it, and only an editor sets
 
 ```ts title="src/app.test.ts"
 const bob = asUser({ id: 'bob' })
-const draft = await Article.create({ data: { title: 'Launch' } }, M)
+const draft = await Article.create({ data: { title: 'Launch' } }, asMaster)
 // Bob does not read the draft, so it is not found for him.
 await expect(
 	Article.publish({ where: { id: draft.id } }, { as: bob }),
@@ -399,7 +396,7 @@ caller: async ({ user }) => ({
 	editor:
 		(await Editor.count(
 			{ where: { user: { is: { id: user.id } } } },
-			{ as: master },
+			asMaster,
 		)) > 0,
 }),
 ```
@@ -409,7 +406,7 @@ as the `Editor` rows here. What it reads elsewhere is read again only when
 auth gives the caller up. Once Ada is an editor, she reads the draft:
 
 ```ts title="src/app.test.ts"
-await Editor.create({ data: { user: { connect: { id } } } }, M)
+await Editor.create({ data: { user: { connect: { id } } } }, asMaster)
 expect(await Article.count({}, { as: asUser({ id }) })).toBe(1)
 ```
 
@@ -501,14 +498,14 @@ Code reads the channels, a field's default included:
 ```ts title="src/app.test.ts"
 const red = await Article.create(
 	{ data: { title: 'Red', accent: '#b91c1c' } },
-	M,
+	asMaster,
 )
 expect(red.accent).toEqual({ red: 185, green: 28, blue: 28 })
-const blue = await Article.create({ data: { title: 'Blue' } }, M)
+const blue = await Article.create({ data: { title: 'Blue' } }, asMaster)
 expect(blue.accent).toEqual({ red: 29, green: 78, blue: 216 })
 const green = await Article.create(
 	{ data: { title: 'Green', accent: { red: 21, green: 128, blue: 61 } } },
-	M,
+	asMaster,
 )
 expect(green.accent).toEqual({ red: 21, green: 128, blue: 61 })
 ```
@@ -517,7 +514,7 @@ A color outside the palette is refused:
 
 ```ts title="src/app.test.ts"
 await expect(
-	Article.create({ data: { title: 'Pink', accent: '#ff00ff' } }, M),
+	Article.create({ data: { title: 'Pink', accent: '#ff00ff' } }, asMaster),
 ).rejects.toMatchObject({ code: 'VALIDATION_FAILED' })
 ```
 
@@ -539,7 +536,7 @@ identify: async (request, context) => {
 	const cache = cacheOf(context)
 	let owner = cache.get(hash)
 	if (owner === undefined) {
-		const found = await ApiKey.findUnique({ where: { hash } }, { as: master })
+		const found = await ApiKey.findUnique({ where: { hash } }, asMaster)
 		owner = found?.owner ?? null
 		if (!blind.has(context)) cache.set(hash, owner)
 	}
@@ -555,12 +552,11 @@ identify: async (request, context) => {
 - Every transport identifies its requests this way: GraphQL, REST, realtime
   and the routes of [HTTP](/docs/next/http) all see the key's owner.
 
-Master creates a key for Ada, who owns it. `M` stands for `{ as: master }`,
-and the key is shown only here:
+Master creates a key for Ada, who owns it. The key is shown only here:
 
 ```ts title="src/app.test.ts"
 // Master creates a key; the key itself is shown only here.
-const { key } = await createApiKey.run({ owner: 'ada', name: 'CI' }, M)
+const { key } = await createApiKey.run({ owner: 'ada', name: 'CI' }, asMaster)
 ```
 
 A request that sends it runs as Ada. `$key` is the key just created, and
@@ -643,7 +639,7 @@ export const createApiKey = defineFunction({
 	run: async ({ input }) => {
 		const key = randomBytes(24).toString('base64url')
 		const data = { ...input, hash: hashOf(key) }
-		await ApiKey.create({ data }, { as: master })
+		await ApiKey.create({ data }, asMaster)
 		return { key }
 	},
 })
@@ -724,7 +720,7 @@ Ada's key is deleted, and the cache forgets it:
 
 ```ts title="src/app.test.ts"
 // The cache forgets a deleted key: `changed` cleared it.
-await ApiKey.deleteMany({ where: { owner: 'ada' } }, M)
+await ApiKey.deleteMany({ where: { owner: 'ada' } }, asMaster)
 ```
 
 The request that worked answers HTTP 401 again, as for an unknown key.
@@ -1016,7 +1012,7 @@ const latest = defineFunction({
 	name: 'latest',
 	use: [rpc()],
 	output: Note,
-	run: () => Note.create({ data: { text: 'Hello' } }, { as: master }),
+	run: () => Note.create({ data: { text: 'Hello' } }, asMaster),
 })
 ```
 

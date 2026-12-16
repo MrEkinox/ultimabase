@@ -304,8 +304,9 @@ const TasksDocument = gql`
 ```
 
 `useLiveSubscription`, from `@ultimabase/live/react`, takes the options of
-Apollo's `useSubscription` and returns its result plus `fetchMore`, which adds
-rows to the list on the same socket, and `fetchingMore`, true while it runs:
+Apollo's `useSubscription`, or its `skipToken` while the variables are not
+known, and returns its result plus `fetchMore`, which adds rows to the list on
+the same socket, and `fetchingMore`, true while it runs:
 
 ```tsx title="src/TaskList.tsx"
 export function TaskList() {
@@ -408,6 +409,31 @@ Once a task is done:
 - A run waits for 50 ms of quiet after a write, and at most a second.
   `.with({ realtime: { debounce } })` sets the wait.
 - The function runs as the subscriber.
+
+A result that depends on the clock says when it stops holding with
+`expires(at)`, and the function runs again then, though no write happened:
+
+```ts title="src/models.ts"
+// The tasks added today, UTC: at midnight it runs again, though no write
+// happened.
+export const tasksAddedToday = defineFunction({
+	name: 'tasksAddedToday',
+	query: true,
+	use: [realtime()],
+	output: z.int(),
+	run: async ({ caller, expires }) => {
+		const start = new Date()
+		start.setUTCHours(0, 0, 0, 0)
+		expires(new Date(start.getTime() + 24 * 60 * 60 * 1000))
+		const where = { createdAt: { gte: start } }
+		return Task.count({ where }, { as: caller })
+	},
+}).with({ access: allow.public })
+```
+
+- Called several times, the earliest time wins; it runs again a second from
+  now at the soonest.
+- Outside a live function, `expires` does nothing.
 
 ### A plugin's function
 
@@ -549,7 +575,7 @@ socket.addEventListener('message', ({ data }) => {
 await vi.waitFor(() => expect(messages).toHaveLength(1))
 expect(messages[0]).toMatchObject({ kind: 'reset' })
 
-await Task.create({ data: { title: 'b', rank: 2 } }, M)
+await Task.create({ data: { title: 'b', rank: 2 } }, asMaster)
 await vi.waitFor(() => expect(messages).toHaveLength(2))
 expect(messages[1]).toMatchObject({ kind: 'changes' })
 ```

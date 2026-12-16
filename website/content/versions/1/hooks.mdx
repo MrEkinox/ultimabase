@@ -38,10 +38,9 @@ The full example, with its tests: [`examples/hooks`](https://github.com/MrEkinox
 
 Each hook receives the `caller` of the query, and may be `async`. A query it
 makes passes its own `{ as }`: `{ as: caller }` for the caller's rules,
-`{ as: master }` for none, with `master` from `ultimabase`.
+`asMaster` for none, from `ultimabase`.
 
 The sections below show the hooks of a support ticket, which starts like this.
-Its tests write `as` for `{ as: master }`.
 
 ```ts title="src/models.ts"
 export const Ticket = defineModel({
@@ -78,12 +77,15 @@ beforeUpdate: ({ record, data }) => {
 ```
 
 ```ts title="src/app.test.ts"
-const ticket = await Ticket.create({ data: { title: '  Printer jam ' } }, as)
+const ticket = await Ticket.create(
+	{ data: { title: '  Printer jam ' } },
+	asMaster,
+)
 expect(ticket.title).toBe('Printer jam')
 
 const closed = await Ticket.update(
 	{ where: { id: ticket.id }, data: { status: 'closed' } },
-	as,
+	asMaster,
 )
 expect(closed.closedAt).toBeInstanceOf(Date)
 ```
@@ -113,14 +115,14 @@ beforeDelete: ({ record }) => {
 ```
 
 ```ts title="src/app.test.ts"
-const ticket = await Ticket.create({ data: { title: 'Printer jam' } }, as)
+const ticket = await Ticket.create({ data: { title: 'Printer jam' } }, asMaster)
 await expect(
-	Ticket.delete({ where: { id: ticket.id } }, as),
+	Ticket.delete({ where: { id: ticket.id } }, asMaster),
 ).rejects.toMatchObject({
 	code: 'TICKET_OPEN',
 	message: 'Close the ticket first.',
 })
-expect(await Ticket.count({}, as)).toBe(1)
+expect(await Ticket.count({}, asMaster)).toBe(1)
 ```
 
 - A `PublicError`, from `ultimabase`, reaches the client with its code, message
@@ -162,10 +164,10 @@ beforeFind: ({ where }) => where({ spam: false }),
 ```
 
 ```ts title="src/app.test.ts"
-await Ticket.create({ data: { title: 'Printer jam' } }, as)
-await Ticket.create({ data: { title: 'Cheap watches', spam: true } }, as)
+await Ticket.create({ data: { title: 'Printer jam' } }, asMaster)
+await Ticket.create({ data: { title: 'Cheap watches', spam: true } }, asMaster)
 // Master included: a hook is the model's own code.
-const titles = await Ticket.findMany({ select: { title: true } }, as)
+const titles = await Ticket.findMany({ select: { title: true } }, asMaster)
 expect(titles).toEqual([{ title: 'Printer jam' }])
 ```
 
@@ -194,20 +196,19 @@ afterUpdate: async ({ record, previous }) => {
 				text: `${previous.status} → ${record.status}`,
 			},
 		},
-		{ as: master },
+		asMaster,
 	)
 },
 ```
 
 ```ts title="src/app.test.ts"
-const ticket = await Ticket.create({ data: { title: 'Printer jam' } }, as)
-await Ticket.update(
-	{ where: { id: ticket.id }, data: { status: 'closed' } },
-	as,
-)
+const data = { title: 'Printer jam' }
+const ticket = await Ticket.create({ data }, asMaster)
+const where = { id: ticket.id }
+await Ticket.update({ where, data: { status: 'closed' } }, asMaster)
 const activity = await Activity.findMany(
-	{ where: { ticket: { is: { id: ticket.id } } }, select: { text: true } },
-	as,
+	{ where: { ticket: { is: where } }, select: { text: true } },
+	asMaster,
 )
 expect(activity).toEqual([{ text: 'open → closed' }])
 ```
@@ -257,15 +258,13 @@ export const Call = defineModel({
 
 ```ts title="src/app.test.ts"
 // The update gives one field; the hook reads both on the row.
+const where = { id: call.id }
 await expect(
-	Call.update({ where: { id: call.id }, data: { endReason: 'done' } }, as),
+	Call.update({ where, data: { endReason: 'done' } }, asMaster),
 ).rejects.toMatchObject({ code: 'CALL_ENDING' })
 const ended = await Call.update(
-	{
-		where: { id: call.id },
-		data: { endedAt: new Date(), endReason: 'done' },
-	},
-	as,
+	{ where, data: { endedAt: new Date(), endReason: 'done' } },
+	asMaster,
 )
 expect(ended.endReason).toBe('done')
 ```
@@ -296,13 +295,13 @@ await expect(
 	transaction(async () => {
 		await Ticket.update(
 			{ where: { id: ticket.id }, data: { status: 'closed' } },
-			as,
+			asMaster,
 		)
 		throw new Error('Something else failed.')
 	}),
 ).rejects.toThrow('Something else failed.')
 expect(outbox).toEqual([])
-expect(await Ticket.count({ where: { status: 'open' } }, as)).toBe(1)
+expect(await Ticket.count({ where: { status: 'open' } }, asMaster)).toBe(1)
 ```
 
 A commit sends it:
@@ -310,7 +309,7 @@ A commit sends it:
 ```ts title="src/app.test.ts"
 await Ticket.update(
 	{ where: { id: ticket.id }, data: { status: 'closed' } },
-	as,
+	asMaster,
 )
 expect(outbox).toEqual(['Your ticket "Printer jam" is closed.'])
 ```
@@ -349,7 +348,7 @@ beforeCreate: async ({ caller }): Promise<void> => {
 	const since = new Date(Date.now() - 60_000)
 	const recent = await Comment.count(
 		{ where: { authorId: caller.user.id, createdAt: { gt: since } } },
-		{ as: master },
+		asMaster,
 	)
 	if (recent >= 5) {
 		throw new PublicError('TOO_MANY_ATTEMPTS', 'Wait a minute.', {
@@ -441,9 +440,10 @@ export const Board = defineModel({
 ```ts title="src/app.test.ts"
 const where = { id: board.id }
 const create = [{ title: 'a' }, { title: 'b' }]
-await Board.update({ where, data: { cards: { create } } }, as)
-await Card.create({ data: { board: { connect: where }, title: 'c' } }, as)
-const cards = await Card.findMany({ orderBy: { position: 'asc' } }, as)
+await Board.update({ where, data: { cards: { create } } }, asMaster)
+const last = { board: { connect: where }, title: 'c' }
+await Card.create({ data: last }, asMaster)
+const cards = await Card.findMany({ orderBy: { position: 'asc' } }, asMaster)
 expect(cards.map((card) => [card.title, card.position])).toEqual([
 	['a', 0],
 	['b', 1],

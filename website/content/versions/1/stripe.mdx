@@ -483,7 +483,7 @@ await endSubscriptions(ada)
 // The row says when it ends at once, before Stripe's event: at the end
 // of the month paid.
 const end = account.subscriptions.get(id)?.currentPeriodEnd
-expect(await Subscription.findMany({}, M)).toMatchObject([
+expect(await Subscription.findMany({}, asMaster)).toMatchObject([
 	{ status: 'active', cancelAt: end },
 ])
 ```
@@ -588,7 +588,7 @@ export const Subscription = defineSubscription({
 				return
 			}
 			const where = { id: record.payer.id }
-			const user = await User.findUniqueOrThrow({ where }, { as: master })
+			const user = await User.findUniqueOrThrow({ where }, asMaster)
 			mails.push({ to: user.email, text: `Your ${record.product} ended.` })
 		},
 	},
@@ -665,7 +665,7 @@ const { app } = await import('./app.ts')
 account.pay(await subscribe(ada))
 await account.deliver(test.url)
 await runJobs()
-expect(await Subscription.findMany({}, M)).toMatchObject([
+expect(await Subscription.findMany({}, asMaster)).toMatchObject([
 	{ product: 'pro', price: 'monthly', status: 'active' },
 ])
 ```
@@ -726,7 +726,7 @@ that pays.
 
 ```ts title="src/app.stripe.test.ts"
 const email = sandbox.email('renewal')
-const user = await User.create({ data: { email } }, { as: master })
+const user = await User.create({ data: { email } }, asMaster)
 // A customer on a test clock of its own, with a card that pays.
 const payer = { model: User, id: user.id, email }
 const { customer, clock } = await sandbox.payer(payer)
@@ -746,7 +746,7 @@ const gems = async () => {
 	// Stripe's events of the run's customers, then their jobs.
 	await sandbox.deliver(test.url)
 	const where = { owner: { is: { id: user.id } } }
-	const [balance] = await Balance.findMany({ where }, { as: master })
+	const [balance] = await Balance.findMany({ where }, asMaster)
 	return balance?.amount ?? 0
 }
 await expect.poll(gems, poll).toBe(100)

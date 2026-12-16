@@ -1,5 +1,51 @@
 # ultimabase
 
+## 1.3.0
+
+### Minor Changes
+
+- 6927cb2: `f.sum`, `f.avg`, `f.min` and `f.max` read an aggregate of a field of the rows a view keeps, as the caller reads them (D-440): `f.sum(() => Volume, { from: 'volumes', field: 'pages' })`. The field is one `Model.aggregate` takes: a number or a decimal for a sum and an average, also a string, an enum, a date, `id`, `createdAt` or `updatedAt` for a minimum and a maximum; a field with a read rule stops startup. Without a filter of its own, it reads the rows its `many` reads, that `many`'s filter included (D-441). A read gets the value, `null` with no row; `where` takes it with its type's operators and `orderBy` sorts by it, so a total no longer needs a column that hooks keep in sync.
+
+  `f.count` and the aggregates take `readRule: false`, as `f.exists` does: they then count or aggregate the rows the target's read rule hides from the caller too, while `beforeFind` still applies.
+
+  GraphQL serves an aggregate with its value's type, nullable, and that type's filter; REST takes it in `select`, `include`, `where` and `orderBy`, and OpenAPI types it. A live query sends the row again when its aggregate changes.
+
+  The adapter contract gains an aggregate of a relation in a read, a `where` and an `orderBy`; the conformance suite of `@ultimabase/testing` covers it.
+
+- 581f209: `asMaster`, from `ultimabase`, is the options of a query run as Master: `Article.update({ where: { id }, data: { featured: true } }, asMaster)` in place of `{ as: master }`, which keeps working. The object is frozen, so no caller can change it for the others.
+- 581f209: `allow.caller(rule)` marks a read rule that reads only the caller (D-447). Alone or inside an `anyOf`, it runs once per query with the caller: when it holds, the caller reads every row's value of the field and filters, sorts, aggregates and groups on it, where D-44 kept that to Master. `read: anyOf(author, allow.caller(isEditor))` lets the editors search the notes of every article, and the authors still read only their own. An `allOf`, or a rule of one's own that calls the marked rule, still counts as a read rule.
+- 9331864: `findUnique`, `update` and `delete`, and a nested `update` or `delete` of a `many` relation, take filters next to their unique target (D-437). The row must also match them, or it is not found: `findUnique` returns `null`, a write throws `NOT_FOUND`. The check holds under concurrent writes, so `update({ where: { id, status: 'pending' }, data: { status: 'accepted' } })` succeeds once.
+
+  `upsert`, `connectOrCreate`, `cursor` and the transports still take the target alone; REST now refuses a nested `update` or `delete` whose `where` names more than one unique set, as GraphQL does.
+
+- 581f209: `groupBy` takes `truncate`: a `date` or a `dateTime` of `by` groups by its day, week (from Monday), month, quarter or year, and a `dateTime` by its hour too; a group's key is the start of its unit, a `'YYYY-MM-DD'` string for a date and a `Date` for an instant (D-448). A `dateTime` needs `timeZone`, an IANA name such as `Europe/Paris` (PostgreSQL reads an old name `Intl` gives, as `Asia/Calcutta`, by its current one, and refuses a name it does not know with `INVALID_QUERY`, D-452), and a day a clock change skips or repeats starts as PostgreSQL's `date_trunc` says, in `memory()` too: `Model.groupBy({ by: ['createdAt'], truncate: { createdAt: 'day' }, timeZone: 'Europe/Paris', _count: true })`.
+
+  `aggregate` and `groupBy` take `_first` and `_last`: a field's value on the first and the last row in `orderWithin`'s order, one field with its `nulls`, ties broken by `id`, `null` included (D-449). `orderBy` and `having` take them as they take `_min`; a field with a read rule stays Master's.
+
+  The adapter contract gains `truncate` on a group key and the `first` and `last` operations with their `within` order; the conformance suite of `@ultimabase/testing` covers them, clock changes included.
+
+- aad3eeb: `f.virtual(output, { lazy: true })` keeps a virtual without `input` out of the default row (D-453): it is computed only when a `select` or an `include` names it, and the row's type leaves it out otherwise, as a relation. A virtual that queries another model no longer runs on every read and write without `select`, server code's included. REST leaves it out of a row read without `select`, and OpenAPI out of the row's `required`; GraphQL, which always selects, does not change.
+- 581f209: `npx ultimabase migrate check` says, without a database, whether the migrations lead to the models. It exits 1 with the refusal `migrate deploy` would print. A pull request's checks can run it to catch a merge that left a pending migration before the base branch's, or models changed without a migration (D-445).
+- 527f6a2: `f.count(() => Report, { from: 'reports' })` reads how many rows a view keeps, as the caller reads them (D-438). Without a filter in `.with({ relations })` it counts the rows its `many` reads, that `many`'s own filter included (D-441); with one, the rows the filter keeps. An `f.exists` takes no filter either, now, and reads then whether its `many` has a row; a `many` or `one` view still stops startup without one. `distinct: ['reporter']` counts the different values of those fields instead. A read gets an integer, never `null`; `where` takes it with the number operators and `orderBy` sorts by it, so a list can filter and sort on "3 reporters or more" without a column that hooks keep in sync. An exists now sorts too, `false` first.
+
+  GraphQL serves it as `Int!` with `IntFilter` and `SortOrder`, and sorts an exists with `SortOrder`; REST takes it in `select`, `include`, `where` and `orderBy`, and OpenAPI types it `integer`. A live query sends the row again when its count changes.
+
+  The adapter contract gains the count of a relation in a `where` and an `orderBy`, with its `distinct` keys; the conformance suite of `@ultimabase/testing` covers it.
+
+- 581f209: A function's `run` receives `expires(at)`: its result stops holding at `at`, and a live function runs
+  again then, though no write happened (#450). A live function's expiry now reruns that function alone,
+  without building its caller and its connection's other live reads again.
+- 581f209: An index of `defineModel` takes `nulls: 'equal'`: a unique index then compares missing values too, so two rows that both lack a value clash, as PostgreSQL's `nulls not distinct` does (D-450). It needs `unique: true` and no `contains`, takes `where` and `mode: 'insensitive'`, and anything else is a type error and refused at start: `indexes: [{ fields: ['page', 'source', 'campaign'], unique: true, nulls: 'equal' }]`.
+
+  `postgres()` creates the key with `nulls not distinct`; setting or removing the option drops the key and creates it again, and the migration fails while two rows share its values, missing ones included. `memory()` refuses the same rows, and the conformance suite of `@ultimabase/testing` covers them.
+
+### Patch Changes
+
+- 472467d: A virtual given a read rule, `f.virtual(schema).with({ access })`, is typed optional in the rows a query returns, with or without `select`, as the documentation says of every field a read rule hides: a caller the rule refuses gets a row without it. Its type said it was always there, so `row.rank.toFixed()` compiled and threw for that caller. The GraphQL and REST schemas already served it as nullable.
+- 472467d: `migrate deploy` and `migrate status`, when a clean merge left a branch's pending migration before the base branch's newest one, no longer advise `migrate create`, which wrote an empty migration and kept the history out of order. They say what the conflict-marker message says: `migrations/schema.json holds the models, and <file> was written for others: a merge left your pending migration before it. Take the base branch's schema.json, delete your pending migration, then run npx ultimabase migrate create <name> again.`
+- 581f209: A sync that refuses to lose data, from `dev` or `sync`, now names the migration of `migrations/` that already holds the change, and offers only `sync --force`, instead of asking for a migration already written (D-446).
+- 472467d: An `exists`, a `count` or an aggregate view takes a field read rule in `.with({ access })`, as the documentation says of every field: the types refused the `.with`, which turned the whole model's record type into its plugins' fields. The view a rule may hide reads as optional, as a field with a read rule does.
+
 ## 1.2.0
 
 ### Patch Changes

@@ -90,6 +90,10 @@ npx ultimabase sync --force
 - Or write it as a migration, whose SQL you can edit (see
   [Migrations](#migrations)).
 
+Once a migration in `migrations/` holds the change, the refusal names that
+file and offers only `--force`: a written migration never applies a change
+that deletes data by itself.
+
 A sync also refuses a change the rows cannot take, such as a required field
 without a default on a table that holds rows. Make the field optional, give
 it a default, or rebuild the database with `npx ultimabase reset`.
@@ -276,6 +280,11 @@ migration is deployed, write it again:
 3. Run `npx ultimabase migrate create <name>`, then paste your SQL back.
 4. Run `npx ultimabase reset`: your database applied the old file.
 
+`npx ultimabase migrate check` finds this before a deploy does. It reads
+the files and the models, never the database, so a pull request's checks
+can run it: it exits 1 with the refusal a deploy would print. It also
+catches models changed without a migration.
+
 ## Tests
 
 `testApplication(app, { database: 'declared' })` runs a test file on the
@@ -288,7 +297,7 @@ emptied before each test, and the schema is dropped after the last one.
 testApplication(app, { database: 'declared' })
 
 it('starts with empty tables', async () => {
-	expect(await Project.count({}, { as: master })).toBe(0)
+	expect(await Project.count({}, asMaster)).toBe(0)
 })
 ```
 
@@ -320,13 +329,10 @@ database: postgres({
 `'english'` or `'french'`. It stems the words that `_search` reads:
 
 ```ts title="src/search.postgres.test.ts"
-await Article.create(
-	{ data: { body: 'She runs every morning' } },
-	{ as: master },
-)
+await Article.create({ data: { body: 'She runs every morning' } }, asMaster)
 const found = await Article.findMany(
 	{ where: { _search: 'running' } },
-	{ as: master },
+	asMaster,
 )
 expect(found.map((article) => article.body)).toEqual(['She runs every morning'])
 ```
@@ -435,50 +441,52 @@ its data: give Locker.title dbName: 'label'.` That `dbName` keeps the old
 | `ultimabase migrate create <name>` | Writes the models' changes as a migration, or an empty one for your SQL. `name` holds lowercase letters, digits and `_`.  |
 | `ultimabase migrate deploy`        | Applies the pending migrations.                                                                                           |
 | `ultimabase migrate status`        | Says what a deploy would do; exits 1 if anything.                                                                         |
+| `ultimabase migrate check`         | Says, without the database, whether the migrations lead to the models; exits 1 if not.                                    |
 | `ultimabase start`                 | Starts the application in production (see [Deploy](/docs/next/deploy)).                                                   |
 
 Each takes `--config <path>` for a config other than `ultimabase.config.ts`,
-and exits 1 when it fails. `dev`, `sync`, `reset`, `migrate create` and
-`generate` load the `.env` and `.env.local` files beside the config, `.env.local`
+and exits 1 when it fails. `dev`, `sync`, `reset`, `migrate create`,
+`migrate check` and `generate` load the `.env` and `.env.local` files beside the config, `.env.local`
 winning, without changing a variable already set; `start`, `migrate deploy`
 and `migrate status` never read them.
 
 ### Messages
 
-| Message                                                                                                                  | When                                                            |
-| ------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------- |
-| `Created the database's tables.`                                                                                         | A sync on a database without the tables.                        |
-| `Synced Task: added priority, 0 in the rows it held.`                                                                    | A sync changed a table.                                         |
-| `The database already matches the models.`                                                                               | A sync with nothing to do.                                      |
-| `UltimaBase did not sync Locker: removing "Locker.label" deletes data.`                                                  | A change that deletes data, without `--force`.                  |
-| `UltimaBase did not sync Locker: another session held its table.`                                                        | Another connection held the table for 5 s: end its transaction. |
-| ``sync changes only a development database: run `npx ultimabase migrate deploy` in production.``                         | `sync` in production.                                           |
-| `Wrote migrations/<file>.`                                                                                               | `migrate create` wrote the models' changes.                     |
-| `Wrote migrations/<file>: no model changed, write your SQL in it.`                                                       | `migrate create` without a model change.                        |
-| `"<name>" is not a migration name: use lowercase letters, digits and _.`                                                 | A name with other characters.                                   |
-| `migrations/ holds SQL files but no schema.json: restore it from version control.`                                       | `schema.json` is missing.                                       |
-| `migrations/schema.json holds merge conflict markers: take the base branch's, …`                                         | A merge left it in conflict: [merge a branch](#merge-a-branch). |
-| `<file> is pending.`                                                                                                     | `migrate status`, for each file to apply.                       |
-| `Applied <file>.`                                                                                                        | `migrate deploy` or `reset` applied a file.                     |
-| `  delete from session where expires < now(): DELETE 3`, under it                                                        | A statement of the file changed rows, `0` included (D-344).     |
-| `The database is up to date.`                                                                                            | Nothing to deploy.                                              |
-| ``migrations/ holds no migration: run `npx ultimabase migrate create <name>` first.``                                    | A deploy without migrations.                                    |
-| ``The models changed after <file> was written: run `npx ultimabase migrate create <name>`, then deploy again.``          | The models differ from the last migration.                      |
-| `<file> was edited after it was applied to the database: restore it, …`                                                  | An applied file changed.                                        |
-| `<file> was applied to the database, and migrations/ no longer holds it: restore it from version control.`               | An applied file is missing.                                     |
-| `Development sync changed this database since its last deploy: deploy applies migrations only to a database they built.` | A deploy after a sync: run `reset`.                             |
-| `<file> was not applied: <reason>`, then `The database rolled it back: fix it, then deploy again.`                       | A statement failed.                                             |
-| `Another deploy changed the database meanwhile: deploy again.`                                                           | A deploy of other code applied files since this one read.       |
-| `Dropped project, task.`                                                                                                 | `reset` dropped those tables.                                   |
-| `reset rebuilds only a development database: it is refused in production.`                                               | `reset` in production.                                          |
-| `reset drops every table, and db.example.com is not this machine: pass --force if it holds a development database.`      | `reset` on a database on another machine.                       |
-| `postgres() was given no url: is the variable it reads set?`                                                             | `url` is unset or empty.                                        |
-| `Cannot reach PostgreSQL at localhost:5432 (ECONNREFUSED): is it running, and is its url right?`                         | The server does not answer.                                     |
-| `UltimaBase needs PostgreSQL 15 or later.`                                                                               | An older server.                                                |
-| `postgres() searches in 'klingon', a text search configuration this server does not have.`                               | An unknown `searchLanguage`.                                    |
-| `Every one of the 10 PostgreSQL connections stayed busy for 10s: a transaction may wait on something slow or never end.` | No connection came free in 10 s.                                |
-| `canceling statement due to statement timeout`, from PostgreSQL                                                          | A statement ran past `statementTimeout`.                        |
-| `PostgreSQL did not answer a statement for 20s: its connection is given up.`                                             | A statement had no answer 10 s past `statementTimeout`.         |
+| Message                                                                                                                  | When                                                                                                                                 |
+| ------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `Created the database's tables.`                                                                                         | A sync on a database without the tables.                                                                                             |
+| `Synced Task: added priority, 0 in the rows it held.`                                                                    | A sync changed a table.                                                                                                              |
+| `The database already matches the models.`                                                                               | A sync with nothing to do.                                                                                                           |
+| `UltimaBase did not sync Locker: removing "Locker.label" deletes data.`                                                  | A change that deletes data, without `--force`.                                                                                       |
+| `UltimaBase did not sync Locker: another session held its table.`                                                        | Another connection held the table for 5 s: end its transaction.                                                                      |
+| ``sync changes only a development database: run `npx ultimabase migrate deploy` in production.``                         | `sync` in production.                                                                                                                |
+| `Wrote migrations/<file>.`                                                                                               | `migrate create` wrote the models' changes.                                                                                          |
+| `Wrote migrations/<file>: no model changed, write your SQL in it.`                                                       | `migrate create` without a model change.                                                                                             |
+| `"<name>" is not a migration name: use lowercase letters, digits and _.`                                                 | A name with other characters.                                                                                                        |
+| `migrations/ holds SQL files but no schema.json: restore it from version control.`                                       | `schema.json` is missing.                                                                                                            |
+| `migrations/schema.json holds merge conflict markers: take the base branch's, …`                                         | A merge left it in conflict: [merge a branch](#merge-a-branch).                                                                      |
+| `<file> is pending.`                                                                                                     | `migrate status`, for each file to apply.                                                                                            |
+| `Applied <file>.`                                                                                                        | `migrate deploy` or `reset` applied a file.                                                                                          |
+| `  delete from session where expires < now(): DELETE 3`, under it                                                        | A statement of the file changed rows, `0` included (D-344).                                                                          |
+| `The database is up to date.`                                                                                            | Nothing to deploy.                                                                                                                   |
+| ``migrations/ holds no migration: run `npx ultimabase migrate create <name>` first.``                                    | A deploy without migrations.                                                                                                         |
+| ``The models changed after <file> was written: run `npx ultimabase migrate create <name>`, then deploy again.``          | The models differ from the last migration.                                                                                           |
+| `migrations/schema.json holds the models, and <file> was written for others: …`                                          | A merge left your pending migration before the base branch's: take its `schema.json`, delete yours, then run `migrate create` again. |
+| `<file> was edited after it was applied to the database: restore it, …`                                                  | An applied file changed.                                                                                                             |
+| `<file> was applied to the database, and migrations/ no longer holds it: restore it from version control.`               | An applied file is missing.                                                                                                          |
+| `Development sync changed this database since its last deploy: deploy applies migrations only to a database they built.` | A deploy after a sync: run `reset`.                                                                                                  |
+| `<file> was not applied: <reason>`, then `The database rolled it back: fix it, then deploy again.`                       | A statement failed.                                                                                                                  |
+| `Another deploy changed the database meanwhile: deploy again.`                                                           | A deploy of other code applied files since this one read.                                                                            |
+| `Dropped project, task.`                                                                                                 | `reset` dropped those tables.                                                                                                        |
+| `reset rebuilds only a development database: it is refused in production.`                                               | `reset` in production.                                                                                                               |
+| `reset drops every table, and db.example.com is not this machine: pass --force if it holds a development database.`      | `reset` on a database on another machine.                                                                                            |
+| `postgres() was given no url: is the variable it reads set?`                                                             | `url` is unset or empty.                                                                                                             |
+| `Cannot reach PostgreSQL at localhost:5432 (ECONNREFUSED): is it running, and is its url right?`                         | The server does not answer.                                                                                                          |
+| `UltimaBase needs PostgreSQL 15 or later.`                                                                               | An older server.                                                                                                                     |
+| `postgres() searches in 'klingon', a text search configuration this server does not have.`                               | An unknown `searchLanguage`.                                                                                                         |
+| `Every one of the 10 PostgreSQL connections stayed busy for 10s: a transaction may wait on something slow or never end.` | No connection came free in 10 s.                                                                                                     |
+| `canceling statement due to statement timeout`, from PostgreSQL                                                          | A statement ran past `statementTimeout`.                                                                                             |
+| `PostgreSQL did not answer a statement for 20s: its connection is given up.`                                             | A statement had no answer 10 s past `statementTimeout`.                                                                              |
 
 Once the application serves, a pool that stays full or a server it cannot
 reach answers the client 503 `UNAVAILABLE`, with `Retry-After: 1` and

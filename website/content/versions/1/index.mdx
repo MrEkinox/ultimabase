@@ -29,13 +29,13 @@ export const Post = defineModel({
 
 The full example, with its tests: [`examples/introduction`](https://github.com/MrEkinox/ultimabase/tree/main/examples/introduction).
 
-Server code, acting as `master` from `ultimabase`, past every rule, writes a
-published post and a draft:
+Server code, acting as Master with `asMaster` from `ultimabase`, past every
+rule, writes a published post and a draft:
 
 ```ts title="src/app.test.ts"
 await Post.createMany(
 	{ data: [{ title: 'Hello', published: true }, { title: 'Draft' }] },
-	{ as: master },
+	asMaster,
 )
 ```
 

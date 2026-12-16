@@ -1,5 +1,29 @@
 # @ultimabase/files
 
+## 1.3.0
+
+### Patch Changes
+
+- Updated dependencies [6927cb2]
+- Updated dependencies [581f209]
+- Updated dependencies [581f209]
+- Updated dependencies [9331864]
+- Updated dependencies [581f209]
+- Updated dependencies [472467d]
+- Updated dependencies [dcfa03b]
+- Updated dependencies [472467d]
+- Updated dependencies [aad3eeb]
+- Updated dependencies [472467d]
+- Updated dependencies [581f209]
+- Updated dependencies [527f6a2]
+- Updated dependencies [3d11c36]
+- Updated dependencies [581f209]
+- Updated dependencies [581f209]
+- Updated dependencies [581f209]
+- Updated dependencies [472467d]
+  - ultimabase@1.3.0
+  - @ultimabase/http@1.3.0
+
 ## 1.2.0
 
 ### Patch Changes

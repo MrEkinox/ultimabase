@@ -32,7 +32,7 @@ Every row also has an `id` (a UUID v7 string), a `createdAt` and an
 `updatedAt` (both `Date`), which the kernel writes:
 
 ```ts title="src/models.test.ts"
-const books = await Category.create({ data: { name: 'Books' } }, { as: master })
+const books = await Category.create({ data: { name: 'Books' } }, asMaster)
 expect(books).toMatchObject({ name: 'Books', position: 0 })
 // The kernel writes the id (a UUID v7), createdAt and updatedAt.
 expect(books.id).toMatch(/^[\da-f]{8}-[\da-f]{4}-7/u)
@@ -111,6 +111,10 @@ specs: f.json({
 }),
 ```
 
+The transports type it from its schema's JSON Schema export. When the export
+fails, as zod's does for one `id` given to two schemas, startup warns with
+the reason and the field is served as `JSON`.
+
 ## Defaults and optional fields
 
 A field a write may leave out has a `default`, is `optional`, or is a list. A
@@ -135,12 +139,12 @@ available: f.boolean({ default: true }),
 Written from server code, the values come back typed and normalized: the
 decimal at its scale, the defaults filled, the lists `[]` when empty, an
 optional field `null`. A virtual field without `input` is returned without
-`select`:
+`select`, unless it is [`lazy`](#virtual-fields):
 
 ```ts title="src/models.test.ts"
 const lamp = await Product.create(
 	{ data: { name: 'Desk lamp', sku: 'LMP-001', price: '39.9' } },
-	{ as: master },
+	asMaster,
 )
 // The decimal at its scale, an optional field `null`, a list `[]`.
 expect(lamp).toMatchObject({ price: '39.90', summary: null, sizes: [] })
@@ -161,7 +165,7 @@ const updated = await Product.update(
 		where: { sku: 'LMP-001' },
 		data: { stock: { increment: 5 }, keywords: { push: 'desk' } },
 	},
-	{ as: master },
+	asMaster,
 )
 expect(updated.stock).toBe(5)
 expect(updated.keywords).toEqual(['light', 'office', 'desk'])
@@ -254,7 +258,7 @@ the message of Zod reaches the client. The tests write `plain` for
 
 ```ts title="src/models.test.ts"
 await expect(
-	Product.create({ data: { ...plain, sku: 'lamp' } }, { as: master }),
+	Product.create({ data: { ...plain, sku: 'lamp' } }, asMaster),
 ).rejects.toMatchObject({
 	details: {
 		issues: [
@@ -272,7 +276,7 @@ message, and a `PublicError`'s code the issue's `code`, for the client to test:
 
 ```ts title="src/models.test.ts"
 await expect(
-	Product.create({ data: { ...plain, name: ' ' } }, { as: master }),
+	Product.create({ data: { ...plain, name: ' ' } }, asMaster),
 ).rejects.toMatchObject({
 	details: {
 		issues: [{ path: ['name'], code: 'NAME_BLANK' }],
@@ -287,9 +291,9 @@ await expect(
   is created twice:
 
 ```ts title="src/models.test.ts"
-await Product.create({ data: plain }, { as: master })
+await Product.create({ data: plain }, asMaster)
 await expect(
-	Product.create({ data: { ...plain, price: '12.00' } }, { as: master }),
+	Product.create({ data: { ...plain, price: '12.00' } }, asMaster),
 ).rejects.toMatchObject({
 	code: 'UNIQUE_VIOLATION',
 	message: 'Unique constraint failed on Product (sku).',
@@ -319,7 +323,7 @@ export const Shift = defineModel({
 
 ```ts title="src/models.test.ts"
 await expect(
-	Shift.create({ data: { staff: [] } }, { as: master }),
+	Shift.create({ data: { staff: [] } }, asMaster),
 ).rejects.toMatchObject({
 	code: 'VALIDATION_FAILED',
 	details: {
@@ -378,7 +382,7 @@ the lamp of [Validation](#validation) again:
 ```ts title="src/models.test.ts"
 const mug = await Product.create(
 	{ data: { ...plain, summary: ' Blue. ' } },
-	{ as: master },
+	asMaster,
 )
 expect(mug.summary).toBe('Blue.')
 ```
@@ -387,7 +391,7 @@ expect(mug.summary).toBe('Blue.')
 await expect(
 	Product.create(
 		{ data: { ...plain, sku: 'CUP-001', summary: '  ' } },
-		{ as: master },
+		asMaster,
 	),
 ).rejects.toMatchObject({
 	code: 'VALIDATION_FAILED',
@@ -409,7 +413,7 @@ optional, or a new member of a union.
 const specs = { color: 'oak', materials: ['wood'] }
 const chair = await Product.create(
 	{ data: { name: 'Chair', sku: 'CHR-001', price: '80.00', specs } },
-	{ as: master },
+	asMaster,
 )
 // Its type is `string | undefined`: the code handles both.
 expect(chair.specs?.finish ?? 'raw').toBe('raw')
@@ -418,7 +422,7 @@ expect(chair.specs?.finish ?? 'raw').toBe('raw')
 ```ts title="src/models.test.ts"
 const finished = await Product.update(
 	{ where: { id: chair.id }, data: { specs: { ...specs, finish: 'matte' } } },
-	{ as: master },
+	asMaster,
 )
 expect(finished.specs?.finish).toBe('matte')
 ```
@@ -514,6 +518,8 @@ priceIn: f.virtual(() => Price, {
 	input: z.object({ currency: z.enum(['EUR', 'USD']) }),
 	needs: ['price'],
 }),
+// Queries the catalog: computed only when a read asks for it.
+sameStatus: f.virtual(z.int(), { needs: ['status'], lazy: true }),
 ```
 
 ```ts title="src/models.ts"
@@ -530,6 +536,16 @@ priceIn: f.virtual(() => Price, {
 				currency: input.currency,
 			}),
 		},
+		sameStatus: {
+			runMany: async ({ records }) => {
+				const groups = await Product.groupBy(
+					{ by: ['status'], _count: true },
+					asMaster,
+				)
+				const count = new Map(groups.map((g) => [g.status, g._count]))
+				return records.map((record) => count.get(record.status) ?? 0)
+			},
+		},
 	},
 })
 ```
@@ -544,7 +560,7 @@ const mug = await Product.findUniqueOrThrow(
 		where: { sku: 'MUG-001' },
 		select: { label: true, priceIn: { currency: 'USD' } },
 	},
-	{ as: master },
+	asMaster,
 )
 expect(mug).toEqual({
 	label: 'Mug (MUG-001)',
@@ -560,6 +576,29 @@ expect(mug).toEqual({
   that may be missing.
 - A live read follows the rows a virtual read: a write that changes its value
   sends the row again ([realtime](/docs/next/realtime#virtual-fields)).
+
+A virtual without `input` that returns a Standard Schema is computed on every
+read and write that has no `select`, server code's included. When it is costly,
+as `sameStatus`, which queries the catalog, `lazy: true` computes it only when a
+`select` or an `include` names it:
+
+- Otherwise, the row and its type leave it out.
+- GraphQL computes a virtual only when the query selects it, `lazy` or not.
+
+```ts title="src/models.test.ts"
+// Without select, no groupBy runs, and the row has no sameStatus.
+const mug = await Product.findUniqueOrThrow(
+	{ where: { sku: 'MUG-001' } },
+	asMaster,
+)
+expect(mug).not.toHaveProperty('sameStatus')
+// An include adds it to the row.
+const counted = await Product.findUniqueOrThrow(
+	{ where: { sku: 'MUG-001' }, include: { sameStatus: true } },
+	asMaster,
+)
+expect(counted).toMatchObject({ name: 'Mug', sameStatus: 1 })
+```
 
 A stored `one` relation in `needs` gives its key, `{ id }` (or `null` when
 optional), with no extra query, so a rule can compare `record.author.id` with
@@ -622,6 +661,7 @@ indexes: [
 - `mode: 'insensitive'` with it compares their strings and enums regardless of
   case: `DESK` clashes with `Desk` on the same release day.
 - `where` with it compares only the rows the filter keeps.
+- `nulls: 'equal'` with it compares missing values too.
 - `contains: true` makes `contains` and `mode: 'insensitive'` fast on one
   string field.
 - `id`, `createdAt` and `updatedAt` fit in a non-unique index.
@@ -630,16 +670,44 @@ The last index above refuses a second `Desk` of the same day, whatever its case:
 
 ```ts title="src/models.test.ts"
 const desk = { sku: 'DSK-001', price: '90.00', releasedOn: '2026-07-31' }
-await Product.create({ data: { ...desk, name: 'Desk' } }, { as: master })
+await Product.create({ data: { ...desk, name: 'Desk' } }, asMaster)
 await expect(
-	Product.create(
-		{ data: { ...desk, name: 'DESK', sku: 'DSK-002' } },
-		{ as: master },
-	),
+	Product.create({ data: { ...desk, name: 'DESK', sku: 'DSK-002' } }, asMaster),
 ).rejects.toMatchObject({
 	code: 'UNIQUE_VIOLATION',
 	details: { model: 'Product', fields: ['name', 'releasedOn'] },
 })
+```
+
+A unique index lets in two rows that both lack a value, as SQL does.
+`nulls: 'equal'` makes them clash, as a link that is unique by page, source and
+campaign needs, its campaign optional:
+
+```ts title="src/links.ts"
+export const Link = defineModel({
+	name: 'Link',
+	fields: (f) => ({
+		page: f.string(),
+		source: f.string(),
+		campaign: f.string({ optional: true }),
+	}),
+	indexes: [
+		// Without `nulls: 'equal'`, two links without a campaign would not
+		// clash.
+		{ fields: ['page', 'source', 'campaign'], unique: true, nulls: 'equal' },
+	],
+})
+```
+
+```ts title="src/links.test.ts"
+const home = { page: 'home', source: 'newsletter' }
+await Link.create({ data: home }, asMaster)
+await expect(Link.create({ data: home }, asMaster)).rejects.toMatchObject({
+	code: 'UNIQUE_VIOLATION',
+	details: { model: 'Link', fields: ['page', 'source', 'campaign'] },
+})
+// Another campaign is another link.
+await Link.create({ data: { ...home, campaign: 'winter' } }, asMaster)
 ```
 
 ## Rename a column or deprecate a field
@@ -678,7 +746,7 @@ interface ProductCommands {
 				where: { id },
 				data: { stock: { increment: count }, restockedAt: new Date() },
 			},
-			{ as: master },
+			asMaster,
 		)
 		return stock
 	},
@@ -691,7 +759,7 @@ make 15:
 ```ts title="src/models.test.ts"
 const { id } = await Product.create(
 	{ data: { name: 'Mug', sku: 'MUG-001', price: '12.00' } },
-	{ as: master },
+	asMaster,
 )
 await expect(Product.restock(id, 12)).resolves.toBe(12)
 await expect(Product.restock(id, 3)).resolves.toBe(15)
@@ -728,6 +796,10 @@ await expect(Product.restock(id, 3)).resolves.toBe(15)
 kernel sets.` at start.
 - An index's `where` needs `unique: true` and no `contains`. Another `where` is
   a type error, and refused at start.
+- `nulls: 'equal'` needs `unique: true` and no `contains`, and takes `where`
+  and `mode`. Another is a type error, and refused at start. It needs
+  PostgreSQL 15, which UltimaBase requires; a field's own `unique` and a
+  plugin's index leave missing values apart.
 - Each key of an index's `where` names a field that is no list, `json`,
   relation or kernel field. It takes a value, `null`, `{ equals }` or
   `{ not }`, and the keys all hold.
@@ -740,14 +812,14 @@ kernel sets.` at start.
 
 ### `defineModel(definition)`
 
-| Key           | Type                                              | Default       | Effect                                                                                                                                                                                                                                                                                                                                                                                |
-| ------------- | ------------------------------------------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `name`        | `string`                                          | required      | The model's name: `Product` gives `products` and `createProduct` in GraphQL.                                                                                                                                                                                                                                                                                                          |
-| `fields`      | `(f) => ({ ... })`                                | required      | The fields, built with `f`.                                                                                                                                                                                                                                                                                                                                                           |
-| `use`         | plugin uses                                       | `[]`          | The plugins the model uses: `graphql()`, `rest()`, `softDelete()`…                                                                                                                                                                                                                                                                                                                    |
-| `indexes`     | `{ fields, unique?, contains?, mode?, where? }[]` | `[]`          | Indexes over several fields; `unique: true` refuses two rows with the same values, and `mode: 'insensitive'` with it compares their strings and enums regardless of case; `where` with it compares only the rows the filter keeps; `contains: true` makes `contains` and `mode: 'insensitive'` fast on one string field. `id`, `createdAt` and `updatedAt` fit in a non-unique index. |
-| `description` | `string`                                          | none          | Shown in the GraphQL schema and the OpenAPI document.                                                                                                                                                                                                                                                                                                                                 |
-| `dbName`      | `string`                                          | the adapter's | The stored table's name.                                                                                                                                                                                                                                                                                                                                                              |
+| Key           | Type                                                      | Default       | Effect                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| ------------- | --------------------------------------------------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`        | `string`                                                  | required      | The model's name: `Product` gives `products` and `createProduct` in GraphQL.                                                                                                                                                                                                                                                                                                                                                                |
+| `fields`      | `(f) => ({ ... })`                                        | required      | The fields, built with `f`.                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `use`         | plugin uses                                               | `[]`          | The plugins the model uses: `graphql()`, `rest()`, `softDelete()`…                                                                                                                                                                                                                                                                                                                                                                          |
+| `indexes`     | `{ fields, unique?, contains?, mode?, where?, nulls? }[]` | `[]`          | Indexes over several fields; `unique: true` refuses two rows with the same values, and `mode: 'insensitive'` with it compares their strings and enums regardless of case; `where` with it compares only the rows the filter keeps; `nulls: 'equal'` with it compares missing values too; `contains: true` makes `contains` and `mode: 'insensitive'` fast on one string field. `id`, `createdAt` and `updatedAt` fit in a non-unique index. |
+| `description` | `string`                                                  | none          | Shown in the GraphQL schema and the OpenAPI document.                                                                                                                                                                                                                                                                                                                                                                                       |
+| `dbName`      | `string`                                                  | the adapter's | The stored table's name.                                                                                                                                                                                                                                                                                                                                                                                                                    |
 
 `.with({ access, hooks, virtuals, relations })` adds the rules that read the
 typed rows: [access](/docs/next/access), [hooks](/docs/next/hooks), the
@@ -770,7 +842,7 @@ virtuals' `run`, and [relation filters](/docs/next/relations). Each plugin of
 | `f.enumOf(values)`                | the values' union               | An array, or a `defineEnum`; `list: true`.                                         |
 | `f.one(() => Model)`              | a row                           | See [Relations](/docs/next/relations).                                             |
 | `f.many(() => Model)`             | rows                            | See [Relations](/docs/next/relations).                                             |
-| `f.virtual(output, options?)`     | the output's type               | Computed on read; `input`, `needs`, `description`, `deprecated`.                   |
+| `f.virtual(output, options?)`     | the output's type               | Computed on read; `input`, `needs`, `lazy`, `description`, `deprecated`.           |
 
 Plugins add their own types: `password()` and `file()`. See
 [Write a plugin](/docs/next/plugins) for `defineFieldType`.

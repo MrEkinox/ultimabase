@@ -80,13 +80,12 @@ plugins: [
 ## Give roles
 
 A role is an ordinary row: Master creates it and connects its members, as
-any [relation](/docs/next/relations). The tests write `as` for
-`{ as: master }`. The server gives Ada the `writer` role:
+any [relation](/docs/next/relations). The server gives Ada the `writer` role:
 
 ```ts title="src/app.test.ts"
 await Role.create(
 	{ data: { name: 'writer', members: { connect: [{ id: ada.id }] } } },
-	as,
+	asMaster,
 )
 ```
 
@@ -100,7 +99,7 @@ await Role.create(
 			members: { connect: [{ id: ada.id }, { id: grace.id }] },
 		},
 	},
-	as,
+	asMaster,
 )
 ```
 
@@ -164,7 +163,7 @@ await Role.create(
 			inherits: { connect: [{ id: writer.id }] },
 		},
 	},
-	as,
+	asMaster,
 )
 ```
 

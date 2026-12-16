@@ -7,7 +7,7 @@ A `PublicError` is an error the client is meant to read. Throw one from a
 function, a hook or a plugin to refuse:
 
 ```ts title="src/functions.ts"
-import { PublicError, allow, defineFunction, master } from 'ultimabase'
+import { allow, asMaster, defineFunction, PublicError } from 'ultimabase'
 import { z } from 'zod'
 import { Product } from './models.ts'
 
@@ -17,7 +17,7 @@ export const order = defineFunction({
 	run: async ({ input: { sku, quantity } }) => {
 		const product = await Product.findUniqueOrThrow(
 			{ where: { sku } },
-			{ as: master },
+			asMaster,
 		)
 		if (product.stock < quantity) {
 			throw new PublicError('OUT_OF_STOCK', `Only ${product.stock} left.`, {
@@ -26,7 +26,7 @@ export const order = defineFunction({
 		}
 		await Product.update(
 			{ where: { id: product.id }, data: { stock: { decrement: quantity } } },
-			{ as: master },
+			asMaster,
 		)
 	},
 }).with({ access: allow.public })
@@ -93,7 +93,7 @@ The kernel's own errors are `PublicError`s too, with the codes listed in
 
 ```ts title="src/app.test.ts"
 await expect(
-	Product.create({ data: { sku: 'MUG-1', name: 'Other mug' } }, { as: master }),
+	Product.create({ data: { sku: 'MUG-1', name: 'Other mug' } }, asMaster),
 ).rejects.toMatchObject({
 	code: 'UNIQUE_VIOLATION',
 	details: { model: 'Product', fields: ['sku'] },
@@ -273,7 +273,7 @@ A query the kernel refuses throws an `InvalidQuery`:
 ```ts title="src/app.test.ts"
 await expect(
 	// @ts-expect-error `titel` is no field: the types refuse it too.
-	Product.findMany({ where: { titel: 'Mug' } }, { as: master }),
+	Product.findMany({ where: { titel: 'Mug' } }, asMaster),
 ).rejects.toThrow(InvalidQuery)
 ```
 

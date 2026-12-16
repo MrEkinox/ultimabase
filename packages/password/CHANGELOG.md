@@ -1,5 +1,35 @@
 # @ultimabase/password
 
+## 1.3.0
+
+### Minor Changes
+
+- 581f209: `password({ readEmail })` lets the callers a `CallerRule` allows read every user's `email` and `passwordSetAt`, and filter and sort on them, as a back office that finds a user by email (D-447): `password({ readEmail: isStaff })`. The user and Master read their own as before. In the registered user model, declare the rule apart with the type `CallerRule`: written inline, it reads the model's own type while TypeScript infers it.
+
+### Patch Changes
+
+- 8458985: A sign-up field typed with a `defineEnum` reuses that enum's one GraphQL type in `SignUpInput`, as every other input does (D-150), instead of a `SignUp<Field>` copy that a client could not pass where the model's enum is expected.
+
+  A client that declared a variable of the old type, such as `$channel: SignUpChannel!`, declares the enum's own type instead: `$channel: Channel!`.
+
+- Updated dependencies [6927cb2]
+- Updated dependencies [581f209]
+- Updated dependencies [581f209]
+- Updated dependencies [472467d]
+- Updated dependencies [9331864]
+- Updated dependencies [581f209]
+- Updated dependencies [472467d]
+- Updated dependencies [aad3eeb]
+- Updated dependencies [472467d]
+- Updated dependencies [581f209]
+- Updated dependencies [527f6a2]
+- Updated dependencies [581f209]
+- Updated dependencies [581f209]
+- Updated dependencies [581f209]
+- Updated dependencies [472467d]
+  - ultimabase@1.3.0
+  - @ultimabase/auth@1.3.0
+
 ## 1.2.0
 
 ### Patch Changes

@@ -16,7 +16,7 @@ npm install -D @ultimabase/testing@1 vitest
 // Starts the application before each test, on a new in-memory database and
 // a free port, and stops it after.
 import { asUser, testApplication } from '@ultimabase/testing'
-import { master } from 'ultimabase'
+import { asMaster } from 'ultimabase'
 import { expect, it } from 'vitest'
 import { app } from './app.ts'
 import { Note } from './models.ts'
@@ -46,12 +46,12 @@ next, so tests run in any order.
 
 ```ts title="src/app.test.ts"
 it('writes a note', async () => {
-	await Note.create({ data: { text: 'Milk', ownerId: 'ada' } }, { as: master })
-	expect(await Note.count({}, { as: master })).toBe(1)
+	await Note.create({ data: { text: 'Milk', ownerId: 'ada' } }, asMaster)
+	expect(await Note.count({}, asMaster)).toBe(1)
 })
 
 it('starts on an empty database', async () => {
-	expect(await Note.count({}, { as: master })).toBe(0)
+	expect(await Note.count({}, asMaster)).toBe(0)
 })
 ```
 
@@ -70,7 +70,7 @@ const grace = { as: asUser({ id: 'grace' }) }
 expect(await Note.findMany({}, grace)).toEqual([])
 ```
 
-- `{ as: master }` skips the rules, to seed rows or read them all.
+- `asMaster` skips the rules, to seed rows or read them all.
 - Without `as`, the caller is anonymous.
 
 ## Over HTTP
@@ -145,7 +145,7 @@ database: on `postgres()`, in a schema of the test file's own, named
 testApplication(app, { database: 'declared' })
 
 it('starts with empty tables', async () => {
-	expect(await Project.count({}, { as: master })).toBe(0)
+	expect(await Project.count({}, asMaster)).toBe(0)
 })
 ```
 
@@ -167,7 +167,7 @@ This one counts the open tasks again:
 
 ```ts title="src/open-tasks.ts"
 import type { PluginTypes } from 'ultimabase'
-import { definePlugin, master } from 'ultimabase'
+import { asMaster, definePlugin } from 'ultimabase'
 import { Task } from './models.ts'
 
 interface OpenTasks extends PluginTypes {
@@ -178,7 +178,7 @@ interface OpenTasks extends PluginTypes {
 export const counted: { open?: number } = {}
 
 const count = async () => {
-	counted.open = await Task.count({ where: { done: false } }, { as: master })
+	counted.open = await Task.count({ where: { done: false } }, asMaster)
 }
 
 export const openTasks = definePlugin<OpenTasks>({
@@ -209,7 +209,7 @@ const running = testApplication(app, { database: 'declared' })
 ```ts title="src/missed.postgres.test.ts"
 it('counts the open tasks again after lost changes', async () => {
 	const tasks = { create: [{ title: 'Write' }] }
-	await Project.create({ data: { name: 'Launch', tasks } }, { as: master })
+	await Project.create({ data: { name: 'Launch', tasks } }, asMaster)
 	await vi.waitFor(() => expect(counted.open).toBe(1))
 	// Raw SQL: a change the feed does not report.
 	await database.sql`update task set done = true`

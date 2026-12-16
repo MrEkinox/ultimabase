@@ -21,6 +21,9 @@ Sentry.init({
 	dsn: process.env['SENTRY_DSN'],
 	// One request in ten makes a trace; every error makes an issue.
 	tracesSampleRate: 0.1,
+	// The server's two middlewares each last as long as their request: no
+	// span of theirs. The application's own middlewares keep theirs.
+	ignoreSpans: [{ op: 'middleware', name: /^ultimabase/ }],
 })
 ```
 
@@ -76,7 +79,7 @@ it runs are spans under it:
 
 ```ts title="src/app.test.ts"
 await Sentry.startSpan({ name: 'POST /posts' }, async () =>
-	Post.create({ data: { title: 'Hello' } }, { as: master }),
+	Post.create({ data: { title: 'Hello' } }, asMaster),
 )
 await Sentry.flush()
 // Each span's name, and its parent's.
@@ -98,6 +101,10 @@ expect(spans.map((span) => [span.name, parent(span)])).toEqual([
 
 - `ultimabase.caller` is `anonymous`, `master` or `user:<id>`; a hook's
   plugin is left out for the application's own hooks.
+- Sentry's Hono integration makes a span of each middleware, named after
+  its function. The server's own are two, `ultimabaseResponse` and
+  `ultimabaseRequest`, and each lasts as long as its request: the
+  `ignoreSpans` of `src/instrument.ts`, above, leaves them out.
 - A span starts only inside a trace, as a request's: a job's query or the
   start's makes none alone.
 - A span that ends with an error is failed, with `error.type` the error's
@@ -111,10 +118,14 @@ An issue comes from each error the server logs at error level: an
 carries the log line's correlation id as the `correlationId` tag, so the
 line and the client's error lead to it.
 
+A `PublicError` the server answers, as a `NOT_FOUND` or an `ACCESS_DENIED`,
+makes none, even when Sentry's Hono integration catches it after the
+request.
+
 ```ts title="src/app.test.ts"
 mailer.down = true
 // The post is kept: the hook runs after the commit.
-await Post.create({ data: { title: 'Hello' } }, { as: master })
+await Post.create({ data: { title: 'Hello' } }, asMaster)
 await Sentry.flush()
 expect(issues).toMatchObject([
 	{
@@ -145,7 +156,7 @@ export const sendDigest = defineFunction({
 ```
 
 ```ts title="src/app.test.ts"
-await sendDigest.run({ as: master })
+await sendDigest.run(asMaster)
 await Sentry.flush()
 expect(issues).toMatchObject([
 	{
@@ -194,7 +205,7 @@ same way:
 const failures: unknown[] = []
 const record = (message: unknown) => failures.push(message)
 channel('ultimabase:error').subscribe(record)
-await Post.create({ data: { title: 'Hello' } }, { as: master })
+await Post.create({ data: { title: 'Hello' } }, asMaster)
 channel('ultimabase:error').unsubscribe(record)
 expect(failures).toEqual([
 	{

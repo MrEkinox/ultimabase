@@ -40,12 +40,12 @@ application around each test, so each test begins without rows:
 
 ```ts title="src/app.test.ts"
 it('writes a note', async () => {
-	await Note.create({ data: { text: 'Milk', ownerId: 'ada' } }, { as: master })
-	expect(await Note.count({}, { as: master })).toBe(1)
+	await Note.create({ data: { text: 'Milk', ownerId: 'ada' } }, asMaster)
+	expect(await Note.count({}, asMaster)).toBe(1)
 })
 
 it('starts on an empty database', async () => {
-	expect(await Note.count({}, { as: master })).toBe(0)
+	expect(await Note.count({}, asMaster)).toBe(0)
 })
 ```
 
@@ -61,10 +61,10 @@ a PostgreSQL statement does:
 const ada = { name: 'Ada', email: 'ada@example.com' }
 // The second has the first's email: the whole write is refused.
 const data = [ada, { ...ada, name: 'Ada L.' }]
-await expect(Contact.createMany({ data }, as)).rejects.toMatchObject({
+await expect(Contact.createMany({ data }, asMaster)).rejects.toMatchObject({
 	code: 'UNIQUE_VIOLATION',
 })
-expect(await Contact.count({}, as)).toBe(0)
+expect(await Contact.count({}, asMaster)).toBe(0)
 ```
 
 - Writes run one at a time; an open [transaction](/docs/next/transactions)
@@ -83,8 +83,8 @@ Strings sort by their bytes, as PostgreSQL's `"C"` collation does:
 ```ts title="src/app.test.ts"
 const names = ['adam', 'Émile', 'Zoe', 'Ada']
 const data = names.map((name) => ({ name, email: `${name}@example.com` }))
-await Contact.createMany({ data }, as)
-const sorted = await Contact.findMany({ orderBy: { name: 'asc' } }, as)
+await Contact.createMany({ data }, asMaster)
+const sorted = await Contact.findMany({ orderBy: { name: 'asc' } }, asMaster)
 // Capitals first, then small letters, then letters with accents.
 expect(sorted.map((contact) => contact.name)).toEqual([
 	'Ada',
@@ -104,14 +104,13 @@ expect(sorted.map((contact) => contact.name)).toEqual([
 
 ```ts title="src/app.test.ts"
 // With the contacts 'Émile Zola' and 'Jean-Paul Sartre'.
-const search = async (words: string) =>
-	(await Contact.findMany({ where: { _search: words } }, as)).map(
-		(contact) => contact.name,
-	)
 // Words ignore case, a hyphen separates them, an accent counts.
-expect(await search('ZOLA')).toEqual(['Émile Zola'])
-expect(await search('paul')).toEqual(['Jean-Paul Sartre'])
-expect(await search('emile')).toEqual([])
+const zola = await Contact.findMany({ where: { _search: 'ZOLA' } }, asMaster)
+expect(zola.map(({ name }) => name)).toEqual(['Émile Zola'])
+const paul = await Contact.findMany({ where: { _search: 'paul' } }, asMaster)
+expect(paul.map(({ name }) => name)).toEqual(['Jean-Paul Sartre'])
+const emile = await Contact.findMany({ where: { _search: 'emile' } }, asMaster)
+expect(emile).toEqual([])
 ```
 
 ### Realtime

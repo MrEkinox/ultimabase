@@ -329,20 +329,20 @@ commit: async () => {
 ```
 
 The callback runs twice, and its write is kept once. `transaction` comes from
-`ultimabase`, `Author` is the example's model, and the tests write `M` for
-`{ as: master }`:
+`ultimabase`, `Author` is the example's model, and `asMaster` acts as the
+server:
 
 ```ts title="src/adapter.test.ts"
 let attempts = 0
 await transaction(
 	async () => {
 		attempts += 1
-		await Author.create({ data: { name: 'Ada' } }, M)
+		await Author.create({ data: { name: 'Ada' } }, asMaster)
 	},
 	{ isolation: 'serializable' },
 )
 expect(attempts).toBe(2)
-expect(await Author.count({}, M)).toBe(1)
+expect(await Author.count({}, asMaster)).toBe(1)
 ```
 
 ## One round trip per query
@@ -385,12 +385,15 @@ two writes and a read make three. `database` is the `timed(memory())` of
 
 ```ts title="src/app.test.ts"
 const before = database.roundTrips()
-const ada = await Author.create({ data: { name: 'Ada' } }, M)
+const ada = await Author.create({ data: { name: 'Ada' } }, asMaster)
 await Post.create(
 	{ data: { slug: 'hello', author: { connect: { id: ada.id } } } },
-	M,
+	asMaster,
 )
-await Author.findMany({ include: { posts: { include: { author: true } } } }, M)
+await Author.findMany(
+	{ include: { posts: { include: { author: true } } } },
+	asMaster,
+)
 expect(database.roundTrips() - before).toBe(3)
 ```
 
@@ -424,10 +427,10 @@ await expect(again).rejects.toMatchObject({
 The developer sees `UNIQUE_VIOLATION`:
 
 ```ts title="src/app.test.ts"
-const ada = await Author.create({ data: { name: 'Ada' } }, M)
+const ada = await Author.create({ data: { name: 'Ada' } }, asMaster)
 const data = { slug: 'hello', author: { connect: { id: ada.id } } }
-await Post.create({ data }, M)
-await expect(Post.create({ data }, M)).rejects.toMatchObject({
+await Post.create({ data }, asMaster)
+await expect(Post.create({ data }, asMaster)).rejects.toMatchObject({
 	code: 'UNIQUE_VIOLATION',
 	message: 'Unique constraint failed on Post (slug).',
 	details: { model: 'Post', fields: ['slug'] },
@@ -457,12 +460,12 @@ connected author that does not exist:
 ```ts title="src/app.test.ts"
 const connect = { id: missing }
 await expect(
-	Post.create({ data: { slug: 'hello', author: { connect } } }, M),
+	Post.create({ data: { slug: 'hello', author: { connect } } }, asMaster),
 ).rejects.toMatchObject({
 	code: 'NOT_FOUND',
 	message: 'A connected Author does not exist.',
 })
-expect(await Post.count({}, M)).toBe(0)
+expect(await Post.count({}, asMaster)).toBe(0)
 ```
 
 ### A number leaves its range
@@ -503,7 +506,7 @@ The developer sees `VALIDATION_FAILED`, with the field's range. A post holds
 // `hello` holds 2_147_483_647 views, the largest integer.
 const refused = Post.update(
 	{ where: { slug: 'hello' }, data: { views: { increment: 1 } } },
-	M,
+	asMaster,
 )
 await expect(refused).rejects.toMatchObject({ code: 'VALIDATION_FAILED' })
 ```
@@ -548,7 +551,7 @@ true. Here it is false:
 ```ts title="src/adapter.test.ts"
 const connect = { id: 'a1' }
 await expect(
-	Post.create({ data: { slug: 'hello', author: { connect } } }, M),
+	Post.create({ data: { slug: 'hello', author: { connect } } }, asMaster),
 ).rejects.toMatchObject({
 	code: 'NOT_FOUND',
 	message: 'A connected Author does not exist.',
@@ -699,7 +702,7 @@ const app = defineApp({
 	models: [Author, Post],
 })
 await app.start()
-await Author.findMany({}, M)
+await Author.findMany({}, asMaster)
 expect(warnings).toContainEqual(
 	expect.stringMatching(/^find Author took \d+ ms\.$/),
 )

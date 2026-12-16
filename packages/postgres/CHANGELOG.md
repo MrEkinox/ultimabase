@@ -1,5 +1,54 @@
 # @ultimabase/postgres
 
+## 1.3.0
+
+### Minor Changes
+
+- 6927cb2: `f.sum`, `f.avg`, `f.min` and `f.max` read an aggregate of a field of the rows a view keeps, as the caller reads them (D-440): `f.sum(() => Volume, { from: 'volumes', field: 'pages' })`. The field is one `Model.aggregate` takes: a number or a decimal for a sum and an average, also a string, an enum, a date, `id`, `createdAt` or `updatedAt` for a minimum and a maximum; a field with a read rule stops startup. Without a filter of its own, it reads the rows its `many` reads, that `many`'s filter included (D-441). A read gets the value, `null` with no row; `where` takes it with its type's operators and `orderBy` sorts by it, so a total no longer needs a column that hooks keep in sync.
+
+  `f.count` and the aggregates take `readRule: false`, as `f.exists` does: they then count or aggregate the rows the target's read rule hides from the caller too, while `beforeFind` still applies.
+
+  GraphQL serves an aggregate with its value's type, nullable, and that type's filter; REST takes it in `select`, `include`, `where` and `orderBy`, and OpenAPI types it. A live query sends the row again when its aggregate changes.
+
+  The adapter contract gains an aggregate of a relation in a read, a `where` and an `orderBy`; the conformance suite of `@ultimabase/testing` covers it.
+
+- 581f209: `groupBy` takes `truncate`: a `date` or a `dateTime` of `by` groups by its day, week (from Monday), month, quarter or year, and a `dateTime` by its hour too; a group's key is the start of its unit, a `'YYYY-MM-DD'` string for a date and a `Date` for an instant (D-448). A `dateTime` needs `timeZone`, an IANA name such as `Europe/Paris` (PostgreSQL reads an old name `Intl` gives, as `Asia/Calcutta`, by its current one, and refuses a name it does not know with `INVALID_QUERY`, D-452), and a day a clock change skips or repeats starts as PostgreSQL's `date_trunc` says, in `memory()` too: `Model.groupBy({ by: ['createdAt'], truncate: { createdAt: 'day' }, timeZone: 'Europe/Paris', _count: true })`.
+
+  `aggregate` and `groupBy` take `_first` and `_last`: a field's value on the first and the last row in `orderWithin`'s order, one field with its `nulls`, ties broken by `id`, `null` included (D-449). `orderBy` and `having` take them as they take `_min`; a field with a read rule stays Master's.
+
+  The adapter contract gains `truncate` on a group key and the `first` and `last` operations with their `within` order; the conformance suite of `@ultimabase/testing` covers them, clock changes included.
+
+- 527f6a2: `f.count(() => Report, { from: 'reports' })` reads how many rows a view keeps, as the caller reads them (D-438). Without a filter in `.with({ relations })` it counts the rows its `many` reads, that `many`'s own filter included (D-441); with one, the rows the filter keeps. An `f.exists` takes no filter either, now, and reads then whether its `many` has a row; a `many` or `one` view still stops startup without one. `distinct: ['reporter']` counts the different values of those fields instead. A read gets an integer, never `null`; `where` takes it with the number operators and `orderBy` sorts by it, so a list can filter and sort on "3 reporters or more" without a column that hooks keep in sync. An exists now sorts too, `false` first.
+
+  GraphQL serves it as `Int!` with `IntFilter` and `SortOrder`, and sorts an exists with `SortOrder`; REST takes it in `select`, `include`, `where` and `orderBy`, and OpenAPI types it `integer`. A live query sends the row again when its count changes.
+
+  The adapter contract gains the count of a relation in a `where` and an `orderBy`, with its `distinct` keys; the conformance suite of `@ultimabase/testing` covers it.
+
+- 581f209: An index of `defineModel` takes `nulls: 'equal'`: a unique index then compares missing values too, so two rows that both lack a value clash, as PostgreSQL's `nulls not distinct` does (D-450). It needs `unique: true` and no `contains`, takes `where` and `mode: 'insensitive'`, and anything else is a type error and refused at start: `indexes: [{ fields: ['page', 'source', 'campaign'], unique: true, nulls: 'equal' }]`.
+
+  `postgres()` creates the key with `nulls not distinct`; setting or removing the option drops the key and creates it again, and the migration fails while two rows share its values, missing ones included. `memory()` refuses the same rows, and the conformance suite of `@ultimabase/testing` covers them.
+
+### Patch Changes
+
+- 2f855f7: `_min: { id: true }` and `_max: { id: true }` in an aggregate, and `f.min` or
+  `f.max` of `id`, read on PostgreSQL, which failed with "function max(uuid)
+  does not exist". They give the id `memory()` gives.
+- Updated dependencies [6927cb2]
+- Updated dependencies [581f209]
+- Updated dependencies [581f209]
+- Updated dependencies [9331864]
+- Updated dependencies [581f209]
+- Updated dependencies [472467d]
+- Updated dependencies [aad3eeb]
+- Updated dependencies [472467d]
+- Updated dependencies [581f209]
+- Updated dependencies [527f6a2]
+- Updated dependencies [581f209]
+- Updated dependencies [581f209]
+- Updated dependencies [581f209]
+- Updated dependencies [472467d]
+  - ultimabase@1.3.0
+
 ## 1.2.0
 
 ### Patch Changes

@@ -9,7 +9,7 @@ from the code around a write to one line on the model.
 | In Parse                          | In UltimaBase                                                                    |
 | --------------------------------- | -------------------------------------------------------------------------------- |
 | Open classes, closed by CLPs      | A model is [closed](/docs/next/access) until its rules open it                   |
-| `useMasterKey: true`              | `{ as: master }`                                                                 |
+| `useMasterKey: true`              | `asMaster`                                                                       |
 | Roles and ACLs                    | [Filters in the read rules](#roles-and-acls), or the same two plugins            |
 | LiveQuery and event subscriptions | [Live queries](#livequery-and-event-subscriptions)                               |
 | `afterDelete` cascades            | [`onDelete`](#afterdelete-cascades)                                              |
@@ -148,12 +148,12 @@ halfway leaves the rest behind.
 Here the relation says it, as `Task.project` does above, with
 `f.one(() => Author, { onDelete: 'cascade' })`, and the delete is one
 transaction. Deleting the author `ursula` deletes her two books of the three, and
-their links to tags; the tags stay. The test writes `as` for `{ as: master }`:
+their links to tags; the tags stay:
 
 ```ts title="src/queries.test.ts"
-await Author.delete({ where: { id: ursula.id } }, as)
-expect(await Book.count({}, as)).toBe(1)
-expect(await Tag.count({}, as)).toBe(2)
+await Author.delete({ where: { id: ursula.id } }, asMaster)
+expect(await Book.count({}, asMaster)).toBe(1)
+expect(await Tag.count({}, asMaster)).toBe(2)
 ```
 
 A required `one` is `restrict` by default, and refuses the delete with

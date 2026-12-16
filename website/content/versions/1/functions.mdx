@@ -67,7 +67,7 @@ The tests write two books, Emma and Dune, as Master.
 | To                             | Use                                                      |
 | ------------------------------ | -------------------------------------------------------- |
 | serve it                       | [`defineApp({ functions })`](#add-it-to-the-application) |
-| write rows no client may write | [`{ as: master }`](#write-as-the-server)                 |
+| write rows no client may write | [`asMaster`](#write-as-the-server)                       |
 | call it from server code       | [`fn.run`](#call-it-from-server-code)                    |
 | refuse a caller                | [`.with({ access })`](#access-and-validation)            |
 | read data, over GET too        | [`query: true`](#queries-and-outputs)                    |
@@ -101,7 +101,7 @@ export const app = defineApp({
 ## Write as the server
 
 A function is trusted server code. Its queries pass `{ as: caller }` to keep
-the caller's rules, or `{ as: master }` to write what no client writes, as
+the caller's rules, or `asMaster` to write what no client writes, as
 `Book` here. The function below returns a `Loan`, a named object that holds a
 model and data:
 
@@ -131,7 +131,7 @@ export const borrowBook = defineFunction({
 		// Book is read-only for clients: the function writes as the server.
 		const lent = await Book.update(
 			{ where: { id: book.id }, data: { borrowedBy: user.id } },
-			{ as: master },
+			asMaster,
 		)
 		const due = new Date(Date.now() + input.days * 86_400_000)
 		return { book: lent, dueOn: due.toISOString().slice(0, 10) }
@@ -235,7 +235,7 @@ export const returnBooks = defineFunction({
 	run: signedInRun(async ({ user }) => {
 		await Book.updateMany(
 			{ where: { borrowedBy: user.id }, data: { borrowedBy: null } },
-			{ as: master },
+			asMaster,
 		)
 	}),
 }).with({
@@ -465,12 +465,13 @@ GET /api/functions/shelf?first=1&totalCount=true
 
 ### What `run` receives
 
-| Fact     | Value                                                                  |
-| -------- | ---------------------------------------------------------------------- |
-| `input`  | the validated input, with the schema's defaults and transforms         |
-| `caller` | who calls: see [Access rules](/docs/next/access)                       |
-| `client` | over a transport, `{ address, cookies }`; `undefined` from server code |
-| `logger` | the application's logger, bound to `{ function: name }`                |
+| Fact      | Value                                                                                   |
+| --------- | --------------------------------------------------------------------------------------- |
+| `input`   | the validated input, with the schema's defaults and transforms                          |
+| `caller`  | who calls: see [Access rules](/docs/next/access)                                        |
+| `client`  | over a transport, `{ address, cookies }`; `undefined` from server code                  |
+| `logger`  | the application's logger, bound to `{ function: name }`                                 |
+| `expires` | when the result stops holding: see [Live functions](/docs/next/realtime#live-functions) |
 
 `client.cookies` has `get(name)`, `set(name, value, options?)` and
 `clear(name, options?)`, written on the HTTP response. Over a GraphQL
