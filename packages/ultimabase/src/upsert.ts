@@ -13,6 +13,7 @@ import { missing, targets, unloadedBy } from './write-target.ts'
 import { creating, returned, unloaded, unloads, updating } from './writes.ts'
 import { raceable } from './race.ts'
 import { mayRace } from './section.ts'
+import { filled } from './partial-target.ts'
 
 /**
  * Whether checking the update data before its row is found could refuse it
@@ -52,17 +53,23 @@ export async function upsert(
 	)
 	const returnedAt = await returned(context, found)
 	// Both data are checked, whichever runs.
-	const creation = readData(models, model, found.get('create'), true)
+	const create = filled(
+		model,
+		found.get('where'),
+		found.get('create'),
+		'create',
+	)
+	const creation = readData(models, model, create, true)
 	const draft = readData(models, model, found.get('update'), false)
 	const operations = operationsOf(model, draft)
 	const { targetOnly, where } = await targets(context, found, 'update')
 	const data = { draft, operations }
 	// Another create of the row meanwhile fails on its unique index: the
 	// upsert runs once more, and finds it (D-417).
-	const create = async (): Promise<Upserted> =>
+	const created = async (): Promise<Upserted> =>
 		raceable(
 			async () => {
-				mayRace(model.name, found.get('where'))
+				mayRace(model, found.get('where'))
 				const at = returnedAt
 				return {
 					row: await creating(context, store, commits, creation, at),
@@ -81,7 +88,7 @@ export async function upsert(
 		if (changed !== absent && changed !== null) {
 			return { row: changed, created: false }
 		}
-		return create()
+		return created()
 	}
 	const [row] = await store.find({
 		model: model.name,
@@ -89,7 +96,7 @@ export async function upsert(
 		take: 1,
 		lock: 'update',
 	})
-	if (row === undefined) return create()
+	if (row === undefined) return created()
 	const at = { row, ...returnedAt }
 	const changed = await updating(context, store, commits, data, at)
 	return { row: changed, created: false }
