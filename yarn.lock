@@ -7459,6 +7459,15 @@ __metadata:
   languageName: node
   linkType: hard
 
+"semver@npm:7.8.6":
+  version: 7.8.6
+  resolution: "semver@npm:7.8.6"
+  bin:
+    semver: bin/semver.js
+  checksum: 10c0/bf0a4d16eb067e5391323649e46b4a268644d7f8ee88e37c7668d35e861ec145b6e7df576d898007fc0d9a2cedcbc33f71460aa3bbea18eedfa5af58c064d7fe
+  languageName: node
+  linkType: hard
+
 "sentry@npm:^0.45.0":
   version: 0.45.0
   resolution: "sentry@npm:0.45.0"
@@ -7995,7 +8004,7 @@ __metadata:
   resolution: "ultimabase@workspace:packages/ultimabase"
   dependencies:
     "@ultimabase/testing": "workspace:*"
-    semver: "npm:7.8.5"
+    semver: "npm:7.8.6"
     vite: "npm:8.3.4"
     vitest: "npm:5.0.5"
   bin:
