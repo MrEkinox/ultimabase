@@ -28229,6 +28229,8 @@ and subscribes again in the application when the period ends.
 
 ## D-462: One credits ledger, shared by the Stripe and RevenueCat plugins
 
+Amended by D-464.
+
 Choice: revisits D-374's rejected "credits plugin of its own": a second
 payment plugin is the use it lacked. An application may run both plugins
 at once, the web on Stripe and its apps on RevenueCat, with one balance.
@@ -28327,3 +28329,53 @@ Rejected:
   store account; they are checked by hand.
 - A tunnel for the real webhook: a public address and a third service, for
   a part the suite already covers by posting the same events.
+
+## D-464: Each plugin's `defineBalance` lists that plugin in its `use`
+
+Choice: amends D-462 point 3; the kernel refuses a model whose `use` names
+a plugin the application does not list, so one function cannot serve
+three plugins.
+
+1. `@ultimabase/credits`, `@ultimabase/stripe` and `@ultimabase/revenuecat`
+   each export a `defineBalance` and a `defineCreditHistory` of their own,
+   built by one factory of `@ultimabase/credits/internal`: the same fields,
+   indexes and checks, so the same table, and the model lists its own
+   plugin first in `use`. `defineCredit` is one function, re-exported.
+2. A model either returns joins one registry the ledger reads: whichever
+   plugin defined it, `grant`, `spend` and each payment plugin find the
+   application's one balance and one history, and start refuses two of
+   either, as before.
+3. An application imports them from a plugin it lists: from
+   `@ultimabase/credits` it lists `creditsPlugin()`; with Stripe and
+   RevenueCat, from either. Moving a model from one import to another
+   changes no table.
+4. The guard of D-425 is the ledger's, whatever plugin defined the model:
+   no `create`, `update` or `write` rule, refused as
+   `X: only grant, spend and the payment plugins write it, so its access
+has no create, update or write rule, as { read: … }.`, and a delete
+   other than Master's refused while the owner exists.
+5. `@ultimabase/stripe` depends on `@ultimabase/credits` in
+   `dependencies`, not as a peer: a Stripe application installs nothing
+   new, and one copy of the ledger's state serves both.
+
+Why: the model's `use` is how the kernel ties a model to the plugin whose
+hooks guard it; a model that names `credits` in a Stripe-only application
+would not start, and one that names no plugin would leave its write rules
+unguarded. One factory keeps one set of rules.
+
+Rejected:
+
+- One `defineBalance` naming no plugin, guarded by each payment plugin's
+  start: a credits-only application would have no guard on delete.
+- Requiring `creditsPlugin()` beside every payment plugin: a Stripe 1.x
+  application would have to change its code to upgrade.
+
+Example:
+
+```ts
+// Stripe only: unchanged
+import { defineBalance } from '@ultimabase/stripe'
+// No shop: the plugin is listed
+import { creditsPlugin, defineBalance } from '@ultimabase/credits'
+defineApp({ plugins: [creditsPlugin()], models: [User, Balance, History] })
+```
