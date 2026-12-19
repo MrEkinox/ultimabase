@@ -1,5 +1,7 @@
 // What the payment plugins share with the ledger (D-462); not for
 // applications, which read `@ultimabase/credits`.
+export type { Audited } from './audit.ts'
+export { auditBalances } from './audit.ts'
 export type {
 	DefineBalance,
 	DefineCreditHistory,

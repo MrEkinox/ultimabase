@@ -1,0 +1,92 @@
+// What a payment cost, read from its events (D-465 point 5), and the credits
+// a subscription's payments give and a refund takes back (point 6).
+import type { CustomerEvent, Environment } from './api.ts'
+
+/** A payment's amount in its currency's smallest unit, and its currency. */
+export interface Paid {
+	readonly amount: number
+	readonly currency: string
+}
+
+/** The digits after the point of `currency`, or null for one Intl lacks. */
+function digitsOf(currency: string): number | null {
+	try {
+		const format = new Intl.NumberFormat('en', { style: 'currency', currency })
+		return format.resolvedOptions().maximumFractionDigits ?? null
+	} catch {
+		return null
+	}
+}
+
+/** The event's amount in the payer's currency, as an integer. */
+export function paidOf(event: CustomerEvent): Paid | null {
+	const { price_in_purchased_currency: price, currency } = event.body
+	if (typeof price !== 'number' || typeof currency !== 'string') return null
+	const code = currency.toUpperCase()
+	const digits = digitsOf(code)
+	if (digits === null) return null
+	return { amount: Math.round(price * 10 ** digits), currency: code }
+}
+
+/** The events a payment makes, which give a subscription's credits. */
+const payments = new Set(['INITIAL_PURCHASE', 'RENEWAL', 'PRODUCT_CHANGE'])
+
+/** Whether the event is a payment: a positive price, a trial's is 0. */
+export const isPayment = (event: CustomerEvent): boolean =>
+	payments.has(event.type) && (event.body.price ?? 0) > 0
+
+/** Whether the event refunds its transaction: support's negative price. */
+export const isRefund = (event: CustomerEvent): boolean =>
+	event.type === 'CANCELLATION' &&
+	event.body.cancel_reason === 'CUSTOMER_SUPPORT' &&
+	(event.body.price ?? 0) < 0
+
+/** The events of one environment, oldest first, with their payments. */
+export interface Read {
+	readonly environment: Environment
+	readonly events: readonly CustomerEvent[]
+}
+
+/** Each payment event's amount, by its transaction. */
+export function byTransaction(read: readonly Read[]): Map<string, Paid> {
+	const found = new Map<string, Paid>()
+	for (const { events } of read) {
+		for (const event of events) {
+			const transaction = event.body.transaction_id
+			const paid = paidOf(event)
+			if (
+				typeof transaction === 'string' &&
+				paid !== null &&
+				paid.amount >= 0
+			) {
+				found.set(transaction, paid)
+			}
+		}
+	}
+	return found
+}
+
+/**
+ * The newest payment of a store product in a store and an environment,
+ * for a subscription whose own transaction no event names.
+ */
+export function newestOf(
+	read: readonly Read[],
+	environment: Environment,
+	store: string,
+	storeProduct: string,
+): Paid | null {
+	const events = read.find((one) => one.environment === environment)?.events
+	let found: Paid | null = null
+	for (const event of events ?? []) {
+		const { body } = event
+		if (
+			payments.has(event.type) &&
+			body.product_id === storeProduct &&
+			body.store?.toLowerCase() === store.toLowerCase()
+		) {
+			found = paidOf(event) ?? found
+		}
+	}
+	return found
+}
