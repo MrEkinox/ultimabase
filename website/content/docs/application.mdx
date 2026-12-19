@@ -111,14 +111,14 @@ starting the application.
 
 ### `defineApp(options)`
 
-| Option      | Type                                                 | Default     | Effect                                                                                                   |
-| ----------- | ---------------------------------------------------- | ----------- | -------------------------------------------------------------------------------------------------------- |
-| `database`  | an adapter                                           | required    | `memory()` or `postgres({ url })`. See [memory()](/docs/next/memory).                                    |
-| `plugins`   | plugins                                              | `[]`        | Each plugin the models and functions use, and those they require.                                        |
-| `models`    | models                                               | required    | Every model, including each one a relation points to.                                                    |
-| `functions` | functions                                            | `[]`        | The functions clients may call.                                                                          |
-| `masterKey` | `string`, `undefined` or `{ key, production: true }` | `undefined` | A request sending it in `x-ultimabase-master-key` acts as Master. See [Access rules](/docs/next/access). |
-| `logger`    | a Pino-like logger                                   | JSON lines  | Where the application writes its logs: `info`, `warn`, `error` and `child`.                              |
+| Option      | Type                                                 | Default           | Effect                                                                                                                                     |
+| ----------- | ---------------------------------------------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `database`  | an adapter                                           | required          | `memory()` or `postgres({ url })`. See [memory()](/docs/next/memory).                                                                      |
+| `plugins`   | plugins                                              | `[]`              | Each plugin the models and functions use, and those they require.                                                                          |
+| `models`    | models                                               | required          | Every model, including each one a relation points to.                                                                                      |
+| `functions` | functions                                            | `[]`              | The functions clients may call.                                                                                                            |
+| `masterKey` | `string`, `undefined` or `{ key, production: true }` | `undefined`       | A request sending it in `x-ultimabase-master-key` acts as Master. See [Access rules](/docs/next/access).                                   |
+| `logger`    | a Pino-like logger                                   | `consoleLogger()` | Where the application writes its logs: `info`, `warn`, `error` and `child`. See [the log format](/docs/next/errors#choose-the-log-format). |
 
 It returns the application, with `start()` and `stop()`.
 

@@ -45,6 +45,7 @@ export {
 	UniqueViolation,
 } from './adapter.ts'
 export type { Logger, MasterKey } from './app-options.ts'
+export { consoleLogger } from './console-logger.ts'
 export { defineApp } from './define-app.ts'
 export { defineEnum } from './define-enum.ts'
 export type {

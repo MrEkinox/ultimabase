@@ -1,7 +1,8 @@
 // The errors a caller meets, from server code and over each transport, each
 // test on a new in-memory database holding one product.
 import { testApplication } from '@ultimabase/testing'
-import { asMaster, InvalidQuery, PublicError } from 'ultimabase'
+import { stripVTControlCharacters } from 'node:util'
+import { asMaster, consoleLogger, InvalidQuery, PublicError } from 'ultimabase'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 import { requestFiles } from '../../../scripts/requests.ts'
@@ -116,6 +117,21 @@ it('masks any other error, and logs it', async () => {
 	expect(line).toContain(correlationId)
 	expect(line).toContain('NEWSLETTER_URL is not set.')
 	//#endregion
+})
+
+it('writes readable lines where a viewer shows raw text', () => {
+	const info = vi.spyOn(console, 'info').mockImplementation(() => undefined)
+	//#region text-logger
+	// For a log viewer that shows raw text and parses no JSON, as a PaaS
+	// console: `defineApp({ logger: consoleLogger({ format: 'text' }), ... })`.
+	const logger = consoleLogger({ format: 'text' }).child({ name: 'shop' })
+	logger.info({ sku: 'MUG-1' }, 'Order sent.')
+	const line = stripVTControlCharacters(String(info.mock.calls[0]?.[0]))
+	expect(line).toMatch(
+		/^\d\d:\d\d:\d\d INFO  \[shop\] Order sent\. sku=MUG-1$/u,
+	)
+	//#endregion
+	info.mockRestore()
 })
 
 it('shows a message for each code a client receives', async () => {
