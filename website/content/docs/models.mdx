@@ -353,7 +353,27 @@ optional), with no extra query, so a rule can compare `record.author.id` with
 the caller:
 
 - The virtual is hidden from a caller who cannot read the relation.
-- A `many` is refused.
+- A `many` or a `one` view is refused.
+
+A [count, exists or aggregate view](/docs/next/relations#how-many-rows-fcount)
+in `needs` gives its value as a `select` reads it: a number, a boolean, the
+aggregate's value or `null`. It is read as the caller, and stays out of the
+row unless the query asks for it:
+
+<include cwd meta='title="src/shapes.ts"'>
+	../examples/relations/src/shapes.ts#view-virtual
+</include>
+
+<include cwd meta='title="src/shapes.test.ts"'>
+	../examples/relations/src/shapes.test.ts#view-virtual-read
+</include>
+
+- Each view is one more subquery. A virtual that is not `lazy` adds it to
+  every read and write without `select`; `lazy: true` keeps it for the reads
+  that name the virtual.
+- The virtual is hidden from a caller whose field rule hides the view.
+- A live read follows the view's rows: a write that changes its value sends
+  the virtual again.
 - A name that is no field of the model fails to compile on the virtual's line,
   with the closest name suggested (`Did you mean '"cover"'?`).
 - `needs` offers no completion, since the model's fields are not known yet

@@ -135,6 +135,15 @@ export type ViewValue<X> = X extends {
 			: AggregateValue<X> | null
 	: never
 
+/** The views read as a value: exists, count, aggregate (D-456). */
+export type ValueViewKeys<F> = {
+	[K in keyof F]: F[K] extends {
+		readonly [fieldType]: { readonly kind: 'exists' | 'count' | 'aggregate' }
+	}
+		? K
+		: never
+}[keyof F]
+
 /**
  * How a `many` sorts, by its count (D-134), and a view read as a value, by
  * its value: an aggregate's `null`s where `nulls` says (D-440).

@@ -24,6 +24,7 @@ import {
 	ReadingList,
 	Remark,
 	Series,
+	Shelf,
 	Task,
 	Video,
 	Volume,
@@ -430,6 +431,21 @@ it('keeps a poll between 2 and 4 choices', async () => {
 	// Deleting the poll deletes its choices with it.
 	await Poll.delete({ where: { id: poll.id } }, asMaster)
 	expect(await Choice.count({}, asMaster)).toBe(0)
+	//#endregion
+})
+
+it('labels a shelf with a virtual that reads a count', async () => {
+	//#region view-virtual-read
+	const shelf = await Shelf.create(
+		{ data: { items: { create: [{ name: 'Lamp' }, { name: 'Vase' }] } } },
+		asMaster,
+	)
+	// The row shows the virtual, not the count it read.
+	const read = await Shelf.findUniqueOrThrow(
+		{ where: { id: shelf.id }, select: { label: true } },
+		asMaster,
+	)
+	expect(read).toStrictEqual({ label: '2 items' })
 	//#endregion
 })
 

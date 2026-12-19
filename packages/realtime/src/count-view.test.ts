@@ -1,8 +1,10 @@
 // A live read follows a count (D-438) as it follows an exists, and its
 // `distinct` keys too, and an aggregate's field (D-440): a write that changes
-// the value sends it again, and a filter on it adds or removes the row.
+// the value sends it again, and a filter on it adds or removes the row. A
+// virtual that needs a view follows it too (D-456).
 import { asUser } from '@ultimabase/testing'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { z } from 'zod'
 import type { PluginTypes } from 'ultimabase'
 import {
 	allow,
@@ -54,11 +56,17 @@ const Case = defineModel({
 			distinct: ['topic'],
 		}),
 		weight: f.sum(() => Report, { from: 'reports', field: 'weight' }),
+		load: f.virtual(z.string(), { needs: ['openCount', 'weight'] }),
 	}),
 }).with({
 	access: allow.public,
 	relations: {
 		openCount: { where: ({ where }) => where({ open: true }) },
+	},
+	virtuals: {
+		load: {
+			run: ({ record }) => `${record.openCount}/${record.weight ?? 0}`,
+		},
 	},
 })
 
@@ -151,6 +159,22 @@ const upserted = (seen: readonly LiveMessage[], at: number, title: string) => {
 		? undefined
 		: message.slice(start, message.indexOf('}', start))
 }
+
+describe('a live list of a virtual that needs a view', () => {
+	it('sends the virtual again when a row its view reads changes', async () => {
+		const shown = await followed({ select: { title: true, load: true } })
+		expect(shown[0]).toMatchObject({
+			rows: [
+				{ title: 'Loom', load: '3/3' },
+				{ title: 'Mill', load: '0/0' },
+			],
+		})
+		const data = { open: true, weight: 4, case: { connect: { id: mill } } }
+		await Report.create({ data }, M)
+		await vi.waitFor(() => expect(shown).toHaveLength(2))
+		expect(upserted(shown, 1, 'Mill')).toContain('"load":"1/4"')
+	})
+})
 
 describe('a live list of a count', () => {
 	it('sends the number again when a counted row or a key changes', async () => {

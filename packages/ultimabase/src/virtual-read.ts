@@ -126,11 +126,17 @@ async function valuesOf(
 	}
 	const { caller } = context
 	const model = modelOf(context.models, info.model)
-	// A needed `one` is its key, even when the query includes it (D-184).
+	// A needed `one` is its key, even when the query includes it (D-184); a
+	// needed view its value, as the read shows it (D-456).
 	const valueOf = (row: Row, need: string): unknown => {
 		const value = row[need] ?? null
-		if (model.fields.get(need)?.kind !== 'one') return value
-		return isObject(value) ? { id: value['id'] } : null
+		const field = model.fields.get(need)
+		if (field?.kind === 'one')
+			return isObject(value) ? { id: value['id'] } : null
+		if (field?.kind !== 'many') return value
+		if (field.exists === true) return Array.isArray(value) && value.length > 0
+		const counts = isObject(row['_count']) ? row['_count'] : {}
+		return counts[need] ?? null
 	}
 	const records = rows.map((row) =>
 		Object.freeze(

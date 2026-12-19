@@ -9033,7 +9033,7 @@ type Mutation {
 
 ## D-151: Filtered relations and virtual fields
 
-Amended by D-180, D-184, D-216, D-238, D-240, D-438, D-453.
+Amended by D-180, D-184, D-216, D-238, D-240, D-438, D-453, D-456.
 
 Choice: completes D-37, D-44 and D-109; amends D-42.
 
@@ -12144,6 +12144,8 @@ After: unchanged code; the 10 pairs match, each call after 5 attempts at
 most.
 
 ## D-184: A virtual's `needs` takes a stored `one` relation's key
+
+Amended by D-456.
 
 Choice: amends D-151.
 
@@ -27820,3 +27822,61 @@ Rejected:
   already adds them, and one argument stays free for options.
 - Leaving out the time in `text`: a terminal needs it, and the platform's
   stamp is not always there.
+
+## D-456: A virtual's `needs` takes a count, exists or aggregate view
+
+Choice: amends D-151 and D-184.
+
+1. A virtual's `needs` names, besides scalar fields and stored `one` keys,
+   a view read as a value: an `f.exists` (D-246), an `f.count` (D-438), an
+   aggregate (D-440). `record` holds the value a client reads: a boolean, a
+   number, the aggregate's value or `null`. A `many`, a `many` view and a
+   `one` view stay refused, on the virtual's line and at startup.
+2. The read that computes the virtual reads the view in its own query, as a
+   `select` naming it would: as the caller, with the target's read rule
+   unless the view has `readRule: false`, and the relation's `where`. The
+   view stays out of the returned row unless the query asks for it.
+3. A field read rule on the view hides the virtuals that need it, as a
+   scalar's does (D-151 point 8, D-184 point 4).
+4. Realtime follows the view as it follows a selected one: a write that
+   changes its value computes the virtual again.
+5. A virtual in the default row (D-453) reads its views on every read
+   without `select`. Nothing refuses it; the documentation says the cost and
+   `lazy: true`, which reads them only when the virtual is asked for.
+
+```ts
+// Before: refused, so runMany reads the views again, one query per page.
+closesAt: f.virtual(z.iso.datetime().nullable(), {
+	// TS2322 and, at startup: Ticket.closesAt needs urgent, neither a scalar
+	// field nor a one relation the row stores.
+	needs: ['createdAt', 'status', 'urgent', 'followersCount'],
+})
+
+// After: the views come with the row.
+closesAt: f.virtual(z.iso.datetime().nullable(), {
+	needs: ['createdAt', 'status', 'urgent', 'followersCount'],
+})
+// …
+closesAt: {
+	run: ({ record }) =>
+		record.status === 'open' && !record.urgent && record.followersCount < 3
+			? addDays(record.createdAt, 30).toISOString()
+			: null,
+},
+```
+
+Why: issue #469. A derived value often depends on a view: a ticket that
+closes unless it is urgent or followed. Its `runMany` read the page again
+for values the same query computes; publishing the views moved the rule into
+every client.
+
+Rejected:
+
+- Reading the view as Master: a virtual would show what the caller cannot
+  count, a leak a field read rule could not stop.
+- Refusing a needed view on a virtual of the default row: the cost depends
+  on the view, often one indexed subquery; `lazy` is the answer where it is
+  not.
+- A `many` view's rows, or a `one` view's row: lists and rows with their
+  own read rules, which `runMany` reads in one query for the page (D-184
+  point 5).

@@ -8,12 +8,22 @@ import { isObject, systemFields } from './query-where.ts'
 import type { Standard } from './validation.ts'
 import { standardOf } from './validation.ts'
 
+/** Whether `field` is a view read as a value: an exists, a count, an aggregate. */
+export const isValueView = (field: SchemaField | undefined): boolean =>
+	field?.kind === 'many' &&
+	(field.exists === true ||
+		field.count === true ||
+		field.aggregate !== undefined)
+
 export type VirtualInfo = {
 	readonly name: string
 	readonly model: string
 	readonly output: Output
 	readonly input: Standard | undefined
-	/** The scalar fields and stored `one` keys its rule reads, `id` first. */
+	/**
+	 * The scalar fields, stored `one` keys and views read as a value its rule
+	 * reads, `id` first (D-184, D-456).
+	 */
 	readonly needs: readonly string[]
 	/** `runMany` takes the rows at once, `run` one by one. */
 	readonly many: boolean
@@ -88,7 +98,8 @@ function readable(
 	return (
 		systemFields.includes(name) ||
 		field?.kind === 'scalar' ||
-		(field?.kind === 'one' && field.stored)
+		(field?.kind === 'one' && field.stored) ||
+		isValueView(field)
 	)
 }
 
@@ -138,7 +149,7 @@ export function virtualsOf(
 		for (const need of needs) {
 			if (!readable(fields, need)) {
 				throw new Refused(
-					`${where} needs ${String(need)}, neither a scalar field nor a one relation the row stores.`,
+					`${where} needs ${String(need)}, neither a scalar field, a one relation the row stores, nor a count, exists or aggregate view.`,
 				)
 			}
 		}

@@ -8,9 +8,11 @@ import { partialOf, plain, targetNames } from './partial-target.ts'
 import { concealed } from './one-sided.ts'
 import type { ModelInfo } from './schema.ts'
 import type { VirtualInfo } from './schema-virtuals.ts'
+import { isValueView } from './schema-virtuals.ts'
 import { countRead, isCount, tally } from './count-view.ts'
 import type { Tally } from './count-view.ts'
 import { counted } from './query-counted.ts'
+import { omitted } from './query-omit.ts'
 import { orderBy } from './query-order.ts'
 import type { Models, Scope } from './query-where.ts'
 import {
@@ -194,7 +196,12 @@ export function plan(
 	}
 	const nested: { [field: string]: Nested } = {}
 	const oneOfs = new Map<string, ReadonlySet<string>>()
-	const related = (name: string, value: unknown, where: string): void => {
+	const related = (
+		name: string,
+		value: unknown,
+		where: string,
+		shown = true,
+	): void => {
 		const field = model.fields.get(name)
 		if (field === undefined || field.kind === 'scalar') return
 		const relation = plan(
@@ -207,7 +214,7 @@ export function plan(
 			scope,
 		)
 		nested[name] = restrict(relation.read, scope?.related(model, field))
-		relations.set(name, relation.shape)
+		if (shown) relations.set(name, relation.shape)
 	}
 	let count = new Map<string, Filter>()
 	const tallies = new Map<string, Tally>()
@@ -263,19 +270,22 @@ export function plan(
 				tallies.set(name, tally(models, model, field, scope))
 				continue
 			}
-			related(
-				name,
-				exists
-					? { take: 1, select: { id: true } }
-					: value === true
-						? undefined
-						: value,
-				where,
-			)
+			related(name, exists ? oneId : value === true ? undefined : value, where)
 		}
 	}
-	if (Object.keys(nested).length > 0) read.include = nested
+	const hidden = omitted(model, given.get('omit'), at('omit'))
+	const shown = fields.filter((name) => !hidden.has(name))
+	for (const name of hidden) virtuals.delete(name)
+	const needs = [...virtuals.values()].flatMap(({ info }) => info.needs)
 	const counts = [...count.keys(), ...tallies.keys()]
+	// A needed view is read as the caller, out of the row unless asked (D-456).
+	for (const name of new Set(needs)) {
+		const field = model.fields.get(name)
+		if (!isValueView(field)) continue
+		if (isCount(field)) tallies.set(name, tally(models, model, field, scope))
+		else related(name, oneId, at(name), false)
+	}
+	if (Object.keys(nested).length > 0) read.include = nested
 	Object.assign(read, countRead(count, tallies))
 	if (given.has('where')) {
 		read.where = normalizeWhere(
@@ -311,10 +321,6 @@ export function plan(
 			)
 		}
 	}
-	const hidden = omitted(model, given.get('omit'), at('omit'))
-	const shown = fields.filter((name) => !hidden.has(name))
-	for (const name of hidden) virtuals.delete(name)
-	const needs = [...virtuals.values()].flatMap(({ info }) => info.needs)
 	// A field read rule may read any field of the row (D-136).
 	const names = [
 		...shown,
@@ -324,7 +330,8 @@ export function plan(
 		...virtuals.keys(),
 	]
 	if (!names.some((name) => scope?.ruled(model, name) === true)) {
-		read.fields = [...new Set(['id', ...shown, ...needs])]
+		const stored = needs.filter((name) => !isValueView(model.fields.get(name)))
+		read.fields = [...new Set(['id', ...shown, ...stored])]
 	}
 	return {
 		read,
@@ -339,25 +346,8 @@ export function plan(
 	}
 }
 
-/** The scalar and system fields `omit` leaves out of the rows (D-135). */
-function omitted(model: ModelInfo, omit: unknown, path: string): Set<string> {
-	const names = new Set<string>()
-	if (omit === undefined) return names
-	for (const [name, value] of entries(omit, path)) {
-		const where = `${path}.${name}`
-		const field = model.fields.get(name)
-		const scalar =
-			field === undefined
-				? systemFields.includes(name) || model.virtuals.get(name)?.default
-				: field.kind === 'scalar'
-		if (scalar !== true) throw unknownKey(where, model.name)
-		if (typeof value !== 'boolean') {
-			throw new InvalidQuery(where, `${where} must be a boolean.`)
-		}
-		if (value) names.add(name)
-	}
-	return names
-}
+/** What an exists reads: one row's id, whether one is there (D-246). */
+const oneId = { take: 1, select: { id: true } } as const
 
 /** The keys that shape a read's rows. */
 export const oneKeys: ReadonlySet<string> = new Set([

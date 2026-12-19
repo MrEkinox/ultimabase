@@ -525,7 +525,7 @@ describe('a virtual', () => {
 				rule,
 			),
 		).rejects.toThrow(
-			'Shelf.v needs v, neither a scalar field nor a one relation the row stores.',
+			'Shelf.v needs v, neither a scalar field, a one relation the row stores, nor a count, exists or aggregate view.',
 		)
 	})
 })
@@ -702,10 +702,10 @@ describe('a virtual', () => {
 			fields: (f) => ({ seat: f.one(() => Seat) }),
 		})
 		await expect(startWith([Shelf, Book])).rejects.toThrow(
-			'Shelf.size needs books, neither a scalar field nor a one relation the row stores.',
+			'Shelf.size needs books, neither a scalar field, a one relation the row stores, nor a count, exists or aggregate view.',
 		)
 		await expect(startWith([Seat, Pad])).rejects.toThrow(
-			'Seat.padded needs pad, neither a scalar field nor a one relation the row stores.',
+			'Seat.padded needs pad, neither a scalar field, a one relation the row stores, nor a count, exists or aggregate view.',
 		)
 	})
 })

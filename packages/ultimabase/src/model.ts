@@ -4,6 +4,7 @@ import type { Logger } from './app-options.ts'
 import type { Codes, PublicError } from './errors.ts'
 import type { Nullable, Paginated } from './function.ts'
 import type { Page, PageQuery } from './page.ts'
+import type { ValueViewKeys } from './query-filter.ts'
 import type { FindWhere, Queries, QueryOptions, Where } from './query.ts'
 import type { ReadRecord } from './read-row.ts'
 import type {
@@ -339,8 +340,9 @@ type FromCheck<X, A> = X extends {
 	: unknown
 
 // A field typed before the model cannot check its record against it, nor a
-// virtual its `needs`, which may name a field a plugin adds (`A`) or a `one`
-// relation, whose key the row may store (D-184).
+// virtual its `needs`, which may name a field a plugin adds (`A`), a `one`
+// relation, whose key the row may store (D-184), or a view read as a value
+// (D-456).
 export type RecordCheck<F, A = F> = {
 	readonly [K in keyof F]: (F[K] extends {
 		readonly [declaredRecord]: infer D
@@ -350,7 +352,9 @@ export type RecordCheck<F, A = F> = {
 			? {
 					readonly [fieldType]: {
 						readonly options: {
-							readonly needs?: readonly (keyof RecordOf<A> | OneKeys<A>)[]
+							readonly needs?: readonly (
+								keyof RecordOf<A> | OneKeys<A> | ValueViewKeys<A>
+							)[]
 						}
 					}
 				}
