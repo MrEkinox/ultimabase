@@ -22,13 +22,9 @@ export interface Audited {
 	readonly owner: { readonly queries: { readonly findMany: Read } }
 }
 
-const idOf = (value: unknown): string | undefined => {
-	const id: unknown =
-		typeof value === 'object' && value !== null
-			? Reflect.get(value, 'id')
-			: undefined
-	return typeof id === 'string' ? id : undefined
-}
+/** A field of a row the audit selected, as a string. */
+const text = (row: unknown, key: string): string =>
+	String(Reflect.get(Object(row), key))
 
 const numberOf = (value: unknown): number =>
 	typeof value === 'number' ? value : 0
@@ -39,9 +35,9 @@ type Sum = { owner: string; credit: string; sum: number }
 function sums(rows: readonly object[], read: (row: object) => number) {
 	const found = new Map<string, Sum>()
 	for (const row of rows) {
-		const owner = idOf(Reflect.get(row, 'owner'))
-		const credit: unknown = Reflect.get(row, 'credit')
-		if (owner === undefined || typeof credit !== 'string') continue
+		// The audit selects both: an owner's id and a credit's key.
+		const owner = text(Reflect.get(row, 'owner'), 'id')
+		const credit = text(row, 'credit')
 		found.set(`${owner} ${credit}`, { owner, credit, sum: read(row) })
 	}
 	return found
