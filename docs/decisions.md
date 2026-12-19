@@ -28085,11 +28085,15 @@ protected as in D-373 points 1, 3 and 4, with the fields RevenueCat has.
    several currencies, as the stores set a price per country and Web
    Billing one per currency.
 4. Sandbox purchases are written, with `environment: 'sandbox'`: a store's
-   reviewer buys in the sandbox against the production server. The
-   application's rules decide what they give.
+   reviewer buys in the sandbox against the production server, and a
+   purchase that gave nothing could fail the review. They give their
+   credits and their entitlements as a production purchase does; the
+   field lets statistics and rules leave them out.
 5. A payer is found by RevenueCat's App User ID, the payer's id; an
    anonymous id (`$RCAnonymousID:…`) is skipped until RevenueCat merges it
-   into a known one.
+   into a known one. The documentation has the application log the SDK in
+   with the user's id before it shows the shop; a purchase made before
+   gives nothing until `revenueCat.sync(payer)` runs after the log-in.
 
 Why: the fields Stripe's rows have, where RevenueCat has them, so that
 pages move from one plugin to the other unchanged; and the store and
@@ -28229,38 +28233,42 @@ Choice: revisits D-374's rejected "credits plugin of its own": a second
 payment plugin is the use it lacked. An application may run both plugins
 at once, the web on Stripe and its apps on RevenueCat, with one balance.
 
-1. An internal package, `@ultimabase/credits`, holds `defineCredit`,
-   `defineBalance`, `defineCreditHistory`, `spend` and `grant`, with the
-   behaviour of D-374 and D-377 points 1 to 3, and the balance check of
-   D-379 point 2. Both plugins depend on it.
-2. Each plugin exports them unchanged: `defineCredit`, `defineBalance` and
+1. A public package, `@ultimabase/credits`, holds `defineCredit`,
+   `defineBalance`, `defineCreditHistory`, `credits.spend` and
+   `credits.grant`, with the behaviour of D-374 and D-377 points 1 to 3,
+   and the balance check of D-379 point 2. Both plugins depend on it.
+2. It works without a payment plugin: `creditsPlugin()`, with no option,
+   finds the application's balance and history models and checks them as
+   D-379 point 2, for credits no payment gives (a daily reward, a quota).
+   With a payment plugin it is not needed, and adding it changes nothing;
+   an application that adds a payment plugin later keeps its tables.
+3. Each plugin exports them unchanged: `defineCredit`, `defineBalance` and
    `defineCreditHistory` from either package are the same functions, and
-   `stripe.spend` is `revenueCat.spend`. An application imports them from
-   the plugin it uses; with both, from either, and one balance and one
-   history hold both plugins' moves.
-3. A payment plugin gives a payment's credits through the ledger, once per
+   `stripe.spend` is `revenueCat.spend` and `credits.spend`. An application
+   imports them from the plugin it uses; with both, from either, and one
+   balance and one history hold both plugins' moves.
+4. A payment plugin gives a payment's credits through the ledger, once per
    payment, keyed by the payment's id where the money was taken: a Stripe
    payment that RevenueCat also tracks (its Stripe integration) gives its
    credits once, whichever plugin reads it first.
-4. RevenueCat's subscription price gives its credits for each paid period,
+5. RevenueCat's subscription price gives its credits for each paid period,
    at its first payment and each renewal, never during a trial, as D-377
    point 4.
-5. With both plugins, each keeps its own subscription and purchase models;
+6. With both plugins, each keeps its own subscription and purchase models;
    the application reads both, as a payer may subscribe on either.
-6. The pages of both plugins explain the use of one plugin, of both, and
+7. The pages of both plugins explain the use of one plugin, of both, and
    the move from one to the other, in each direction.
 
 Why: a payer who buys gems on the web and in the app has one balance, not
 one per payment provider; a copy of the ledger in each plugin would split
-it, and doubles the code that moves money.
+it, and doubles the code that moves money. The ledger needs no payment,
+so an application without a shop can use it, for a few lines of plugin.
+Its cost is one call with two names; the pages say they are one.
 
 Rejected:
 
 - A copy of the ledger in `@ultimabase/revenuecat`: two balances, and the
   same rules written twice.
-- `credits.spend` imported from `@ultimabase/credits` by the application:
-  a third name for one call, and an import to change when moving from
-  Stripe.
 - One subscription model fed by both plugins: two sources writing one row,
   each with fields the other lacks.
 - RevenueCat's virtual currencies: each spend a network call under a limit
@@ -28278,6 +28286,16 @@ await stripe.spend(user, gems(300), { reason: 'sword' })
 // After: RevenueCat, the same calls; with both plugins, one balance
 import { defineBalance, defineCredit, revenueCat } from '@ultimabase/revenuecat'
 await revenueCat.spend(user, gems(300), { reason: 'sword' })
+```
+
+```ts
+// After: no shop at all
+import { credits, creditsPlugin, defineCredit } from '@ultimabase/credits'
+createApp({
+	plugins: [creditsPlugin()],
+	models: [User, Balance, CreditHistory],
+})
+await credits.grant(user, gems(10), { reason: 'daily' })
 ```
 
 ## D-463: CI runs the RevenueCat sandbox each night and before `main` publishes
