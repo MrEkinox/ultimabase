@@ -1,5 +1,18 @@
 # @ultimabase/stripe
 
+## 1.4.0
+
+### Patch Changes
+
+- Updated dependencies [b9faac6]
+- Updated dependencies [00feecd]
+- Updated dependencies [f224c8e]
+- Updated dependencies [cfcf057]
+  - ultimabase@1.4.0
+  - @ultimabase/http@1.4.0
+  - @ultimabase/jobs@1.4.0
+  - @ultimabase/testing@1.4.0
+
 ## 1.3.0
 
 ### Patch Changes

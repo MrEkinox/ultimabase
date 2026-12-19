@@ -48,6 +48,7 @@ stock: 2 }`, and its `sku` is `unique`: so `Only 2 left.`, `left: 2` and
 | see what a REST client receives            | [the answer](#what-a-rest-client-receives)                     |
 | see what a GraphQL client receives         | [`extensions`](#what-a-graphql-client-receives)                |
 | keep a bug or a failed service private     | [`INTERNAL`](#every-other-error)                               |
+| write readable logs off a terminal         | [`consoleLogger({ format: 'text' })`](#choose-the-log-format)  |
 | show a message for each code               | [`ErrorCodeOf`](#type-the-codes-in-a-client)                   |
 
 ## Refuse a request
@@ -199,7 +200,7 @@ expect(line).toContain('NEWSLETTER_URL is not set.')
 - `defineApp({ logger })` takes a [pino](https://getpino.io) logger, or any
   logger with its `info`, `warn`, `error` and `child`.
 - Without a logger, the kernel writes a readable line in a terminal and a JSON
-  line everywhere else.
+  line everywhere else: see [the format](#choose-the-log-format).
 - The application's own code logs with that logger, its lines named `app`: a
   function's `run`, a hook and a job's `run` receive `logger`, a route reads
   `c.var.logger`. A function's lines also carry `function`, a job's `job` and
@@ -207,6 +208,28 @@ expect(line).toContain('NEWSLETTER_URL is not set.')
 - An error line of that code or of a plugin, with the error as `err`, gets a
   `correlationId` unless it has one, as the kernel's, and is a
   [Sentry issue](/docs/next/sentry#issues) the same way.
+
+## Choose the log format
+
+`consoleLogger` is the logger the kernel writes to without a `logger`.
+`format: 'text'` makes it write the readable line everywhere, for a log viewer
+that shows raw text and parses no JSON, as a hosting platform's console;
+`format: 'json'` makes it write JSON everywhere. Without `format`, it writes
+text in a terminal and JSON elsewhere:
+
+```ts title="src/app.test.ts"
+// For a log viewer that shows raw text and parses no JSON, as a PaaS
+// console: `defineApp({ logger: consoleLogger({ format: 'text' }), ... })`.
+const logger = consoleLogger({ format: 'text' }).child({ name: 'shop' })
+logger.info({ sku: 'MUG-1' }, 'Order sent.')
+const line = stripVTControlCharacters(String(info.mock.calls[0]?.[0]))
+expect(line).toMatch(/^\d\d:\d\d:\d\d INFO  \[shop\] Order sent\. sku=MUG-1$/u)
+```
+
+- Off a terminal, the text has no colors; `NO_COLOR` and `FORCE_COLOR` keep
+  their meaning.
+- No environment variable chooses the format: read one in the application if
+  it should, `format: process.env.LOG_FORMAT === 'text' ? 'text' : 'json'`.
 
 ## Type the codes in a client
 

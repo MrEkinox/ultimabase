@@ -218,6 +218,23 @@ await expect(
 ).rejects.toMatchObject({ code: 'UNIQUE_VIOLATION' })
 ```
 
+That index is a target too: a `where` that repeats its filter finds, updates or
+upserts the kept post of a title, and leaves a deleted one alone:
+
+```ts title="src/app.test.ts"
+const draft = { title: 'Draft', deletedAt: null }
+const post = await Post.create({ data: { title: 'Draft' } }, asMaster)
+await Post.delete({ where: { id: post.id } }, asMaster)
+expect(await Post.findUnique({ where: draft }, asMaster)).toBeNull()
+// The deleted post is left alone: a new one takes its title.
+const kept = await Post.upsert(
+	{ where: draft, create: { title: 'Draft' }, update: {} },
+	asMaster,
+)
+expect(kept.id).not.toBe(post.id)
+expect(await Post.findUnique({ where: draft }, asMaster)).toEqual(kept)
+```
+
 ## Rules
 
 - A delete still needs the model's `delete` rule.

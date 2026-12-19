@@ -1,5 +1,22 @@
 # @ultimabase/graphql
 
+## 1.4.0
+
+### Patch Changes
+
+- cfcf057: A json value or a function's input left out a property its schema requires
+  but lets be `null`, which GraphQL types as optional, and was refused with
+  `VALIDATION_FAILED`: the property left out is now `null` (#468). In a json
+  value of a generated mutation, a `null` sent to an optional property that
+  refuses `null` is now read as left out, as functions already read it (#375).
+- Updated dependencies [b9faac6]
+- Updated dependencies [00feecd]
+- Updated dependencies [f224c8e]
+- Updated dependencies [cfcf057]
+  - ultimabase@1.4.0
+  - @ultimabase/http@1.4.0
+  - @ultimabase/realtime@1.4.0
+
 ## 1.3.0
 
 ### Minor Changes

@@ -1,5 +1,15 @@
 # @ultimabase/soft-delete
 
+## 1.4.0
+
+### Patch Changes
+
+- Updated dependencies [b9faac6]
+- Updated dependencies [00feecd]
+- Updated dependencies [f224c8e]
+- Updated dependencies [cfcf057]
+  - ultimabase@1.4.0
+
 ## 1.3.0
 
 ### Patch Changes
