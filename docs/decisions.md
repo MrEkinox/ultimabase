@@ -23113,7 +23113,7 @@ export const changePlan = defineFunction({
 
 ## D-374: Credits are bought with a product and spent by the application
 
-Amended by D-376 and D-377.
+Amended by D-376, D-377 and D-462.
 
 Choice: a payer buys credits with a one-time product (D-372), and the
 application spends them in its own writes.
@@ -27880,3 +27880,358 @@ Rejected:
 - A `many` view's rows, or a `one` view's row: lists and rows with their
   own read rules, which `runMany` reads in one query for the page (D-184
   point 5).
+
+## D-457: `@ultimabase/revenuecat`, store purchases tracked through RevenueCat
+
+Choice: an official plugin keeps an application's subscriptions, purchases
+and credits in step with RevenueCat, for purchases made in the App Store,
+Google Play and RevenueCat's Web Billing, as `@ultimabase/stripe` does for
+Stripe (D-371).
+
+1. `@ultimabase/revenuecat` exports `revenueCatPlugin(options)`, which
+   requires `httpPlugin` and `jobsPlugin`. It depends on no RevenueCat
+   package: RevenueCat publishes no server SDK for its REST API v2, so the
+   plugin calls it with `fetch` and validates every response with a zod
+   schema of its own.
+2. Its options:
+   - `projectId`, the project's id, `proj…`;
+   - `keys: { secret, webhook } | undefined`: a v2 secret key and the
+     webhook's signing secret. Without keys the application starts, and
+     every call that needs RevenueCat throws `PAYMENT_UNAVAILABLE` (503),
+     as D-371 point 2;
+   - `products`, the catalog (D-458);
+   - `webhookPath`, `/webhooks/revenuecat` by default.
+3. A payment is taken only by RevenueCat's SDKs and the stores, never by the
+   server: the plugin has no `checkout`. The application configures the
+   SDK with the payer's id as RevenueCat's App User ID, at sign-in.
+4. The webhook verifies `X-RevenueCat-Webhook-Signature` (HMAC-SHA256 of
+   `<t>.<raw body>`, 5 minutes of tolerance), stores the event and enqueues
+   its customer's sync in one transaction, and answers 200. An event
+   received twice is stored once. The sync reads everything back from
+   RevenueCat (D-460): an event's content is only a hint, so events out of
+   order or lost leave nothing stale.
+5. Its jobs are named `revenuecat.*`; its own models (D-110) are
+   `RevenueCatEvent` and `RevenueCatCustomer`.
+6. Its public codes are `PAYMENT_UNAVAILABLE`, `NOT_SUBSCRIBED`,
+   `NOT_CANCELABLE` (D-461) and `NOT_ENOUGH_CREDITS` (D-462).
+7. `@ultimabase/revenuecat/testing` exports a fake RevenueCat in memory,
+   which `yarn validate` uses; no test there reaches RevenueCat.
+
+Why: an application that sells in its mobile apps goes through the stores,
+and RevenueCat unifies their receipts, but an application still writes the
+webhook, the sync and the rows its pages read. Doing it as the Stripe plugin
+does lets an application move from one to the other with its models and
+pages unchanged.
+
+Rejected:
+
+- Trusting the webhook's body as the new state: RevenueCat orders nothing
+  and retries for 80 minutes, so a late event would overwrite a newer one.
+- The static `Authorization` header alone: a fixed secret sent with every
+  call; the signature also binds the body and its time.
+- RevenueCat's v1 REST API: v2 is the one RevenueCat develops, and the
+  only one with scoped keys.
+- A `checkout`: a store purchase cannot be started by a server.
+
+Example, before and after:
+
+```ts
+// Before: each application writes its RevenueCat webhook and sync
+app.post('/webhooks/revenuecat', handleRevenueCat)
+```
+
+```ts
+// After
+revenueCatPlugin({
+	projectId: env.REVENUECAT_PROJECT_ID,
+	keys: {
+		secret: env.REVENUECAT_SECRET_KEY,
+		webhook: env.REVENUECAT_WEBHOOK_SECRET,
+	},
+	products: [adventurer, storyteller, gems500],
+})
+```
+
+## D-458: RevenueCat's catalog in code names the stores' product ids
+
+Choice: an application declares what it sells as for Stripe (D-372), but
+names the products it created in the stores and in RevenueCat, since the
+plugin cannot create them.
+
+1. `defineProduct` and `defineCredit` take the shapes of D-372 and D-377,
+   with `ids` in place of `amount` and `every`:
+   - `prices: { month: { ids: ['adventurer_month'], gives? } }` for a
+     subscription;
+   - `ids: ['gems_500'], gives: [gems(500)]` for a one-time product.
+     An id is the product's identifier in its store, as RevenueCat's
+     dashboard and its events show it (`gems_500`), not RevenueCat's record id
+     (`prod7fddf1dab7`), which the plugin maps through `/products`.
+2. Several ids name one price: a store cannot change a product's price in
+   every case, so a new price is a new product id, added to the list. Rows
+   keep the same `product` and `price` keys, and the old id stays for the
+   payers who keep the old price.
+3. An id that no product of the catalog names still syncs: the row is
+   written with `product` and `price` null, and the sync logs the error
+   `A RevenueCat product is not in the catalog.` with the id. The row's
+   `entitlements` still give the payer access.
+4. Start refuses one id in two products or two prices, as D-372 point 5
+   refuses two keys.
+5. Nothing is applied at RevenueCat and nothing is read at start: no
+   network call delays or fails a start. The daily job (D-460 point 6) logs
+   each product of the project the catalog does not name.
+
+Why: the stores own their products, so the code can only name them. A
+price change in the App Store or in Web Billing (whose prices cannot be
+edited) is a new product id; with one key per id, each change would break
+the application's types.
+
+Rejected:
+
+- `product` as a free string: every page and rule would compare strings.
+- A sync that refuses an unknown id: a payer who paid would wait for the
+  next deploy to get their row.
+- Reading the catalog at start: RevenueCat's configuration API allows 60
+  calls a minute for all servers together.
+
+Example, before and after:
+
+```ts
+// Before: the application maps store ids by hand
+const pack = productId.startsWith('adventurer') ? 'adventurer' : 'storyteller'
+```
+
+```ts
+// After
+export const adventurer = defineProduct({
+	key: 'adventurer',
+	prices: {
+		month: {
+			ids: ['adventurer_month', 'adventurer_month_v2'],
+			gives: [gems(100)],
+		},
+		year: { ids: ['adventurer_year'] },
+	},
+})
+export const gems500 = defineProduct({
+	key: 'gems500',
+	ids: ['gems_500'],
+	gives: [gems(500)],
+})
+// A row: { product: 'adventurer', price: 'month', storeProduct: 'adventurer_month_v2' }
+```
+
+## D-459: RevenueCat's billing models: one row per subscription and per purchase
+
+Choice: the application's own models hold what a payer bought, built and
+protected as in D-373 points 1, 3 and 4, with the fields RevenueCat has.
+
+1. `defineSubscription({ name, payer, entitlements? })` adds: `payer`;
+   `revenueCatId`, unique; `product` and `price`, the catalog's keys or
+   null (D-458 point 3); `storeProduct`; `store`; `environment`,
+   `'production'` or `'sandbox'`; `status`, RevenueCat's (`trialing`,
+   `active`, `in_grace_period`, `in_billing_retry`, `paused`, `expired`,
+   `incomplete`, `unknown`); `givesAccess`; `entitlements`, the
+   entitlement ids it gives, typed by the application's enum when given;
+   `willRenew`; `startedAt`; `currentPeriodEnd`; `cancelAt`, optional;
+   `scheduledProduct` and `scheduledPrice`, optional, a change that waits
+   for the period's end; `amount` and `currency`, what the last period
+   cost.
+2. `definePurchase({ name, payer })` adds: `payer`; `revenueCatId`, unique;
+   `product`; `storeProduct`; `store`; `environment`; `quantity`;
+   `amount`, `refunded` and `currency`; `status`, `'paid'` or
+   `'refunded'`; `paidAt`.
+3. An amount is an integer in its currency's smallest unit, taken from the
+   payment's event, in the currency the payer paid (`currency`, ISO 4217
+   uppercase, `'EUR'`). Each row has its own: one application sells in
+   several currencies, as the stores set a price per country and Web
+   Billing one per currency.
+4. Sandbox purchases are written, with `environment: 'sandbox'`: a store's
+   reviewer buys in the sandbox against the production server. The
+   application's rules decide what they give.
+5. A payer is found by RevenueCat's App User ID, the payer's id; an
+   anonymous id (`$RCAnonymousID:…`) is skipped until RevenueCat merges it
+   into a known one.
+
+Why: the fields Stripe's rows have, where RevenueCat has them, so that
+pages move from one plugin to the other unchanged; and the store and
+environment, which only RevenueCat mixes.
+
+Rejected:
+
+- A currency per application, as Stripe's `currency` (issue #477): a store
+  bills each country in its own.
+- Amounts in US dollars, which RevenueCat also gives: not what the payer
+  paid.
+- Dropping sandbox purchases: the store's review would see nothing unlock.
+
+Example:
+
+```ts
+export const PackSubscription = defineSubscription({
+	name: 'PackSubscription',
+	payer: () => User,
+	entitlements: Entitlement, // z.enum(['adventurer', 'storyteller'])
+}).with({ access: { read: isOwner('payer') } })
+// A page: `${sub.amount / 100} ${sub.currency}` → "4.99 EUR", "3.99 GBP"
+```
+
+## D-460: RevenueCat's sync reads a customer back, and catches up per customer
+
+Choice: like Stripe's (D-375), the sync holds no lock across RevenueCat and
+writes what RevenueCat holds; unlike Stripe, RevenueCat has no feed of all
+changes, so recovery reads known customers one by one.
+
+1. A customer's sync reads its subscriptions, its purchases and its events,
+   in both environments, and writes the payer's rows in one transaction.
+   An event is a payment's record: its transaction id, amount and currency,
+   and a refund as a negative amount.
+2. A payment gives its credits once (D-462), keyed by its transaction id.
+3. A transfer (`TRANSFER`) syncs both customers; a merge of ids is read
+   through the customer's aliases.
+4. Calls stay under RevenueCat's limit of 480 a minute per key, shared by
+   all servers: on a 429 the job waits for `Retry-After`, and syncs of one
+   customer queued twice run once.
+5. `revenueCat.sync(payer)` syncs a payer at once: the application calls it
+   when the SDK reports a purchase, so the payer sees it without waiting
+   for the webhook, and a purchase whose webhook was lost is not missed.
+6. An hourly job syncs each subscription whose period ended more than an
+   hour ago without a newer event, which covers a lost renewal or
+   expiration; a daily job logs each product the catalog does not name
+   (D-458 point 5) and each balance that is not the sum of its history
+   (D-379 point 2).
+
+Why: RevenueCat recommends reading the customer after every event, retries
+an event for only 80 minutes, and lists events only per customer. A webhook
+down longer than that loses events no job could list; the period's end and
+the client's call are what tell the server which customers to read.
+
+Rejected:
+
+- Re-reading every customer each hour, as Stripe's job: 480 calls a minute
+  read 28,800 customers an hour at best, with nothing left for the webhook.
+- RevenueCat's scheduled data exports: a bucket to configure, a day late.
+
+Example:
+
+```ts
+// Client, after the SDK's purchase resolved
+await client.functions.syncPurchases()
+// Server
+export const syncPurchases = defineFunction({
+	name: 'syncPurchases',
+	run: signedInRun(async ({ user }) => revenueCat.sync(user)),
+}).with({ access: signedIn })
+```
+
+## D-461: RevenueCat's calls: management, cancel, entitlements, deletion
+
+Choice: the plugin's calls are what RevenueCat's API lets a server do.
+
+1. `revenueCat.managementUrl({ payer, subscription? })` returns where the
+   payer manages a subscription: a single-use Web Billing link, the store's
+   page, or null. It is never stored.
+2. `revenueCat.cancel({ payer, subscription? })` stops a Web Billing or
+   Google Play subscription at its period's end; an App Store one throws
+   `NOT_CANCELABLE` (409), since only the payer can cancel it. Without a
+   live subscription it throws `NOT_SUBSCRIBED` (409).
+3. `revenueCat.grantEntitlement({ payer, entitlement, until })` and
+   `revenueCat.revokeEntitlement({ payer, entitlement })` give or take
+   access without a payment, through RevenueCat's promotional
+   entitlements.
+4. Deleting a payer cancels what can be canceled, then deletes its
+   RevenueCat customer; a live App Store subscription is logged as a
+   warning, since the payer is still billed by Apple.
+5. No refund call: RevenueCat refunds only Web Billing's last payment by
+   API, and the stores refund themselves; the sync reads every refund.
+
+Why: the same calls an application has with Stripe where RevenueCat allows
+them, with named errors where a store refuses.
+
+Rejected:
+
+- `refund` for Web Billing only: a call that fails on two stores of three.
+- Keeping the customer when its payer is deleted: its purchases name a
+  person who asked to be forgotten.
+
+Example:
+
+```ts
+const url = await revenueCat.managementUrl({ payer: user })
+await revenueCat.grantEntitlement({
+	payer: user,
+	entitlement: 'adventurer',
+	until,
+})
+```
+
+## D-462: Credits are kept by `@ultimabase/credits`, shared by both payment plugins
+
+Choice: revisits D-374's rejected "credits plugin of its own": a second
+payment plugin is the use it lacked.
+
+1. `@ultimabase/credits` exports `defineCredit`, `defineBalance`,
+   `defineCreditHistory`, and `credits.spend` and `credits.grant`, with
+   the behaviour of D-374 and D-377 points 1 to 3, and the balance check
+   of D-379 point 2.
+2. `@ultimabase/stripe` re-exports them, and keeps `stripe.spend` and
+   `stripe.grant`: no application changes.
+3. A payment plugin gives a payment's credits through it, once per payment
+   id, and takes them back on a refund (D-374 point 3).
+4. RevenueCat's subscription price gives its credits for each paid period,
+   at its first payment and each renewal, never during a trial.
+
+Why: an application that sells on the web through Stripe and in its apps
+through RevenueCat has one balance of gems, not one per payment provider; a
+copy of the ledger in each plugin would split it, and doubles the code that
+moves money.
+
+Rejected:
+
+- A copy of the ledger in `@ultimabase/revenuecat`: two balances, and the
+  same rules written twice.
+- RevenueCat's virtual currencies: each spend a network call under a limit
+  shared by all servers, outside the application's transaction.
+
+Example:
+
+```ts
+// Before: credits only with Stripe
+import { defineBalance, defineCredit, stripe } from '@ultimabase/stripe'
+await stripe.spend(user, gems(300), { reason: 'sword' })
+```
+
+```ts
+// After: the same ledger for both
+import { credits, defineBalance, defineCredit } from '@ultimabase/credits'
+await credits.spend(user, gems(300), { reason: 'sword' })
+```
+
+## D-463: CI runs the RevenueCat sandbox each night and before `main` publishes
+
+Choice: RevenueCat gets what D-378 and D-401 give Stripe.
+
+1. `.github/workflows/revenuecat.yml` runs `yarn test:revenuecat`
+   (`*.revenuecat.test.ts`) each night, on "Run workflow", and from
+   `ci.yml` on every run of `main`; the release and canary jobs wait for
+   it. It reads `REVENUECAT_SECRET_KEY`; a run without it fails.
+2. The suite buys in a Web Billing sandbox with a headless browser
+   (Playwright, a development dependency), with Stripe's test card, then
+   checks every response of RevenueCat's API against the plugin's schemas.
+   A sandbox month lasts 5 minutes, so renewals, a trial's end, a failed
+   card and an expiration run within the night's run.
+3. CI has no public address for RevenueCat's webhook: the suite posts each
+   customer's events, signed, to the plugin, which reads the customer back,
+   as it would for a real one.
+4. `@ultimabase/revenuecat/sandbox` gives an application's tests the same
+   tools, as D-401.
+
+Why: the fake proves the plugin's logic; only RevenueCat proves that its
+API still answers what the schemas expect. A field renamed is seen the next
+morning.
+
+Rejected:
+
+- App Store and Google Play purchases in CI: they need a device and a
+  store account; they are checked by hand.
+- A tunnel for the real webhook: a public address and a third service, for
+  a part the suite already covers by posting the same events.
