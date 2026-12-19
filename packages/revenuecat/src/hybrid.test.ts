@@ -67,7 +67,11 @@ const app = defineApp({
 			projectId: store.projectId,
 			keys: { secret: store.secret, webhook: store.webhookSecret },
 			products: [
-				defineProduct({ key: 'gemPack', ids: ['gems_500'], gives: [gems(500)] }),
+				defineProduct({
+					key: 'gemPack',
+					ids: ['gems_500'],
+					gives: [gems(500)],
+				}),
 			],
 		}),
 	],

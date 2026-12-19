@@ -46,6 +46,12 @@ const notCodes = new Set([
 	'REST',
 	// files' browser client: an upload that reached no server.
 	'NETWORK',
+	// revenuecat: RevenueCat's event types and cancel reasons.
+	'INITIAL_PURCHASE',
+	'RENEWAL',
+	'PRODUCT_CHANGE',
+	'CANCELLATION',
+	'CUSTOMER_SUPPORT',
 ])
 
 // The kernel's query errors, which every transport sends as BAD_USER_INPUT.

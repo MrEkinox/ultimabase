@@ -91,9 +91,10 @@ describe('revenueCatSandbox', () => {
 		).toStrictEqual(events.map(({ id, type }) => ({ revenueCatId: id, type })))
 		expect(stored.every(({ processedAt }) => processedAt !== null)).toBe(true)
 		await cleanup()
-		expect([fake.customers.has(ada), fake.customers.has('eve')]).toStrictEqual(
-			[false, false],
-		)
+		expect([fake.customers.has(ada), fake.customers.has('eve')]).toStrictEqual([
+			false,
+			false,
+		])
 	})
 
 	it('throws when the webhook refuses an event', async () => {

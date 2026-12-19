@@ -333,7 +333,7 @@ describe('the webhook', () => {
 		})
 		expect(answer.status).toBe(400)
 		expect(await answer.json()).toStrictEqual({
-			code: 'INVALID_INPUT',
+			code: 'VALIDATION_FAILED',
 			message: 'The body is not a RevenueCat event.',
 		})
 		const unread = await postEvent(test.url, 'not json', {

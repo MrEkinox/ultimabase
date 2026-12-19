@@ -116,7 +116,7 @@ export const webhookRoutes = (path: string): Routes =>
 		const body = parsed(payload)
 		if (body === undefined) {
 			const message = 'The body is not a RevenueCat event.'
-			return c.json({ code: 'INVALID_INPUT', message }, 400)
+			return c.json({ code: 'VALIDATION_FAILED', message }, 400)
 		}
 		await store(body.event)
 		return c.json({ received: true })
