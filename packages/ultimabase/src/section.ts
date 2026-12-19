@@ -1,7 +1,9 @@
 // A run that may race another on a unique index (D-417), and the statements
 // of its transaction that run beside it.
 import { AsyncLocalStorage } from 'node:async_hooks'
+import { partialOf } from './partial-target.ts'
 import { isObject } from './query-values.ts'
+import type { ModelInfo } from './schema.ts'
 
 /** A run that may race another on a unique index (D-417). */
 export type Section = {
@@ -23,9 +25,12 @@ export const keyOf = (model: string, fields: readonly string[]): string =>
  * Notes that the create of a `model` row the unique `where` found none of
  * may race another create of it (D-417).
  */
-export function mayRace(model: string, where: unknown): void {
-	const fields = Object.keys(isObject(where) ? where : {})
-	within.getStore()?.at(-1)?.keys.add(keyOf(model, fields))
+export function mayRace(model: ModelInfo, where: unknown): void {
+	// A partial index's violation names its fields, not its filter (D-454).
+	const fields =
+		partialOf(model, where, false)?.fields ??
+		Object.keys(isObject(where) ? where : {})
+	within.getStore()?.at(-1)?.keys.add(keyOf(model.name, fields))
 }
 
 /** Marks the running `sections` a statement from outside them runs beside. */

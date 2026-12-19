@@ -80,6 +80,13 @@ const Badge = defineModel({
 	},
 })
 
+/** A partial unique index: one open desk per room (D-454). */
+const Desk = defineModel({
+	name: 'Desk',
+	fields: (f) => ({ room: f.string(), status: f.string({ default: 'new' }) }),
+	indexes: [{ fields: ['room'], unique: true, where: { status: 'open' } }],
+})
+
 const feed = definePlugin({
 	name: 'feed',
 	manifest: {
@@ -140,7 +147,7 @@ for (const url of urls) {
 			const database = createAdapter({ url: inSchema(url, schema) })
 			log.length = 0
 			seen.length = 0
-			const models = [Club, Member, Badge]
+			const models = [Club, Member, Badge, Desk]
 			const plugins = [feed.plugin()]
 			app = defineApp({ database, models, plugins, logger: quiet })
 			await app.start()
@@ -156,16 +163,24 @@ for (const url of urls) {
 			await run(url, `drop schema "${schema}" cascade`)
 		})
 
-		/** Inserts a member coded `code`, committed once `write` waits on it. */
-		async function raced(write: () => Promise<unknown>): Promise<unknown> {
+		/**
+		 * Inserts a member coded `c`, or an open desk in room `c`, committed once
+		 * `write` waits on it.
+		 */
+		async function raced(
+			write: () => Promise<unknown>,
+			table: 'member' | 'desk' = 'member',
+		): Promise<unknown> {
+			const insert =
+				table === 'member'
+					? `insert into "member" ("id", "code", "created_at", "updated_at")
+						 values ($1, 'c', now(), now())`
+					: `insert into "desk" ("id", "room", "status", "created_at", "updated_at")
+						 values ($1, 'c', 'open', now(), now())`
 			await other.query('begin')
-			await other.query(
-				`insert into "member" ("id", "code", "created_at", "updated_at")
-				 values ($1, 'c', now(), now())`,
-				[randomUUID()],
-			)
+			await other.query(insert, [randomUUID()])
 			const pending = write().catch((error: unknown) => error)
-			await waitingOnLock(watcher, 'member')
+			await waitingOnLock(watcher, table)
 			await other.query('commit')
 			return pending
 		}
@@ -238,6 +253,18 @@ for (const url of urls) {
 			expect(await Member.count({}, M)).toBe(1)
 			expect(log).toStrictEqual(['badge created'])
 			expect(await fed()).toStrictEqual(['insert Badge'])
+		})
+
+		it('upsert by a partial index: its create runs once more, as the update (D-454)', async () => {
+			const where = { room: 'c', status: 'open' } as const
+			const upsert = {
+				where,
+				create: { room: 'c' },
+				update: { status: 'done' },
+			}
+			const outcome = await raced(async () => Desk.upsert(upsert, M), 'desk')
+			expect(outcome).toMatchObject({ room: 'c', status: 'done' })
+			expect(await Desk.count({}, M)).toBe(1)
 		})
 
 		it('a create in a transaction: fails as a unique violation', async () => {

@@ -29,7 +29,7 @@ import { upper } from './names.ts'
 import type { Context } from './registry.ts'
 import { DateScalar, DateTime, JSONScalar } from './scalars.ts'
 import type { DataTypes } from './data-types.ts'
-import { absentWhenNull } from './nulls.ts'
+import { nulls } from './nulls.ts'
 import { Refused } from 'ultimabase'
 
 const reserved = new Set(['true', 'false', 'null'])
@@ -251,7 +251,7 @@ function shapeType<T extends GraphQLNullableType>(
 type Property<T extends GraphQLNullableType> = {
 	readonly type: T | GraphQLNonNull<T>
 	readonly description: string | undefined
-	readonly extensions?: typeof absentWhenNull
+	readonly extensions?: ReturnType<typeof nulls>
 }
 
 function propertiesOf<T extends GraphQLNullableType>(
@@ -272,10 +272,13 @@ function propertiesOf<T extends GraphQLNullableType>(
 		// A default fills an input the client leaves out.
 		const defaulted =
 			scope.side === 'input' && property['default'] !== undefined
-		const required = listed.includes(key) && !nullable && !defaulted
-		// GraphQL lets a client send null to an optional input (#375).
-		const absent = scope.side === 'input' && !required && !nullable
-		const extensions = absent ? { extensions: absentWhenNull } : {}
+		const listedKey = listed.includes(key) && !defaulted
+		const required = listedKey && !nullable
+		// A client may send null to an optional input (#375), and leave out
+		// one that is required but nullable (#468).
+		const read = nullable ? listedKey && 'filled' : !required && 'dropped'
+		const input = scope.side === 'input' && read !== false
+		const extensions = input ? { extensions: nulls(read) } : {}
 		const field = { type: required ? new GraphQLNonNull(type) : type }
 		return [
 			key,

@@ -461,6 +461,10 @@ model or the function is served with the defaults.
 
 - A required field is non-null in its output, unless a field rule may hide it,
   and in `createPost`'s `data` unless it has a default.
+- In an input, GraphQL's `null` means both left out and empty. A property its
+  schema requires but lets be `null` (`z.string().nullable()`) is optional:
+  left out, it is `null`. One that is optional and refuses `null` reads a
+  `null` as left out.
 - A row's types are `Post`, `PostConnection`, `PostEdge`, `PostWhereInput`,
   `PostWhereUniqueInput`, `PostOrderByInput`, `PostCreateInput`,
   `PostUpdateInput` and `DeletedPost`.

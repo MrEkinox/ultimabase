@@ -13,6 +13,7 @@ import type {
 	ViewKeys,
 } from './record.ts'
 import type { Exact } from './exact.ts'
+import type { IndexTarget } from './model-indexes.ts'
 import type { JsonValue } from './fields.ts'
 import type { AggregateArgs, Aggregates, IsOrdered } from './query-aggregate.ts'
 import type { BulkQueries } from './query-bulk.ts'
@@ -127,14 +128,6 @@ export type FindWhere<F> = {
 		| undefined
 } & Filters<FindWhere<F>> &
 	SearchWhere<F>
-
-/** A unique index's value: a scalar's, or a `one` relation's target id. */
-type IndexValue<X> =
-	KindOf<X> extends 'one' ? string : NonNullable<StoredValue<X>>
-/** A unique index, targeted flat with exactly its fields (D-52). */
-type IndexTarget<F, X> = X extends readonly (infer K extends keyof F)[]
-	? { readonly [P in K]: IndexValue<F[P]> }
-	: never
 
 /**
  * `findUnique` and single-row writes target `id`, a unique field or a unique
