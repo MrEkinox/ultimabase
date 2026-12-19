@@ -1,6 +1,7 @@
 // A virtual that needs a stored `one` on postgres() (D-184): the key is read
 // with the row's columns, and read again only for the rows whose included
-// relation the caller cannot read.
+// relation the caller cannot read. A virtual that needs a view gets its value
+// in the same query (D-456).
 import { testApplication } from '@ultimabase/testing'
 import { allow, defineApp, defineModel, master } from 'ultimabase'
 import { describe, expect, it } from 'vitest'
@@ -19,6 +20,7 @@ const Comment = defineModel({
 	name: 'Comment',
 	fields: (f) => ({
 		body: f.string(),
+		likes: f.number({ integer: true, default: 0 }),
 		author: f.one(() => Member),
 		byAda: f.virtual(z.boolean(), { needs: ['author'] }),
 	}),
@@ -35,8 +37,19 @@ const Member = defineModel({
 		name: f.string(),
 		hidden: f.boolean({ default: false }),
 		comments: f.many(() => Comment, { inverse: 'author' }),
+		said: f.count(() => Comment, { from: 'comments' }),
+		spoke: f.exists(() => Comment, { from: 'comments' }),
+		best: f.max(() => Comment, { from: 'comments', field: 'likes' }),
+		activity: f.virtual(z.string(), { needs: ['said', 'spoke', 'best'] }),
 	}),
-}).with({ access: { read: ({ where }) => where({ hidden: false }) } })
+}).with({
+	access: { read: ({ where }) => where({ hidden: false }) },
+	virtuals: {
+		activity: {
+			run: ({ record }) => `${record.said}:${record.spoke}:${record.best}`,
+		},
+	},
+})
 
 let ada = ''
 
@@ -87,5 +100,29 @@ describe('a virtual that needs a relation on postgres()', () => {
 				author: id === ada ? shown : null,
 			})),
 		)
+	})
+
+	it('reads the views a virtual needs with the rows, in one query', async () => {
+		const loud = await Member.create({ data: { name: 'Loud' } }, M)
+		await Member.create({ data: { name: 'Mute' } }, M)
+		for (const likes of [2, 7]) {
+			const author = { connect: { id: loud.id } }
+			await Comment.create({ data: { body: 'hi', likes, author } }, M)
+		}
+		const page = {
+			where: { name: { in: ['Loud', 'Mute'] } },
+			orderBy: { name: 'asc' },
+			select: { name: true, activity: true },
+		} as const
+		let found: unknown
+		expect(
+			await running.queries(async () => {
+				found = await Member.findMany(page, M)
+			}),
+		).toStrictEqual(['find Member'])
+		expect(found).toStrictEqual([
+			{ name: 'Loud', activity: '2:true:7' },
+			{ name: 'Mute', activity: '0:false:null' },
+		])
 	})
 })

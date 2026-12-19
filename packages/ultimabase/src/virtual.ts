@@ -5,6 +5,7 @@ import type { Hidden } from './field-rules.ts'
 import type { SchemaTypes, StandardSchema } from './fields.ts'
 import type { OutputValue } from './function.ts'
 import type { Payload, Shaping } from './query.ts'
+import type { ValueViewKeys, ViewValue } from './query-filter.ts'
 import type { ReadRecord } from './read-row.ts'
 import type { RecordFor, StoredRecord } from './record.ts'
 import type { Caller } from './rules.ts'
@@ -79,10 +80,13 @@ type In<P> = P extends { readonly input: infer S }
 		: never
 	: undefined
 type NeedsOf<P> = P extends { readonly needs: readonly (infer K)[] } ? K : never
+// A needed view is its value, as a read shows it (D-456).
 type Row<F, P> = Pick<
 	StoredRecord<F>,
 	(NeedsOf<P> & keyof StoredRecord<F>) | 'id'
->
+> & {
+	readonly [K in Extract<NeedsOf<P>, ValueViewKeys<F>>]: ViewValue<F[K]>
+}
 
 export type VirtualKeys<F> = {
 	[K in keyof F]: F[K] extends {

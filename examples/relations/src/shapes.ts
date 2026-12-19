@@ -1,6 +1,7 @@
 // The other shapes a relation takes. These models are written and read by
 // server code only, as Master, so they have no access rules and no GraphQL.
 import { defineModel } from 'ultimabase'
+import { z } from 'zod'
 import { Book } from './models.ts'
 
 //#region one-to-one
@@ -134,6 +135,29 @@ export const Series = defineModel({
 	},
 })
 
+//#endregion
+
+//#region view-virtual
+// A virtual that reads a count: lazy, since the count is a subquery.
+export const Shelf = defineModel({
+	name: 'Shelf',
+	fields: (f) => ({
+		items: f.many(() => Item, { inverse: 'shelf' }),
+		itemCount: f.count(() => Item, { from: 'items' }),
+		label: f.virtual(z.string(), { needs: ['itemCount'], lazy: true }),
+	}),
+}).with({
+	// A count reads as a number, as a select reads it.
+	virtuals: { label: { run: ({ record }) => `${record.itemCount} items` } },
+})
+
+export const Item = defineModel({
+	name: 'Item',
+	fields: (f) => ({
+		name: f.string(),
+		shelf: f.one(() => Shelf, { onDelete: 'cascade' }),
+	}),
+})
 //#endregion
 
 //#region volume
