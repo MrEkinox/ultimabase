@@ -143,6 +143,13 @@ Restoring that row is then a `UNIQUE_VIOLATION`:
 	../examples/soft-delete/src/app.test.ts#unique-free
 </include>
 
+That index is a target too: a `where` that repeats its filter finds, updates or
+upserts the kept post of a title, and leaves a deleted one alone:
+
+<include cwd meta='title="src/app.test.ts"'>
+	../examples/soft-delete/src/app.test.ts#unique-target
+</include>
+
 ## Rules
 
 - A delete still needs the model's `delete` rule.

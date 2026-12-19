@@ -347,7 +347,7 @@ export function resolve(
 				uniques.push([field.name])
 			}
 		}
-		// A partial index is no target: rows outside it share values (D-215).
+		// A partial index targets with its filter's values (D-215, D-454).
 		for (const index of indexes) {
 			if (index.unique && index.where === undefined) uniques.push(index.fields)
 		}

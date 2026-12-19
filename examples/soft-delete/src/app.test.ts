@@ -113,6 +113,22 @@ it('gives the title of a deleted post back', async () => {
 	//#endregion
 })
 
+it('finds and upserts a kept post by its title', async () => {
+	//#region unique-target
+	const draft = { title: 'Draft', deletedAt: null }
+	const post = await Post.create({ data: { title: 'Draft' } }, asMaster)
+	await Post.delete({ where: { id: post.id } }, asMaster)
+	expect(await Post.findUnique({ where: draft }, asMaster)).toBeNull()
+	// The deleted post is left alone: a new one takes its title.
+	const kept = await Post.upsert(
+		{ where: draft, create: { title: 'Draft' }, update: {} },
+		asMaster,
+	)
+	expect(kept.id).not.toBe(post.id)
+	expect(await Post.findUnique({ where: draft }, asMaster)).toEqual(kept)
+	//#endregion
+})
+
 it('lets no client date a post', async () => {
 	await check('date')
 })

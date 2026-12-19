@@ -91,6 +91,24 @@ export function partialUniqueCases(create: () => Adapter): void {
 			expect(await Attendance.count({}, M)).toBe(2)
 		})
 
+		// A partial unique index is a target (D-454).
+		it('is a target with its filter, and connects or creates its row', async () => {
+			const ada = await Person.create({ data: { name: 'Ada' } }, M)
+			const left = { person: person(ada.id), leftAt: new Date() }
+			await Attendance.create({ data: left }, M)
+			const where = { person: ada.id, leftAt: null }
+			expect(await Attendance.findUnique({ where }, M)).toBeNull()
+			const attendances = { connectOrCreate: [{ where, create: {} }] }
+			const update = { where: { id: ada.id }, data: { attendances } }
+			await Person.update(update, M)
+			const present = await Attendance.findUnique({ where }, M)
+			expect(present).toMatchObject({ leftAt: null })
+			await Person.update(update, M)
+			const ids = await Attendance.findMany({ select: { id: true } }, M)
+			expect(ids).toHaveLength(2)
+			expect((await Attendance.findUnique({ where }, M))?.id).toBe(present?.id)
+		})
+
 		it('keeps the rows every condition of the where holds for, regardless of case', async () => {
 			const data = { code: 'abc', status: 'open', active: true }
 			await Ticket.create({ data }, M)

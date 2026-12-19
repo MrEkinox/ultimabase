@@ -1,5 +1,6 @@
 // The indexes of `defineModel` and their checks against the model's fields
 // (D-52, D-141, D-170, D-174, D-215, D-450).
+import type { StoredValue } from './record.ts'
 import type { fieldType } from './symbols.ts'
 
 /** An index of `defineModel`, over one or several fields (D-52). */
@@ -16,13 +17,45 @@ export type IndexShape = {
 	readonly nulls?: 'equal'
 }
 
-/** The fields of each unique index; a partial one is no target (D-215). */
+/** A unique index's value: a scalar's, or a `one` relation's target id. */
+type IndexValue<X> = X extends {
+	readonly [fieldType]: { readonly kind: 'one' }
+}
+	? string
+	: NonNullable<StoredValue<X>>
+/** A unique index, flat with its fields and a partial one's filter (D-454). */
+export type IndexTarget<F, X> = X extends {
+	readonly fields: infer K
+	readonly where: infer W
+}
+	? IndexTarget<F, K> & W
+	: X extends readonly (infer K extends keyof F)[]
+		? { readonly [P in K]: IndexValue<F[P]> }
+		: never
+
+// A filter's fields with the values a target repeats, or never with `not`.
+type Repeated<W> = {
+	[P in keyof W]: W[P] extends { readonly not: unknown } ? P : never
+}[keyof W] extends never
+	? {
+			readonly [P in keyof W]: W[P] extends { readonly equals: infer V }
+				? V
+				: W[P]
+		}
+	: never
+
+/**
+ * The fields of each unique index; a partial one's with its filter, which a
+ * target repeats, unless it holds a `not` (D-215, D-454).
+ */
 export type UniqueIndexFields<X> = X extends readonly (infer I)[]
-	? I extends { readonly where: object }
-		? never
-		: I extends { readonly unique: true; readonly fields: infer K }
-			? K
-			: never
+	? I extends { readonly unique: true; readonly fields: infer K }
+		? I extends { readonly where: infer W }
+			? [Repeated<W>] extends [never]
+				? never
+				: { readonly fields: K; readonly where: Repeated<W> }
+			: K
+		: never
 	: never
 
 // An index covers scalar fields and `one` relations, the model's columns.
