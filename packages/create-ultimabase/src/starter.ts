@@ -18,7 +18,7 @@ const template = fileURLToPath(new URL('../template', import.meta.url))
 export const others = {
 	'@types/node': '^24.19.2',
 	graphql: '^17.0.2',
-	vite: '^8.3.4',
+	vite: '^8.3.7',
 	vitest: '^5.0.5',
 } as const
 

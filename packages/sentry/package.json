@@ -48,7 +48,7 @@
 		"@sentry/node": "11.11.0",
 		"@ultimabase/testing": "workspace:*",
 		"ultimabase": "workspace:*",
-		"vite": "8.3.4",
+		"vite": "8.3.7",
 		"vitest": "5.0.5",
 		"zod": "4.6.7"
 	}
