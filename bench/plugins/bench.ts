@@ -11,6 +11,7 @@ import { maintenanceSuite } from './maintenance.ts'
 import { sentrySuite } from './sentry.ts'
 import type { Result, Suite } from './shared.ts'
 import { measured, query } from './shared.ts'
+import { revenueCatSuite } from './revenuecat.ts'
 import { softDeleteSuite } from './soft-delete.ts'
 import { stripeSuite } from './stripe.ts'
 
@@ -30,6 +31,7 @@ const suites: readonly Suite[] = [
 	s3UrlsSuite,
 	creditsSuite,
 	stripeSuite,
+	revenueCatSuite,
 	sentrySuite,
 ]
 
