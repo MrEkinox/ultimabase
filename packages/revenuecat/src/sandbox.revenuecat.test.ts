@@ -217,7 +217,8 @@ describe('a payer at RevenueCat', () => {
 						storeProduct: 'premium_month',
 						store: 'rc_billing',
 						environment: 'sandbox',
-						entitlements: ['premium'],
+						// The sandbox project attaches premium_month to both.
+						entitlements: ['premium', 'pro'],
 						givesAccess: true,
 						willRenew: true,
 						cancelAt: null,
