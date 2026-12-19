@@ -1,9 +1,8 @@
 // @ultimabase/revenuecat/sandbox (D-463 point 4): what an application's own
 // tests run on against a RevenueCat sandbox, as UltimaBase's nightly suite
-// does: App User IDs of the run, their Web Billing link, their events
-// posted signed to the webhook, the catalog checked against the code, and
-// the run's customers deleted at the end.
-import { randomBytes } from 'node:crypto'
+// does: the test's payers, their Web Billing link, their events posted
+// signed to the webhook, the catalog checked against the code, and the
+// payers' customers deleted at the end.
 import { runJobs } from '@ultimabase/testing'
 import { Refused } from 'ultimabase'
 import { environments } from './api.ts'
@@ -30,25 +29,29 @@ export interface RevenueCatSandboxOptions {
  * `this`: `const { deliver, cleanup } = sandbox` works.
  */
 export interface RevenueCatSandbox {
-	/** This run's name, `ub_<time>_<random>`, in each App User ID it makes. */
-	readonly run: string
-	/** An App User ID of this run, `<run>_<name>`, deleted by `cleanup`. */
-	readonly customer: (name: string) => string
-	/** Where the customer buys in Web Billing, from `purchaseLink`. */
-	readonly purchaseUrl: (customer: string) => string
+	/**
+	 * The payer's App User ID, its id: its events are delivered, and its
+	 * customer deleted by `cleanup`.
+	 */
+	readonly customer: (payer: Payer) => string
+	/** Where the payer buys in Web Billing, from `purchaseLink`; as `customer`. */
+	readonly purchaseUrl: (payer: Payer) => string
 	/** Throws when the project sells a product the catalog does not name. */
 	readonly expectCatalog: (products: readonly Product[]) => Promise<void>
 	/**
-	 * Posts the events of this run's customers, each once, signed, to the
+	 * Posts the events of the payers' customers, each once, signed, to the
 	 * webhook of the application at `url`, then runs the jobs.
 	 */
 	readonly deliver: (
 		url: string,
 		options?: { readonly path?: string },
 	) => Promise<void>
-	/** Deletes this run's customers from the project. */
+	/** Deletes the payers' customers from the project. */
 	readonly cleanup: () => Promise<void>
 }
+
+/** A payer, as `revenueCat`'s calls take it. */
+type Payer = { readonly id: string }
 
 const entry = 'revenueCatSandbox'
 
@@ -75,22 +78,20 @@ export function revenueCatSandbox(
 		"webhook is the webhook secret of the application's revenueCatPlugin.",
 	)
 	const client = revenueCat(projectId, secret)
-	const run = `ub_${Date.now().toString(36)}_${randomBytes(3).toString('hex')}`
 	const customers = new Set<string>()
 	const posted = new Set<string>()
+	const track = ({ id }: Payer): string => {
+		customers.add(text(id, 'a payer has an id.'))
+		return id
+	}
 	return {
-		run,
-		customer: (name) => {
-			const id = `${run}_${name}`
-			customers.add(id)
-			return id
-		},
-		purchaseUrl: (customer) => {
+		customer: track,
+		purchaseUrl: (payer) => {
 			const link = text(
 				options.purchaseLink,
 				"purchaseLink is a Web Purchase Link's sandbox address.",
 			)
-			return `${link.replace(/\/?$/u, '/')}${encodeURIComponent(customer)}`
+			return `${link.replace(/\/?$/u, '/')}${encodeURIComponent(track(payer))}`
 		},
 		expectCatalog: async (products) => {
 			const found = await differences(client, placeIds(products))

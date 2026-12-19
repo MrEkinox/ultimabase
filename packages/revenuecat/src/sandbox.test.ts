@@ -1,5 +1,5 @@
 // @ultimabase/revenuecat/sandbox (D-463 point 4) on the fake project: the
-// run's App User IDs and Web Billing links, the catalog compared, each
+// payers' App User IDs and Web Billing links, the catalog compared, each
 // event posted once to the application's webhook, and the run's cleanup.
 import { describe, expect, it } from 'vitest'
 import { RevenueCatEvent } from './models.ts'
@@ -27,19 +27,22 @@ const sandboxOf = (options: object = {}) =>
 	})
 
 describe('revenueCatSandbox', () => {
-	it('names App User IDs of its run, and their Web Billing link', () => {
+	it("names a payer's App User ID, and its Web Billing link", () => {
 		const sandbox = sandboxOf()
-		expect(sandbox.run).toMatch(/^ub_[0-9a-z]+_[0-9a-f]{6}$/u)
-		const ada = sandbox.customer('ada')
-		expect(ada).toBe(`${sandbox.run}_ada`)
-		expect(sandbox.purchaseUrl('a b')).toBe(`${purchaseLink}/a%20b`)
+		expect(sandbox.customer({ id: 'ada' })).toBe('ada')
+		expect(sandbox.purchaseUrl({ id: 'a b' })).toBe(`${purchaseLink}/a%20b`)
 		expect(
-			sandboxOf({ purchaseLink: `${purchaseLink}/` }).purchaseUrl('ada'),
+			sandboxOf({ purchaseLink: `${purchaseLink}/` }).purchaseUrl({
+				id: 'ada',
+			}),
 		).toBe(`${purchaseLink}/ada`)
 		expect(() =>
-			sandboxOf({ purchaseLink: undefined }).purchaseUrl('ada'),
+			sandboxOf({ purchaseLink: undefined }).purchaseUrl({ id: 'ada' }),
 		).toThrow(
 			"revenueCatSandbox: purchaseLink is a Web Purchase Link's sandbox address.",
+		)
+		expect(() => sandbox.customer({ id: '' })).toThrow(
+			'revenueCatSandbox: a payer has an id.',
 		)
 	})
 
@@ -69,8 +72,11 @@ describe('revenueCatSandbox', () => {
 	})
 
 	it('posts each event of its customers once, in order, then cleans up', async () => {
-		const { customer, deliver, cleanup } = sandboxOf()
-		const ada = customer('ada')
+		const { customer, purchaseUrl, deliver, cleanup } = sandboxOf()
+		const ada = customer({ id: 'ada' })
+		// A payer sent to Web Billing is a customer of the test too.
+		purchaseUrl({ id: 'eve' })
+		fake.customer('eve')
 		const events = fake.customer(ada).events
 		events.push(
 			event(ada, 'INITIAL_PURCHASE'),
@@ -85,12 +91,14 @@ describe('revenueCatSandbox', () => {
 		).toStrictEqual(events.map(({ id, type }) => ({ revenueCatId: id, type })))
 		expect(stored.every(({ processedAt }) => processedAt !== null)).toBe(true)
 		await cleanup()
-		expect(fake.customers.has(ada)).toBe(false)
+		expect([fake.customers.has(ada), fake.customers.has('eve')]).toStrictEqual(
+			[false, false],
+		)
 	})
 
 	it('throws when the webhook refuses an event', async () => {
 		const { customer, deliver } = sandboxOf({ webhook: 'another-secret' })
-		const bob = customer('bob')
+		const bob = customer({ id: 'bob' })
 		fake.customer(bob).events.push(event(bob, 'RENEWAL'))
 		await expect(deliver(test.url)).rejects.toThrow(
 			'The webhook answered 401 to RENEWAL.',

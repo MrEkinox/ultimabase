@@ -1,0 +1,32 @@
+name: RevenueCat sandbox
+
+# `yarn test:revenuecat` against the maintainer's RevenueCat sandbox
+# (D-463): each night, on "Run workflow", and from `ci.yml` before `main`
+# publishes. Each run's payers are its own, so runs may overlap.
+on:
+  schedule:
+    - cron: '47 3 * * *'
+  workflow_dispatch:
+  workflow_call:
+    secrets:
+      # Optional, so that a missing key reaches the suite, which names it.
+      REVENUECAT_SECRET_KEY:
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  sandbox:
+    name: RevenueCat sandbox
+    runs-on: ubuntu-24.04
+    # A sandbox month lasts 5 minutes: a renewal, then an expiration.
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup
+      # The browser that buys in Web Billing, at the version Playwright pins.
+      - run: yarn workspace @ultimabase/revenuecat playwright install --with-deps --only-shell chromium
+      - run: yarn test:revenuecat
+        env:
+          REVENUECAT_SECRET_KEY: ${{ secrets.REVENUECAT_SECRET_KEY }}

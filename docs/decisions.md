@@ -28443,7 +28443,7 @@ that the code shows wrong or impossible.
 9. A subscription row's `storeProduct` is optional (D-459 point 3): an
    entitlement `revenueCat.grantEntitlement` gives is a subscription of
    store `promotional` with no product, so its row has no `product`,
-   `price`, `storeProduct` nor amount.
+   `price` nor `storeProduct`; its amount is 0, the price its event reads.
 10. `revenueCat.cancelAtPeriodEnd(payer, { subscription? })` takes
     `stripe.cancelAtPeriodEnd`'s arguments, which D-461 point 2 and its
     example misquote: the payer first, then the options. As Stripe's, a
@@ -28451,13 +28451,20 @@ that the code shows wrong or impossible.
     `NOT_SUBSCRIBED`. A renewing App Store subscription among those it
     would end throws `NOT_CANCELABLE` before any is canceled, so a call
     never ends half of them.
+11. The sandbox tools of D-463 point 4 name a customer by its payer:
+    `sandbox.customer(payer)` and `sandbox.purchaseUrl(payer)` take a row
+    with an `id`, its App User ID, and register it for `cleanup()`. A
+    test's rows have UUIDs, so two runs never share a customer, and the
+    nightly workflow needs no lock, unlike Stripe's (D-393).
 
 Why: the fields and events RevenueCat's API v2 returns, read in the
 sandbox: a subscription's `store_subscription_identifier` is its latest
 transaction, which its payment's event names; a refund is a negative
 cancellation; a purchase's identifier is its event's transaction. A grant
 read back in the sandbox has `product_id` null. An application moving
-from Stripe keeps its cancel call as it is.
+from Stripe keeps its cancel call as it is. The plugin reads a payer's
+App User ID from its row's id, so a name the tools made up could not be
+bought for.
 
 Rejected:
 
