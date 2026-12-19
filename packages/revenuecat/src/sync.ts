@@ -68,7 +68,9 @@ async function save(
 	values: (row: Row | null) => Readonly<Record<string, unknown>>,
 ): Promise<void> {
 	const where = { revenueCatId }
-	const row = await model.queries.findUnique({ where }, M)
+	// The payer's id, to tell a transfer.
+	const include = { payer: { select: { id: true } } }
+	const row = await model.queries.findUnique({ where, include }, M)
 	const data = values(row)
 	if (row === null) {
 		const create = { ...data, revenueCatId, payer: connect(payer) }

@@ -4,6 +4,7 @@ import { runJobs } from '@ultimabase/testing'
 import { describe, expect, it } from 'vitest'
 import { revenueCat } from './calls.ts'
 import { RevenueCatCustomer, RevenueCatEvent } from './models.ts'
+import { postEvent } from './testing.ts'
 import {
 	Balance,
 	CreditHistory,
@@ -16,10 +17,12 @@ import {
 	revenueCatTest,
 	subscription,
 	Subscriptions,
+	updated,
 	User,
 } from './test/app.ts'
 
 const { app, fake, lines } = revenueCatApp()
+const processedAt: unknown = expect.any(Date)
 const test = revenueCatTest(app, lines)
 
 const user = async (email = 'ada@example.com') =>
@@ -209,6 +212,106 @@ describe('a gem pack', () => {
 	})
 })
 
+describe('what a sync reads', () => {
+	it('writes a lifetime grant, and logs an entitlement the enum lacks', async () => {
+		const ada = await user()
+		fake.customer(ada.id).subscriptions.push(
+			subscription(ada.id, 'grant', {
+				product_id: null,
+				store: 'promotional',
+				current_period_ends_at: null,
+				auto_renewal_status: 'will_not_renew',
+				entitlements: ['premium', 'vip'],
+			}),
+		)
+		await revenueCat.sync(ada)
+		expect(await Subscriptions.findMany({}, M)).toMatchObject([
+			{
+				product: null,
+				price: null,
+				storeProduct: null,
+				currentPeriodEnd: null,
+				cancelAt: null,
+				entitlements: ['premium'],
+			},
+		])
+		expect(lines).toStrictEqual([
+			{
+				level: 'error',
+				message:
+					"A RevenueCat subscription gives entitlements Subscription's enum misses.",
+				details: { subscription: `sub_${ada.id}_grant`, entitlements: ['vip'] },
+			},
+		])
+		expect(
+			(await RevenueCatCustomer.findFirstOrThrow({}, M)).renewsAt,
+		).toBeNull()
+	})
+
+	it('writes nothing when a sync finds its rows unchanged', async () => {
+		const ada = await user()
+		fake.customer(ada.id).subscriptions.push(subscription(ada.id, 'pro_year'))
+		fake.customer(ada.id).purchases.push(purchase(ada.id, 'gems_500'))
+		await revenueCat.sync(ada)
+		updated.subscriptions = 0
+		updated.purchases = 0
+		await revenueCat.sync(ada)
+		expect(updated).toStrictEqual({ subscriptions: 0, purchases: 0 })
+		fake.customer(ada.id).subscriptions[0] = subscription(ada.id, 'pro_year', {
+			auto_renewal_status: 'will_not_renew',
+		})
+		await revenueCat.sync(ada)
+		expect(updated).toStrictEqual({ subscriptions: 1, purchases: 0 })
+	})
+
+	it('moves a subscription to the payer it was transferred to', async () => {
+		const ada = await user()
+		const bob = await user('bob@example.com')
+		const held = subscription(ada.id, 'pro_year')
+		fake.customer(ada.id).subscriptions.push(held)
+		await revenueCat.sync(ada)
+		fake.customer(ada.id).subscriptions.pop()
+		fake.customer(bob.id).subscriptions.push({ ...held, customer_id: bob.id })
+		await revenueCat.sync(bob)
+		const where = { payer: { is: { id: bob.id } } }
+		expect(await Subscriptions.count({ where }, M)).toBe(1)
+		expect(await Subscriptions.count({}, M)).toBe(1)
+	})
+
+	it('gives nothing for a price without credits, or a product it does not sell', async () => {
+		const ada = await user()
+		fake.customer(ada.id).subscriptions.push(subscription(ada.id, 'pro_year'))
+		const paid = { price: 99.99, currency: 'EUR' }
+		for (const product of ['pro_year', 'gems_old', 'gems_500']) {
+			await happened(ada.id, 'RENEWAL', {
+				...paid,
+				product_id: product,
+				transaction_id: `tx_${product}`,
+			})
+		}
+		expect(await moves()).toStrictEqual([])
+	})
+
+	it('records a pack whose payment it has no event of, its amount unknown', async () => {
+		const ada = await user()
+		fake.customer(ada.id).purchases.push(purchase(ada.id, 'gems_500'))
+		await revenueCat.sync(ada)
+		expect(await Purchases.findMany({}, M)).toMatchObject([
+			{ product: 'gemPack', amount: null, refunded: null, status: 'paid' },
+		])
+		expect(await gemsOf(ada)).toBe(500)
+	})
+
+	it('writes once when two syncs of a new payer run at once', async () => {
+		const ada = await user()
+		fake.customer(ada.id).purchases.push(purchase(ada.id, 'gems_500'))
+		await Promise.all([revenueCat.sync(ada), revenueCat.sync(ada)])
+		expect(await RevenueCatCustomer.count({}, M)).toBe(1)
+		expect(await Purchases.count({}, M)).toBe(1)
+		expect(await moves()).toStrictEqual(['purchase 500'])
+	})
+})
+
 describe('the webhook', () => {
 	it('stores an event once, and refuses a wrong signature', async () => {
 		const ada = await user()
@@ -224,11 +327,27 @@ describe('the webhook', () => {
 		expect(forged.status).toBe(401)
 	})
 
+	it('refuses a signed body that is not an event, storing nothing', async () => {
+		const answer = await postEvent(test.url, '{"event":{"id":""}}', {
+			secret: fake.webhookSecret,
+		})
+		expect(answer.status).toBe(400)
+		expect(await answer.json()).toStrictEqual({
+			code: 'INVALID_INPUT',
+			message: 'The body is not a RevenueCat event.',
+		})
+		const unread = await postEvent(test.url, 'not json', {
+			secret: fake.webhookSecret,
+		})
+		expect(unread.status).toBe(400)
+		expect(await RevenueCatEvent.count({}, M)).toBe(0)
+	})
+
 	it('reads no customer for a payer the application lacks', async () => {
 		await happened('stranger', 'INITIAL_PURCHASE')
 		expect(await RevenueCatCustomer.count({}, M)).toBe(0)
 		expect(await RevenueCatEvent.findMany({}, M)).toMatchObject([
-			{ processedAt: expect.any(Date) },
+			{ processedAt },
 		])
 	})
 })

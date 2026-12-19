@@ -1,7 +1,9 @@
 // An application that sells through RevenueCat, on a fake project: a user
 // subscribes in a store, buys gem packs, and keeps a balance of gems.
+import { graphqlPlugin } from '@ultimabase/graphql'
 import { httpPlugin } from '@ultimabase/http'
 import { jobsPlugin } from '@ultimabase/jobs'
+import { restPlugin } from '@ultimabase/rest'
 import type { TestApplication } from '@ultimabase/testing'
 import { testApplication } from '@ultimabase/testing'
 import type { Logger } from 'ultimabase'
@@ -41,6 +43,8 @@ export const User = defineModel({
 			caller.kind === 'user' && where({ id: { equals: caller.user.id } }),
 	},
 })
+/** How many rows the plugin updated, by model: a hook counts them. */
+export const updated = { subscriptions: 0, purchases: 0 }
 export const Plan = defineEnum('Plan', ['pro', 'legacy'])
 export const Period = defineEnum('Period', ['monthly', 'yearly'])
 export const Access = defineEnum('Access', ['premium'])
@@ -51,13 +55,27 @@ export const Subscriptions = defineSubscription({
 	product: Plan,
 	price: Period,
 	entitlements: Access,
-}).with({ access: { read: allow.public, delete: allow.public } })
+}).with({
+	access: { read: allow.public, delete: allow.public },
+	hooks: {
+		afterUpdate: () => {
+			updated.subscriptions += 1
+		},
+	},
+})
 export const Purchases = definePurchase({
 	name: 'Purchase',
 	payer: () => User,
 	product: Pack,
 	fields: (f) => ({ note: f.string({ optional: true }) }),
-}).with({ access: { read: allow.public, delete: allow.public } })
+}).with({
+	access: { read: allow.public, delete: allow.public },
+	hooks: {
+		afterUpdate: () => {
+			updated.purchases += 1
+		},
+	},
+})
 export const Balance = defineBalance({ name: 'Balance', owner: () => User })
 export const CreditHistory = defineCreditHistory({
 	name: 'CreditHistory',
@@ -128,15 +146,16 @@ export function fakeProject(): FakeRevenueCat {
 	return fake
 }
 
-/** The application, its fake project and its log. */
+/** The application, its fake project and its log; `served` adds GraphQL and REST. */
 export function revenueCatApp(
 	options: Partial<RevenueCatOptions> = {},
-	models: readonly object[] = [
+	models: Parameters<typeof defineApp>[0]['models'] = [
 		Subscriptions,
 		Purchases,
 		Balance,
 		CreditHistory,
 	],
+	served = false,
 ): {
 	readonly app: object
 	readonly fake: FakeRevenueCat
@@ -150,6 +169,7 @@ export function revenueCatApp(
 		plugins: [
 			httpPlugin(),
 			jobsPlugin({ jobs: [] }),
+			...(served ? [graphqlPlugin(), restPlugin()] : []),
 			revenueCatPlugin({
 				projectId: fake.projectId,
 				keys: { secret: fake.secret, webhook: fake.webhookSecret },
