@@ -3367,6 +3367,7 @@ __metadata:
     "@ultimabase/jobs": "workspace:*"
     "@ultimabase/postgres": "workspace:*"
     "@ultimabase/rest": "workspace:*"
+    "@ultimabase/stripe": "workspace:*"
     "@ultimabase/testing": "workspace:*"
     pg: "npm:8.23.1"
     playwright: "npm:1.66.1"
