@@ -3184,6 +3184,8 @@ few lines.
 
 ## D-93: The default logger is readable in a terminal
 
+Amended by D-455.
+
 Choice: amends D-58. Without a `logger`, the kernel's console logger writes a
 readable line when the stream it writes to is a terminal (`isTTY`; stdout
 for `info`, stderr for `warn` and `error`), and the JSON lines of D-58
@@ -27669,3 +27671,51 @@ Rejected:
   virtuals have.
 - Guessing which virtuals query the database: what a row holds would
   depend on the body of `run`.
+
+## D-455: The default logger's format, chosen in code
+
+Choice: amends D-93.
+
+1. `ultimabase` exports `consoleLogger(options?)`, the logger the kernel
+   writes to without a `logger`. `format: 'text'` writes D-93's readable
+   line on every stream, `format: 'json'` the JSON line of D-58 on every
+   stream. Without `format`, each stream keeps D-93's rule: text in a
+   terminal, JSON elsewhere.
+2. Off a terminal, `text` has no colors: `util.styleText` drops them for a
+   stream that shows none, as D-93 says. `NO_COLOR` and `FORCE_COLOR` keep
+   their meaning.
+3. Bindings are added with `child`, as on any logger:
+   `consoleLogger({ format: 'text' }).child({ name: 'billing' })`. A child
+   keeps its parent's format.
+4. No environment variable chooses the format: the application passes it,
+   as D-207 point 4 has it for the maintenance state. An application that
+   reads one writes
+   `consoleLogger({ format: process.env.LOG_FORMAT === 'text' ? 'text' : 'json' })`.
+
+```ts
+// Before: off a terminal, the default logger writes JSON, and an
+// application that wants text rewrites the kernel's formatter.
+export default defineApp({ logger: myReadableLogger, ... })
+// Dec 15 16:13:54 {"level":"warn","time":1797351234571,"name":"ultimabase","msg":"…"}
+
+// After
+import { consoleLogger, defineApp } from 'ultimabase'
+export default defineApp({ logger: consoleLogger({ format: 'text' }), ... })
+// Dec 15 16:13:54 16:13:54 WARN  [ultimabase] The change feed lost its connection: …
+```
+
+Why: issue #464. A platform's log viewer that shows raw text and parses no
+JSON, as a PaaS console, gets one escaped JSON line per entry, a stack
+inside a string and a `time` the viewer already stamps. The readable format
+lives in the kernel; an application could not reach it.
+
+Rejected:
+
+- `ULTIMABASE_LOG_FORMAT`, as the issue proposed: an environment variable
+  the kernel reads is a second way to configure it, which D-207 point 4
+  rejects; one line of the application reads it if it wants.
+- Text as the default off a terminal: log collectors read JSON (D-58).
+- `bindings` as `consoleLogger`'s argument, as the kernel had it: `child`
+  already adds them, and one argument stays free for options.
+- Leaving out the time in `text`: a terminal needs it, and the platform's
+  stamp is not always there.

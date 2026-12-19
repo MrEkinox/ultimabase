@@ -1,6 +1,6 @@
 // The logger the kernel writes to when the application gives none (D-58,
 // D-88, D-93): a readable line in a terminal, one JSON line with pino's
-// fields everywhere else.
+// fields everywhere else, unless the application chooses (D-455).
 import { inspect, styleText } from 'node:util'
 import type { Logger } from './app-options.ts'
 
@@ -78,7 +78,10 @@ function readable(
 	)
 }
 
-export function consoleLogger(bindings: object = {}): Logger {
+/** The format a `consoleLogger` writes in, on every stream (D-455). */
+type Format = 'text' | 'json'
+
+function logger(format: Format | undefined, bindings: object): Logger {
 	const log =
 		(level: Level) =>
 		(first: string | object, message?: string): void => {
@@ -89,16 +92,26 @@ export function consoleLogger(bindings: object = {}): Logger {
 			const msg = typeof first === 'string' ? first : message
 			// console.info writes to stdout, console.warn and console.error to stderr.
 			const stream = level === 'info' ? process.stdout : process.stderr
+			const text = format === undefined ? stream.isTTY : format === 'text'
 			console[level](
-				stream.isTTY
-					? readable(level, fields, msg, stream)
-					: json(level, fields, msg),
+				text ? readable(level, fields, msg, stream) : json(level, fields, msg),
 			)
 		}
 	return {
 		info: log('info'),
 		warn: log('warn'),
 		error: log('error'),
-		child: (more) => consoleLogger({ ...bindings, ...more }),
+		child: (more) => logger(format, { ...bindings, ...more }),
 	}
+}
+
+/**
+ * The logger the kernel writes to without a `logger`: `format: 'text'` writes
+ * a readable line, `'json'` one JSON line; without it, text in a terminal and
+ * JSON elsewhere (D-93, D-455).
+ */
+export function consoleLogger(
+	options: { readonly format?: Format } = {},
+): Logger {
+	return logger(options.format, {})
 }

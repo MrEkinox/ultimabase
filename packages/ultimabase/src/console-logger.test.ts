@@ -71,7 +71,7 @@ describe('consoleLogger', () => {
 	})
 
 	it("adds a child's bindings to its parent's", () => {
-		consoleLogger({ app: 'a' }).child({ request: 'r' }).info('Done.')
+		consoleLogger().child({ app: 'a' }).child({ request: 'r' }).info('Done.')
 		expect(entries('info')).toEqual([
 			containing({ app: 'a', request: 'r', msg: 'Done.' }),
 		])
@@ -170,6 +170,42 @@ describe('consoleLogger in a terminal', () => {
 			expect.stringMatching(
 				new RegExp(String.raw`^${time} WARN  Careful\.$`, 'u'),
 			),
+		])
+	})
+})
+
+describe('a format chosen in code (D-455)', () => {
+	it('writes text off a terminal, without colors, in a child too', () => {
+		terminal(false)
+		vi.stubEnv('FORCE_COLOR', undefined)
+		const logger = consoleLogger({ format: 'text' }).child({ name: 'feed' })
+		logger.info('Listening.')
+		logger.warn({ tries: 2 }, 'Lost.')
+		expect(lines.info.mock.calls[0]?.[0]).toMatch(
+			new RegExp(String.raw`^${time} INFO  \[feed\] Listening\.$`, 'u'),
+		)
+		expect(lines.warn.mock.calls[0]?.[0]).toMatch(
+			new RegExp(String.raw`^${time} WARN  \[feed\] Lost\. tries=2$`, 'u'),
+		)
+	})
+
+	it('writes JSON in a terminal, in a child too', () => {
+		terminal(true)
+		consoleLogger({ format: 'json' }).child({ name: 'feed' }).error('Down.')
+		expect(entries('error')).toEqual([
+			{ level: 'error', time: aTime, name: 'feed', msg: 'Down.' },
+		])
+	})
+
+	it('keeps the rule of each stream without a format', () => {
+		terminal(false, true)
+		consoleLogger({}).child({ name: 'feed' }).info('Started.')
+		consoleLogger({}).warn('Careful.')
+		expect(entries('info')).toEqual([
+			{ level: 'info', time: aTime, name: 'feed', msg: 'Started.' },
+		])
+		expect(written('warn')).toEqual([
+			expect.stringMatching(/ WARN  Careful\.$/u),
 		])
 	})
 })
