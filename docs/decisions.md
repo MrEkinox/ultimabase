@@ -27883,6 +27883,8 @@ Rejected:
 
 ## D-457: `@ultimabase/revenuecat`, store purchases tracked through RevenueCat
 
+Amended by D-465.
+
 Choice: an official plugin keeps an application's subscriptions, purchases
 and credits in step with RevenueCat, for purchases made in the App Store,
 Google Play and RevenueCat's Web Billing, as `@ultimabase/stripe` does for
@@ -27954,6 +27956,8 @@ revenueCatPlugin({
 ```
 
 ## D-458: RevenueCat's catalog in code names the stores' product ids
+
+Amended by D-465.
 
 Choice: an application declares what it sells as for Stripe (D-372), but
 names the products it created in the stores and in RevenueCat, since the
@@ -28061,6 +28065,8 @@ await checkRevenueCatCatalog({
 
 ## D-459: RevenueCat's billing models: one row per subscription and per purchase
 
+Amended by D-465.
+
 Choice: the application's own models hold what a payer bought, built and
 protected as in D-373 points 1, 3 and 4, with the fields RevenueCat has.
 
@@ -28120,6 +28126,8 @@ export const PackSubscription = defineSubscription({
 
 ## D-460: RevenueCat's sync reads a customer back, and catches up per customer
 
+Amended by D-465.
+
 Choice: like Stripe's (D-375), the sync holds no lock across RevenueCat and
 writes what RevenueCat holds; unlike Stripe, RevenueCat has no feed of all
 changes, so recovery reads known customers one by one.
@@ -28167,6 +28175,8 @@ export const syncPurchases = defineFunction({
 ```
 
 ## D-461: RevenueCat's calls carry Stripe's names
+
+Amended by D-465.
 
 Choice: the plugin's calls are what RevenueCat's API lets a server do, named
 as `stripe`'s calls (D-371, D-373) where they do the same, so that an
@@ -28379,3 +28389,80 @@ import { defineBalance } from '@ultimabase/stripe'
 import { creditsPlugin, defineBalance } from '@ultimabase/credits'
 defineApp({ plugins: [creditsPlugin()], models: [User, Balance, History] })
 ```
+
+## D-465: How the RevenueCat plugin reads events, amounts and credits
+
+Choice: the internal details D-457 to D-461 leave open, and the points of theirs
+that the code shows wrong or impossible.
+
+1. The plugin's codes answer as every application code does (D-72): 400
+   through a function, as Stripe's `NOT_SUBSCRIBED`; only the webhook
+   answers 503 itself without keys. D-457 point 2's 503 and D-461 point 2's
+   409 are the statuses a caller sees from the webhook and from no
+   function.
+2. The catalog a client reads (D-458 point 8) gives each product its key,
+   and each price its ids and what it `gives`, without entitlements: they
+   live in RevenueCat, which nothing reads at start (D-458 point 5).
+3. An application's RevenueCat billing models have one payer model, as
+   Stripe's (D-373); start refuses two. `RevenueCatCustomer` holds one row
+   per payer: its id, the sync's counters (D-375), when it last synced,
+   when its next period ends, and the id of the newest event read in each
+   environment.
+4. A customer's sync reads its subscriptions and purchases whole, and its
+   events newest first down to the newest one it already read, in each
+   environment. An event already read is never read again, so a long
+   customer's history costs its first sync only.
+5. A row's `amount` and `currency` come from the payment's event, so they
+   are null until it is read (D-459 point 3). A subscription's are the
+   event whose transaction is the subscription's
+   `store_subscription_identifier`, else the newest payment of the same
+   store product in the same store and environment; a purchase's are the
+   event whose transaction is its `store_purchase_identifier`. A row keeps
+   its amount when a sync reads no newer payment. The amount is
+   `price_in_purchased_currency` in the currency's smallest unit, by its
+   number of decimals (`JPY` has none).
+6. Credits (D-460 point 2): a purchase gives its product's credits, times
+   its quantity, keyed by `store_purchase_identifier`, and is lost once its
+   status is `refunded`. A subscription's period gives its price's credits
+   on an `INITIAL_PURCHASE`, `RENEWAL` or `PRODUCT_CHANGE` event of a
+   positive price outside a trial, keyed by the event's `transaction_id`; a
+   `CANCELLATION` of reason `CUSTOMER_SUPPORT` with a negative price takes
+   that transaction's back.
+7. The webhook stores with an event the App User IDs it names
+   (`app_user_id`, `original_app_user_id`, `aliases`, `transferred_from`,
+   `transferred_to`), anonymous ones left out, and its job syncs each that
+   is a known payer. A transfer moves the subscription and purchase rows
+   to the payer RevenueCat now lists; a row RevenueCat no longer lists for
+   a payer whose sync reads it is ended (`givesAccess` false,
+   `status` `expired`). Credits a payment gave stay with the payer they
+   were given to.
+8. A record product id (`prod…`) maps to its store id through `/products`,
+   read once per process and again when an id is unknown; an event already
+   names the store id. A customer RevenueCat does not know (404) has no
+   rows.
+9. A subscription row's `storeProduct` is optional (D-459 point 3): an
+   entitlement `revenueCat.grantEntitlement` gives is a subscription of
+   store `promotional` with no product, so its row has no `product`,
+   `price`, `storeProduct` nor amount.
+10. `revenueCat.cancelAtPeriodEnd(payer, { subscription? })` takes
+    `stripe.cancelAtPeriodEnd`'s arguments, which D-461 point 2 and its
+    example misquote: the payer first, then the options. As Stripe's, a
+    payer with nothing renewing changes nothing, instead of D-461's
+    `NOT_SUBSCRIBED`. A renewing App Store subscription among those it
+    would end throws `NOT_CANCELABLE` before any is canceled, so a call
+    never ends half of them.
+
+Why: the fields and events RevenueCat's API v2 returns, read in the
+sandbox: a subscription's `store_subscription_identifier` is its latest
+transaction, which its payment's event names; a refund is a negative
+cancellation; a purchase's identifier is its event's transaction. A grant
+read back in the sandbox has `product_id` null. An application moving
+from Stripe keeps its cancel call as it is.
+
+Rejected:
+
+- Reading every event at each sync: a five-year subscriber has more than
+  a hundred, read at every renewal.
+- Amounts from `revenue_in_usd`: not what the payer paid (D-459).
+- A `model` field on `RevenueCatCustomer`, as Stripe's: one payer model
+  needs none.
