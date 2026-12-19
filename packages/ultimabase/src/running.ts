@@ -112,5 +112,5 @@ export function current(): Running | undefined {
  * routes requested on their own, the console's.
  */
 export function appLogger(): Logger {
-	return running?.appLogger ?? consoleLogger({ name: 'app' })
+	return running?.appLogger ?? consoleLogger().child({ name: 'app' })
 }

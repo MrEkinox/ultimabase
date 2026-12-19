@@ -34,6 +34,14 @@ const Prefs = z.object({
 	labels: z.object({ 'odd-key': z.string() }).optional(),
 })
 
+// Its note is required, null when empty (#468).
+const Delivery = z.object({
+	street: z.string(),
+	note: z.string().nullable(),
+	door: z.object({ code: z.string().nullable() }).optional(),
+	floor: z.int().optional(),
+})
+
 const Profile = defineModel({
 	name: 'Profile',
 	use: [graphql()],
@@ -47,6 +55,7 @@ const Profile = defineModel({
 		team: f.one(() => Team, { optional: true }),
 		// One-sided: no relation of `Team` names it (D-237).
 		sponsor: f.one(() => Team, { optional: true }),
+		delivery: f.json({ optional: true, validate: Delivery }),
 	}),
 }).with({ access: allow.readOnly })
 
@@ -404,6 +413,39 @@ describe('a typed json field', () => {
 			'2026-04-01T00:00:00Z',
 			'2026-03-01T00:00:00Z',
 		])
+	})
+
+	it('reads a required key left out as null, a null as left out where null is refused (#375, #468)', async () => {
+		expect(typeOf('ProfileDeliveryInput')).toContain('  note: String\n')
+		const delivery = '{ street: "1 rue des Lilas", door: {}, floor: null }'
+		const created = await post(
+			url,
+			`mutation { createProfile(data: { name: "e", prefs: { theme: dark }, maybe: { a: 1 }, delivery: ${delivery} }) { id } }`,
+			undefined,
+			asMaster,
+		)
+		expect(created.errors).toBeUndefined()
+		const [stored] = await Profile.findMany(
+			{ where: { name: 'e' } },
+			{ as: master },
+		)
+		expect(stored?.delivery).toStrictEqual({
+			street: '1 rue des Lilas',
+			note: null,
+			door: { code: null },
+		})
+		const updated = await post(
+			url,
+			`mutation($id: ID!) { updateProfile(where: { id: $id }, data: { delivery: { street: "2" } }) { id } }`,
+			{ id: stored?.id },
+			asMaster,
+		)
+		expect(updated.errors).toBeUndefined()
+		const [changed] = await Profile.findMany(
+			{ where: { name: 'e' } },
+			{ as: master },
+		)
+		expect(changed?.delivery).toStrictEqual({ street: '2', note: null })
 	})
 
 	it('refuses a value its schema refuses', async () => {

@@ -405,7 +405,10 @@ Master: the transports leave it out of their schema, as `cost` is above.
 - `unique: true` refuses two rows with the same values.
 - `mode: 'insensitive'` with it compares their strings and enums regardless of
   case: `DESK` clashes with `Desk` on the same release day.
-- `where` with it compares only the rows the filter keeps.
+- `where` with it compares only the rows the filter keeps. Such an index is
+  a target when its `where` holds no `{ not }`: name its fields and repeat its
+  filter, as in `{ title: 'Draft', deletedAt: null }` (see
+  [soft delete](/docs/next/soft-delete#unique-values)).
 - `nulls: 'equal'` with it compares missing values too.
 - `contains: true` makes `contains` and `mode: 'insensitive'` fast on one
   string field.
@@ -497,7 +500,14 @@ kernel sets.` at start.
   relation or kernel field. It takes a value, `null`, `{ equals }` or
   `{ not }`, and the keys all hold.
 - `{ not: 'x' }` leaves out the rows that are `null`.
-- A partial index is no target of `findUnique`, `update` or `upsert`.
+- A partial unique index is a target of `findUnique`, `update`, `delete`,
+  `upsert`, `connect`, `connectOrCreate` and a cursor on the server, when its
+  `where` holds no `{ not }`. The target names its fields and repeats its
+  filter, flat: a `one` by its id, a filter's `{ equals: v }` as `v`, its `null`
+  as `null`. GraphQL and REST do not take it yet.
+- The create of an `upsert` or a `connectOrCreate` that targets a partial index
+  takes its filter's values for the fields it leaves out. Another value is
+  `INVALID_QUERY` at that field of `create`.
 - A `defineEnum` name is a GraphQL name, letters, digits and `_`, not starting
   with `__`; another name throws when the module loads.
 

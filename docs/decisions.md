@@ -3184,6 +3184,8 @@ few lines.
 
 ## D-93: The default logger is readable in a terminal
 
+Amended by D-455.
+
 Choice: amends D-58. Without a `logger`, the kernel's console logger writes a
 readable line when the stream it writes to is a terminal (`isTTY`; stdout
 for `info`, stderr for `warn` and `error`), and the JSON lines of D-58
@@ -14334,6 +14336,8 @@ access: {
 		),
 
 ## D-215: Partial unique indexes
+
+Amended by D-454.
 
 Choice: amends D-52.
 
@@ -26529,7 +26533,7 @@ next    /docs/next
 
 ## D-437: A unique target takes filters next to it
 
-Amended by D-439.
+Amended by D-439, D-454.
 
 Choice: amends D-52.
 
@@ -27671,6 +27675,153 @@ Rejected:
   virtuals have.
 - Guessing which virtuals query the database: what a row holds would
   depend on the body of `run`.
+
+## D-454: A partial unique index is a target when its where says so
+
+Choice: amends D-215 point 4 and D-437 point 4.
+
+1. A partial unique index (D-215) whose filter holds no `{ not }` is a
+   unique target. A `where` names it with a value for each of its fields
+   and, next to them, each field of its filter with the filter's value:
+   `{ author: authorId, status: 'open' }` for
+   `{ fields: ['author'], unique: true, where: { status: 'open' } }`.
+   A `one` field takes its target's id, as in every unique target (D-52).
+   A filter field whose value is `null` is written `null`:
+   `{ person: id, leftAt: null }`. Another value, or a field of the
+   filter left out, names no target.
+2. It targets wherever a unique index does: `findUnique`, `update`,
+   `delete`, `upsert`, `connect`, `connectOrCreate`, `cursor` and a live
+   row, with D-437's filters next to it where those take filters. The
+   read and the write keep its filter.
+3. The `create` of an `upsert` or a `connectOrCreate` that targets it
+   takes the filter's values: a field of the filter it leaves out gets
+   the filter's value, and one it gives another value is refused with
+   `INVALID_QUERY` at `create.<field>`. It does not take the index's own
+   fields, as for other targets. Its type does not change: a field of the
+   filter that is required and has no default is still written there.
+4. Two creates that race on it are settled as for other unique targets
+   (D-417): the later one runs again and finds the row.
+5. The transports do not change: GraphQL's `<Model>WhereUniqueInput` and
+   REST's routes and nested writes still name complete unique targets
+   only. A later decision may add partial ones, the same in both (D-129).
+
+Why: issue #470. An application keeps one open ticket per author and
+attaches each complaint to it, creating it when there is none. Without a
+target, it took a `findFirst` then a `create`, in a serializable
+transaction, so that two complaints at the same moment share their
+ticket. D-215 said a partial index names no single row: true of its
+fields alone, but its fields together with its filter's values name at
+most one row, which the database holds unique.
+
+Rejected:
+
+- An index whose filter holds `{ not }` as a target: `{ status: { not:
+'archived' } }` is not a value to repeat in the `where`, nor one a
+  `create` can take.
+- A target by the index's fields alone, the filter added unsaid: the same
+  `where` would name a row by a complete index on those fields and by a
+  partial one, and a reader of the call could not tell which rows it sees.
+- `author: { id }` in the target, as the issue wrote: every other unique
+  target names a `one` by its id.
+- Filling the create with the index's own fields: no other target does,
+  and a create that names its `one` by `connect` would get it twice.
+- A `create` type that leaves out the filter's fields when the `where`
+  names a partial index: its type would depend on which target the `where`
+  names, for a field that is then written once more, with the same value.
+- The transports now: their unique inputs would change shape (D-437).
+
+Example, before and after:
+
+```ts
+export const Ticket = defineModel({
+	name: 'Ticket',
+	fields: (f) => ({
+		author: f.one(() => User, { optional: true, onDelete: 'setNull' }),
+		status: f.enumOf(TicketStatus, { default: 'open' }),
+		complaints: f.many(() => Complaint, { inverse: 'ticket' }),
+	}),
+	indexes: [{ fields: ['author'], unique: true, where: { status: 'open' } }],
+})
+
+// Before: two calls in a serializable transaction.
+const open =
+	(await Ticket.findFirst(
+		{ where: { author: { is: { id: authorId } }, status: 'open' } },
+		asMaster,
+	)) ??
+	(await Ticket.create(
+		{ data: { author: { connect: { id: authorId } } } },
+		asMaster,
+	))
+await Complaint.create(
+	{ data: { ...complaint, ticket: { connect: { id: open.id } } } },
+	asMaster,
+)
+
+// After: one write; the ticket created is open.
+await Complaint.create(
+	{
+		data: {
+			...complaint,
+			ticket: {
+				connectOrCreate: {
+					where: { author: authorId, status: 'open' },
+					create: { author: { connect: { id: authorId } } },
+				},
+			},
+		},
+	},
+	asMaster,
+)
+```
+
+## D-455: The default logger's format, chosen in code
+
+Choice: amends D-93.
+
+1. `ultimabase` exports `consoleLogger(options?)`, the logger the kernel
+   writes to without a `logger`. `format: 'text'` writes D-93's readable
+   line on every stream, `format: 'json'` the JSON line of D-58 on every
+   stream. Without `format`, each stream keeps D-93's rule: text in a
+   terminal, JSON elsewhere.
+2. Off a terminal, `text` has no colors: `util.styleText` drops them for a
+   stream that shows none, as D-93 says. `NO_COLOR` and `FORCE_COLOR` keep
+   their meaning.
+3. Bindings are added with `child`, as on any logger:
+   `consoleLogger({ format: 'text' }).child({ name: 'billing' })`. A child
+   keeps its parent's format.
+4. No environment variable chooses the format: the application passes it,
+   as D-207 point 4 has it for the maintenance state. An application that
+   reads one writes
+   `consoleLogger({ format: process.env.LOG_FORMAT === 'text' ? 'text' : 'json' })`.
+
+```ts
+// Before: off a terminal, the default logger writes JSON, and an
+// application that wants text rewrites the kernel's formatter.
+export default defineApp({ logger: myReadableLogger, ... })
+// Dec 15 16:13:54 {"level":"warn","time":1797351234571,"name":"ultimabase","msg":"…"}
+
+// After
+import { consoleLogger, defineApp } from 'ultimabase'
+export default defineApp({ logger: consoleLogger({ format: 'text' }), ... })
+// Dec 15 16:13:54 16:13:54 WARN  [ultimabase] The change feed lost its connection: …
+```
+
+Why: issue #464. A platform's log viewer that shows raw text and parses no
+JSON, as a PaaS console, gets one escaped JSON line per entry, a stack
+inside a string and a `time` the viewer already stamps. The readable format
+lives in the kernel; an application could not reach it.
+
+Rejected:
+
+- `ULTIMABASE_LOG_FORMAT`, as the issue proposed: an environment variable
+  the kernel reads is a second way to configure it, which D-207 point 4
+  rejects; one line of the application reads it if it wants.
+- Text as the default off a terminal: log collectors read JSON (D-58).
+- `bindings` as `consoleLogger`'s argument, as the kernel had it: `child`
+  already adds them, and one argument stays free for options.
+- Leaving out the time in `text`: a terminal needs it, and the platform's
+  stamp is not always there.
 
 ## D-456: A virtual's `needs` takes a count, exists or aggregate view
 

@@ -75,6 +75,17 @@ const mark = defineFunction({
 	output: z.object({ seen: z.unknown(), keys: z.array(z.string()) }),
 	run: ({ input }) => ({ seen: input, keys: Object.keys(input) }),
 }).with({ access: allow.public })
+// Its keys are required, null when empty (#468).
+const sign = defineFunction({
+	name: 'sign',
+	input: z.object({
+		by: z.string().nullable(),
+		to: z.object({ zip: z.string().nullable() }),
+		cc: z.array(z.object({ zip: z.string().nullable() })),
+	}),
+	output: z.object({ seen: z.unknown() }),
+	run: ({ input }) => ({ seen: input }),
+}).with({ access: allow.public })
 // The same, in an input that is no object, so one argument.
 const tags = defineFunction({
 	name: 'tags',
@@ -437,6 +448,16 @@ describe('calls', () => {
 		// An argument left out is no key of the input, as a null read so.
 		const keys = await send('mutation { mark(note: "n", at: null) { keys } }')
 		expect(keys).toEqual({ data: { mark: { keys: ['times', 'note'] } } })
+	})
+
+	it('reads a required key left out as null where it may be null (#468)', async () => {
+		const { send } = await serving({}, [sign])
+		const sent = await send('mutation { sign(to: {}, cc: [{}]) { seen } }')
+		expect(sent).toEqual({
+			data: {
+				sign: { seen: { by: null, to: { zip: null }, cc: [{ zip: null }] } },
+			},
+		})
 	})
 
 	it('takes any other input as one argument, and returns true without an output', async () => {

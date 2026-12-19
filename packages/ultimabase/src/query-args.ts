@@ -4,6 +4,7 @@ import type { Filter, Nested } from './adapter.ts'
 import { and } from './access.ts'
 import { InvalidQuery } from './errors.ts'
 import { oneOfArgs } from './one-of-read.ts'
+import { partialOf, plain, targetNames } from './partial-target.ts'
 import { concealed } from './one-sided.ts'
 import type { ModelInfo } from './schema.ts'
 import type { VirtualInfo } from './schema-virtuals.ts'
@@ -67,31 +68,6 @@ export function integer(value: unknown, path: string, least?: number): number {
 	return value
 }
 
-/** A value a unique target names: no `null`, no object (D-52). */
-const plain = (value: unknown): boolean => value !== null && !isObject(value)
-
-/**
- * The fields of the unique target `where` names: exactly them, or with
- * `filtered` the first unique set whose values are all plain, `id` first,
- * next to other filters (D-437).
- */
-export function targetNames(
-	model: ModelInfo,
-	where: unknown,
-	filtered = false,
-): readonly string[] | undefined {
-	const named = new Set(
-		Object.entries(isObject(where) ? where : {})
-			.filter(([, value]) => value !== undefined && (!filtered || plain(value)))
-			.map(([key]) => key),
-	)
-	return model.uniques.find(
-		(fields) =>
-			fields.every((field) => named.has(field)) &&
-			(filtered || fields.length === named.size),
-	)
-}
-
 /**
  * A unique target (D-52): exactly `id`, a unique field or a unique index;
  * with `filtered`, other filters next to it (D-437).
@@ -116,9 +92,10 @@ export function uniqueWhere(
 		)
 	}
 	const filter: { [field: string]: unknown } = {}
+	const fixed = partialOf(model, where, filtered)?.where
 	for (const [key, value] of given) {
 		const at = `${path}.${key}`
-		if (!names.includes(key)) filter[key] = value
+		if (!names.includes(key) || fixed?.has(key)) filter[key] = value
 		else if (!plain(value)) throw new InvalidQuery(at, `${at} must be a value.`)
 		else {
 			const field = model.fields.get(key)
