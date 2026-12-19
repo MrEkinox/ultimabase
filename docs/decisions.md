@@ -27978,8 +27978,23 @@ plugin cannot create them.
 4. Start refuses one id in two products or two prices, as D-372 point 5
    refuses two keys.
 5. Nothing is applied at RevenueCat and nothing is read at start: no
-   network call delays or fails a start. The daily job (D-460 point 6) logs
-   each product of the project the catalog does not name.
+   network call delays or fails a start, and a server never stops over the
+   catalog. The application's deploy script runs
+   `checkRevenueCatCatalog({ projectId, secret, products })`, which needs no
+   running application, prints the differences and throws when the
+   project has an active product the catalog does not name: that deploy
+   stops, and the running servers keep serving. An id the catalog names
+   that the project lacks is printed as a warning only, so that a new id
+   can be deployed before it is created.
+6. The daily job (D-460 point 6) logs the same differences, for a product
+   created between two deploys.
+7. A price change, which the documentation gives step by step:
+   1. add the new id to the price's `ids`, and deploy;
+   2. create the product in the store and in RevenueCat, give it the
+      price's entitlements, and put it in the offering in place of the old
+      one;
+   3. keep the old product active and its id in `ids` as long as a payer
+      holds it.
 
 Why: the stores own their products, so the code can only name them. A
 price change in the App Store or in Web Billing (whose prices cannot be
@@ -27991,8 +28006,12 @@ Rejected:
 - `product` as a free string: every page and rule would compare strings.
 - A sync that refuses an unknown id: a payer who paid would wait for the
   next deploy to get their row.
-- Reading the catalog at start: RevenueCat's configuration API allows 60
-  calls a minute for all servers together.
+- Reading the catalog at start, or refusing to start on a difference: a
+  store charges the payer without the server, so a stopped server stops
+  no payment, only every user's service; a product created before its
+  deploy would stop the next restart; a RevenueCat outage would stop
+  every start; and the configuration API allows 60 calls a minute for all
+  servers together.
 
 Example, before and after:
 
@@ -28019,6 +28038,16 @@ export const gems500 = defineProduct({
 	gives: [gems(500)],
 })
 // A row: { product: 'adventurer', price: 'month', storeProduct: 'adventurer_month_v2' }
+```
+
+```ts
+// scripts/revenuecat-catalog.ts, run by the deploy
+await checkRevenueCatCatalog({
+	projectId,
+	secret,
+	products: [adventurer, gems500],
+})
+// ✖ gems_500_v2 is active in RevenueCat and in no product of the catalog
 ```
 
 ## D-459: RevenueCat's billing models: one row per subscription and per purchase
@@ -28209,6 +28238,8 @@ at once, the web on Stripe and its apps on RevenueCat, with one balance.
    point 4.
 5. With both plugins, each keeps its own subscription and purchase models;
    the application reads both, as a payer may subscribe on either.
+6. The pages of both plugins explain the use of one plugin, of both, and
+   the move from one to the other, in each direction.
 
 Why: a payer who buys gems on the web and in the app has one balance, not
 one per payment provider; a copy of the ledger in each plugin would split
