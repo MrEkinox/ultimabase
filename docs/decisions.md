@@ -27913,7 +27913,8 @@ Stripe (D-371).
 5. Its jobs are named `revenuecat.*`; its own models (D-110) are
    `RevenueCatEvent` and `RevenueCatCustomer`.
 6. Its public codes are `PAYMENT_UNAVAILABLE`, `NOT_SUBSCRIBED`,
-   `NOT_CANCELABLE` (D-461) and `NOT_ENOUGH_CREDITS` (D-462).
+   `NOT_CANCELABLE` (D-461) and `NOT_ENOUGH_CREDITS` (D-462), the same codes
+   as Stripe's where they mean the same.
 7. `@ultimabase/revenuecat/testing` exports a fake RevenueCat in memory,
    which `yarn validate` uses; no test there reaches RevenueCat.
 
@@ -28123,25 +28124,32 @@ export const syncPurchases = defineFunction({
 }).with({ access: signedIn })
 ```
 
-## D-461: RevenueCat's calls: management, cancel, entitlements, deletion
+## D-461: RevenueCat's calls carry Stripe's names
 
-Choice: the plugin's calls are what RevenueCat's API lets a server do.
+Choice: the plugin's calls are what RevenueCat's API lets a server do, named
+as `stripe`'s calls (D-371, D-373) where they do the same, so that an
+application moves from one plugin to the other by its imports.
 
-1. `revenueCat.managementUrl({ payer, subscription? })` returns where the
-   payer manages a subscription: a single-use Web Billing link, the store's
-   page, or null. It is never stored.
-2. `revenueCat.cancel({ payer, subscription? })` stops a Web Billing or
-   Google Play subscription at its period's end; an App Store one throws
-   `NOT_CANCELABLE` (409), since only the payer can cancel it. Without a
-   live subscription it throws `NOT_SUBSCRIBED` (409).
-3. `revenueCat.grantEntitlement({ payer, entitlement, until })` and
+1. `revenueCat.portal({ payer, subscription? })` returns where the payer
+   manages a subscription: a single-use Web Billing link, the store's page,
+   or null. It is never stored.
+2. `revenueCat.cancelAtPeriodEnd({ payer, subscription? })` stops a Web
+   Billing or Google Play subscription at its period's end; an App Store
+   one throws `NOT_CANCELABLE` (409), since only the payer can cancel it.
+   Without a live subscription it throws `NOT_SUBSCRIBED` (409).
+3. `revenueCat.sync(payer)` (D-460 point 5) plays the part of
+   `stripe.syncCheckout`, without a session, which RevenueCat has not.
+4. `revenueCat.spend` and `revenueCat.grant` are `stripe.spend` and
+   `stripe.grant` (D-462).
+5. `revenueCat.grantEntitlement({ payer, entitlement, until })` and
    `revenueCat.revokeEntitlement({ payer, entitlement })` give or take
    access without a payment, through RevenueCat's promotional
-   entitlements.
-4. Deleting a payer cancels what can be canceled, then deletes its
+   entitlements; Stripe has no such call.
+6. There is no `checkout`: a store takes the payment (D-457 point 3).
+7. Deleting a payer cancels what can be canceled, then deletes its
    RevenueCat customer; a live App Store subscription is logged as a
    warning, since the payer is still billed by Apple.
-5. No refund call: RevenueCat refunds only Web Billing's last payment by
+8. No refund call: RevenueCat refunds only Web Billing's last payment by
    API, and the stores refund themselves; the sync reads every refund.
 
 Why: the same calls an application has with Stripe where RevenueCat allows
@@ -28149,61 +28157,87 @@ them, with named errors where a store refuses.
 
 Rejected:
 
+- `managementUrl` and `cancel`, RevenueCat's own words: an application
+  moving from Stripe would rename its calls for no change in meaning.
 - `refund` for Web Billing only: a call that fails on two stores of three.
 - Keeping the customer when its payer is deleted: its purchases name a
   person who asked to be forgotten.
 
-Example:
+Example, before and after:
 
 ```ts
-const url = await revenueCat.managementUrl({ payer: user })
-await revenueCat.grantEntitlement({
-	payer: user,
-	entitlement: 'adventurer',
-	until,
-})
+// Before: Stripe
+import { stripe } from '@ultimabase/stripe'
+const url = await stripe.portal({ payer: user })
+await stripe.cancelAtPeriodEnd({ payer: user })
 ```
 
-## D-462: Credits are kept by `@ultimabase/credits`, shared by both payment plugins
+```ts
+// After: RevenueCat
+import { revenueCat } from '@ultimabase/revenuecat'
+const url = await revenueCat.portal({ payer: user })
+await revenueCat.cancelAtPeriodEnd({ payer: user })
+```
+
+Moving an application's Stripe subscribers to RevenueCat needs no call of
+its own; the documentation gives the steps: for each live Stripe
+subscription, `revenueCat.grantEntitlement` until its `currentPeriodEnd`,
+then `stripe.cancelAtPeriodEnd`. The payer keeps access, is billed once,
+and subscribes again in the application when the period ends.
+
+## D-462: One credits ledger, shared by the Stripe and RevenueCat plugins
 
 Choice: revisits D-374's rejected "credits plugin of its own": a second
-payment plugin is the use it lacked.
+payment plugin is the use it lacked. An application may run both plugins
+at once, the web on Stripe and its apps on RevenueCat, with one balance.
 
-1. `@ultimabase/credits` exports `defineCredit`, `defineBalance`,
-   `defineCreditHistory`, and `credits.spend` and `credits.grant`, with
-   the behaviour of D-374 and D-377 points 1 to 3, and the balance check
-   of D-379 point 2.
-2. `@ultimabase/stripe` re-exports them, and keeps `stripe.spend` and
-   `stripe.grant`: no application changes.
-3. A payment plugin gives a payment's credits through it, once per payment
-   id, and takes them back on a refund (D-374 point 3).
+1. An internal package, `@ultimabase/credits`, holds `defineCredit`,
+   `defineBalance`, `defineCreditHistory`, `spend` and `grant`, with the
+   behaviour of D-374 and D-377 points 1 to 3, and the balance check of
+   D-379 point 2. Both plugins depend on it.
+2. Each plugin exports them unchanged: `defineCredit`, `defineBalance` and
+   `defineCreditHistory` from either package are the same functions, and
+   `stripe.spend` is `revenueCat.spend`. An application imports them from
+   the plugin it uses; with both, from either, and one balance and one
+   history hold both plugins' moves.
+3. A payment plugin gives a payment's credits through the ledger, once per
+   payment, keyed by the payment's id where the money was taken: a Stripe
+   payment that RevenueCat also tracks (its Stripe integration) gives its
+   credits once, whichever plugin reads it first.
 4. RevenueCat's subscription price gives its credits for each paid period,
-   at its first payment and each renewal, never during a trial.
+   at its first payment and each renewal, never during a trial, as D-377
+   point 4.
+5. With both plugins, each keeps its own subscription and purchase models;
+   the application reads both, as a payer may subscribe on either.
 
-Why: an application that sells on the web through Stripe and in its apps
-through RevenueCat has one balance of gems, not one per payment provider; a
-copy of the ledger in each plugin would split it, and doubles the code that
-moves money.
+Why: a payer who buys gems on the web and in the app has one balance, not
+one per payment provider; a copy of the ledger in each plugin would split
+it, and doubles the code that moves money.
 
 Rejected:
 
 - A copy of the ledger in `@ultimabase/revenuecat`: two balances, and the
   same rules written twice.
+- `credits.spend` imported from `@ultimabase/credits` by the application:
+  a third name for one call, and an import to change when moving from
+  Stripe.
+- One subscription model fed by both plugins: two sources writing one row,
+  each with fields the other lacks.
 - RevenueCat's virtual currencies: each spend a network call under a limit
   shared by all servers, outside the application's transaction.
 
-Example:
+Example, before and after:
 
 ```ts
-// Before: credits only with Stripe
+// Before: Stripe only
 import { defineBalance, defineCredit, stripe } from '@ultimabase/stripe'
 await stripe.spend(user, gems(300), { reason: 'sword' })
 ```
 
 ```ts
-// After: the same ledger for both
-import { credits, defineBalance, defineCredit } from '@ultimabase/credits'
-await credits.spend(user, gems(300), { reason: 'sword' })
+// After: RevenueCat, the same calls; with both plugins, one balance
+import { defineBalance, defineCredit, revenueCat } from '@ultimabase/revenuecat'
+await revenueCat.spend(user, gems(300), { reason: 'sword' })
 ```
 
 ## D-463: CI runs the RevenueCat sandbox each night and before `main` publishes
