@@ -198,7 +198,7 @@ describe('a payer at RevenueCat', () => {
 		async () => {
 			const ada = await payer('ada')
 			const bob = await payer('bob')
-			await bought(ada, /^MONTHLY\s+Premium/u, cards.pays, 'subscriptions', [
+			await bought(ada, /MONTHLY\s*Premium/u, cards.pays, 'subscriptions', [
 				{ status: 'active' },
 			])
 			await bought(

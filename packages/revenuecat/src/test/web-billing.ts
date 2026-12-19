@@ -40,7 +40,8 @@ export async function buy<T>(
 	const page = await (await browser()).newPage()
 	try {
 		await page.goto(url)
-		await page.getByRole('button', { name }).click()
+		// Its text, as the page shows it: a button's label names only its price.
+		await page.getByRole('button').filter({ hasText: name }).click()
 		const email = page.frameLocator('iframe[title="Secure email input frame"]')
 		await email.locator('input[name="email"]').fill('sandbox-payer@example.com')
 		const form = page.frameLocator('iframe[title="Secure payment input frame"]')
