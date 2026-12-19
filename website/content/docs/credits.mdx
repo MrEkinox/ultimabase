@@ -13,8 +13,10 @@ npm install @ultimabase/credits
 
 The full example, with its tests: [`examples/credits`](https://github.com/MrEkinox/ultimabase/tree/main/examples/credits).
 
-With [Stripe](/docs/next/stripe), a payment gives credits too: the Stripe
-plugin exports the same functions, and needs no `creditsPlugin()`.
+With [Stripe](/docs/next/stripe) or [RevenueCat](/docs/next/revenuecat), a
+payment gives credits too: each plugin exports the same functions, and
+needs no `creditsPlugin()`. With both, one balance and one history hold
+the moves of each.
 
 ## Set it up
 

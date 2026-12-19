@@ -33,6 +33,7 @@
 		"sentry",
 		"credits",
 		"stripe",
+		"revenuecat",
 		"---Transports---",
 		"http",
 		"graphql",

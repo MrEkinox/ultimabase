@@ -3357,7 +3357,7 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@ultimabase/revenuecat@workspace:packages/revenuecat":
+"@ultimabase/revenuecat@workspace:*, @ultimabase/revenuecat@workspace:packages/revenuecat":
   version: 0.0.0-use.local
   resolution: "@ultimabase/revenuecat@workspace:packages/revenuecat"
   dependencies:
@@ -4721,6 +4721,21 @@ __metadata:
     vite: "npm:8.3.7"
     vitest: "npm:5.0.5"
     zod: "npm:4.6.7"
+  languageName: unknown
+  linkType: soft
+
+"example-revenuecat@workspace:examples/revenuecat":
+  version: 0.0.0-use.local
+  resolution: "example-revenuecat@workspace:examples/revenuecat"
+  dependencies:
+    "@ultimabase/auth": "workspace:*"
+    "@ultimabase/http": "workspace:*"
+    "@ultimabase/jobs": "workspace:*"
+    "@ultimabase/revenuecat": "workspace:*"
+    "@ultimabase/testing": "workspace:*"
+    ultimabase: "workspace:*"
+    vite: "npm:8.3.7"
+    vitest: "npm:5.0.5"
   languageName: unknown
   linkType: soft
 
