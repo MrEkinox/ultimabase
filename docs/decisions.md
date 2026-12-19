@@ -28001,7 +28001,7 @@ plugin cannot create them.
    `revenueCat.catalog()` returns it on the server. Each product gives its
    key, and each price its ids, its entitlements and what it `gives`, with
    no amount: the price a payer sees comes from RevenueCat's SDK, which
-   shows the store's price for the payer's country, as the stores require.
+   shows the store's price for the payer's country.
 
 Why: the stores own their products, so the code can only name them. A
 price change in the App Store or in Web Billing (whose prices cannot be
@@ -28012,8 +28012,7 @@ Rejected:
 
 - `product` as a free string: every page and rule would compare strings.
 - Amounts in the catalog: a store sets a price per country, so one amount
-  in code is wrong for most payers, and a store refuses an application that
-  shows a price other than its own.
+  in code is wrong for most payers.
 - A sync that refuses an unknown id: a payer who paid would wait for the
   next deploy to get their row.
 - Reading the catalog at start, or refusing to start on a difference: a
