@@ -1,5 +1,23 @@
 # ultimabase
 
+## 1.4.0
+
+### Minor Changes
+
+- b9faac6: `ultimabase` exports `consoleLogger(options?)`, the logger the kernel writes to without a `logger` (D-455). `consoleLogger({ format: 'text' })` writes the readable line on every stream, for a log viewer that parses no JSON; `format: 'json'` writes JSON on every stream; without `format`, it writes text in a terminal and JSON elsewhere, as before. No environment variable chooses the format: `defineApp({ logger: consoleLogger({ format: 'text' }) })`.
+- 00feecd: A virtual's `needs` takes a count, exists or aggregate view, and `run` receives its value
+  as a `select` reads it: a number, a boolean, or the aggregate's value or `null`. The view
+  is read as the caller and stays out of the row unless the query asks for it; a caller
+  whose field rule hides the view does not see the virtual, and a live read follows the
+  view's rows.
+- f224c8e: A partial unique index whose `where` holds no `{ not }` is a target on the server (D-454): `findUnique`, `update`, `delete`, `upsert`, `connect`, `connectOrCreate` and a cursor take its fields and its filter's values, flat, as `{ author: authorId, status: 'open' }`. The create of an `upsert` or a `connectOrCreate` that targets one takes the filter's values for the fields it leaves out, and refuses another value with `INVALID_QUERY`; a create that races another runs once more, as for any unique index (D-417). GraphQL and REST do not take such a target yet.
+
+### Patch Changes
+
+- cfcf057: `semver` is 7.8.6, which fixes a slow regular expression on long version
+  ranges (GHSA-rfgr-cjwv-66j6). UltimaBase reads only the ranges of plugin
+  manifests, written in the application's code.
+
 ## 1.3.0
 
 ### Minor Changes

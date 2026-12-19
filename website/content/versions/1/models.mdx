@@ -605,7 +605,55 @@ optional), with no extra query, so a rule can compare `record.author.id` with
 the caller:
 
 - The virtual is hidden from a caller who cannot read the relation.
-- A `many` is refused.
+- A `many` or a `one` view is refused.
+
+A [count, exists or aggregate view](/docs/next/relations#how-many-rows-fcount)
+in `needs` gives its value as a `select` reads it: a number, a boolean, the
+aggregate's value or `null`. It is read as the caller, and stays out of the
+row unless the query asks for it:
+
+```ts title="src/shapes.ts"
+// A virtual that reads a count: lazy, since the count is a subquery.
+export const Shelf = defineModel({
+	name: 'Shelf',
+	fields: (f) => ({
+		items: f.many(() => Item, { inverse: 'shelf' }),
+		itemCount: f.count(() => Item, { from: 'items' }),
+		label: f.virtual(z.string(), { needs: ['itemCount'], lazy: true }),
+	}),
+}).with({
+	// A count reads as a number, as a select reads it.
+	virtuals: { label: { run: ({ record }) => `${record.itemCount} items` } },
+})
+
+export const Item = defineModel({
+	name: 'Item',
+	fields: (f) => ({
+		name: f.string(),
+		shelf: f.one(() => Shelf, { onDelete: 'cascade' }),
+	}),
+})
+```
+
+```ts title="src/shapes.test.ts"
+const shelf = await Shelf.create(
+	{ data: { items: { create: [{ name: 'Lamp' }, { name: 'Vase' }] } } },
+	asMaster,
+)
+// The row shows the virtual, not the count it read.
+const read = await Shelf.findUniqueOrThrow(
+	{ where: { id: shelf.id }, select: { label: true } },
+	asMaster,
+)
+expect(read).toStrictEqual({ label: '2 items' })
+```
+
+- Each view is one more subquery. A virtual that is not `lazy` adds it to
+  every read and write without `select`; `lazy: true` keeps it for the reads
+  that name the virtual.
+- The virtual is hidden from a caller whose field rule hides the view.
+- A live read follows the view's rows: a write that changes its value sends
+  the virtual again.
 - A name that is no field of the model fails to compile on the virtual's line,
   with the closest name suggested (`Did you mean '"cover"'?`).
 - `needs` offers no completion, since the model's fields are not known yet
@@ -660,7 +708,10 @@ indexes: [
 - `unique: true` refuses two rows with the same values.
 - `mode: 'insensitive'` with it compares their strings and enums regardless of
   case: `DESK` clashes with `Desk` on the same release day.
-- `where` with it compares only the rows the filter keeps.
+- `where` with it compares only the rows the filter keeps. Such an index is
+  a target when its `where` holds no `{ not }`: name its fields and repeat its
+  filter, as in `{ title: 'Draft', deletedAt: null }` (see
+  [soft delete](/docs/next/soft-delete#unique-values)).
 - `nulls: 'equal'` with it compares missing values too.
 - `contains: true` makes `contains` and `mode: 'insensitive'` fast on one
   string field.
@@ -804,7 +855,14 @@ kernel sets.` at start.
   relation or kernel field. It takes a value, `null`, `{ equals }` or
   `{ not }`, and the keys all hold.
 - `{ not: 'x' }` leaves out the rows that are `null`.
-- A partial index is no target of `findUnique`, `update` or `upsert`.
+- A partial unique index is a target of `findUnique`, `update`, `delete`,
+  `upsert`, `connect`, `connectOrCreate` and a cursor on the server, when its
+  `where` holds no `{ not }`. The target names its fields and repeats its
+  filter, flat: a `one` by its id, a filter's `{ equals: v }` as `v`, its `null`
+  as `null`. GraphQL and REST do not take it yet.
+- The create of an `upsert` or a `connectOrCreate` that targets a partial index
+  takes its filter's values for the fields it leaves out. Another value is
+  `INVALID_QUERY` at that field of `create`.
 - A `defineEnum` name is a GraphQL name, letters, digits and `_`, not starting
   with `__`; another name throws when the module loads.
 
