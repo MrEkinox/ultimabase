@@ -6,6 +6,7 @@
 import { declared, oneOfsOf, run } from '@ultimabase/http/internal'
 import type {
 	GraphQLFieldConfig,
+	GraphQLFieldConfigArgumentMap,
 	GraphQLInputFieldConfigMap,
 	GraphQLNullableInputType,
 } from 'graphql'
@@ -24,6 +25,7 @@ import { back, oneOfData, oneOfInput } from './one-ofs.ts'
 import { deletedType, isMaster, objectType } from './outputs.ts'
 import type { Args, Context, Entry, Registry } from './registry.ts'
 import { as, described, valueType } from './registry.ts'
+import { withoutNulls } from './nulls.ts'
 import { JSONScalar } from './scalars.ts'
 import { selectOf } from './select.ts'
 
@@ -318,20 +320,19 @@ export function mutationFields(registry: Registry, entry: Entry): Fields {
 	const data = (creating: boolean) => ({
 		type: new GraphQLNonNull(dataInput(registry, name, creating)),
 	})
-	const written =
-		(
-			write: (args: Args, select: Args, context: Context) => Promise<unknown>,
-		): GraphQLFieldConfig<unknown, Context, Args>['resolve'] =>
-		async (_, args, context, info) => {
-			const select = selectOf(
-				registry,
-				info,
-				type,
-				info.fieldNodes,
-				isMaster(context),
-			)
-			return run(() => write(args, select, context))
-		}
+	// Its json values as their schemas mean them (#375, #468).
+	const written = (
+		args: GraphQLFieldConfigArgumentMap,
+		write: (args: Args, select: Args, context: Context) => Promise<unknown>,
+	): GraphQLFieldConfig<unknown, Context, Args> => ({
+		type: new GraphQLNonNull(type),
+		args,
+		resolve: async (_, given, context, info) => {
+			const master = isMaster(context)
+			const select = selectOf(registry, info, type, info.fieldNodes, master)
+			return run(() => write(withoutNulls(given, args), select, context))
+		},
+	})
 	const unique = (args: Args): Args =>
 		uniqueWhere(registry, name, objectOf(args['where']))
 	const dataOf = (args: Args): Args =>
@@ -339,13 +340,11 @@ export function mutationFields(registry: Registry, entry: Entry): Fields {
 	// A model without a field is created with no data, and not updated (D-227).
 	const writable = writes(registry, name)
 	const create: Fields = {
-		[`create${name}`]: {
-			type: new GraphQLNonNull(type),
-			args: writable ? { data: data(true) } : {},
-			resolve: written(async (args, select, context) =>
+		[`create${name}`]: written(
+			writable ? { data: data(true) } : {},
+			async (args, select, context) =>
 				queries.create({ data: dataOf(args), select }, as(context)),
-			),
-		},
+		),
 	}
 	const deleted: Fields = {
 		[`delete${name}`]: {
@@ -358,21 +357,18 @@ export function mutationFields(registry: Registry, entry: Entry): Fields {
 	if (!writable) return { ...create, ...deleted }
 	return {
 		...create,
-		[`update${name}`]: {
-			type: new GraphQLNonNull(type),
-			args: { where, data: data(false) },
-			resolve: written(async (args, select, context) =>
+		[`update${name}`]: written(
+			{ where, data: data(false) },
+			async (args, select, context) =>
 				queries.update(
 					{ where: unique(args), data: dataOf(args), select },
 					as(context),
 				),
-			),
-		},
+		),
 		// The row it created or updated, as either branch returns it (D-142).
-		[`upsert${name}`]: {
-			type: new GraphQLNonNull(type),
-			args: { where, create: data(true), update: data(false) },
-			resolve: written(async (args, select, context) => {
+		[`upsert${name}`]: written(
+			{ where, create: data(true), update: data(false) },
+			async (args, select, context) => {
 				const { row } = await entry.exposed.upsert(
 					{
 						where: unique(args),
@@ -383,8 +379,8 @@ export function mutationFields(registry: Registry, entry: Entry): Fields {
 					as(context),
 				)
 				return row
-			}),
-		},
+			},
+		),
 		...deleted,
 	}
 }
