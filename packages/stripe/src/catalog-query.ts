@@ -3,7 +3,7 @@
 // code the deploy script keeps Stripe equal to.
 import type { Enum, ExposedModel, FunctionShape } from 'ultimabase'
 import { allow, defineFunction, Refused } from 'ultimabase'
-import type { CreditAmount } from './credit.ts'
+import type { CreditAmount } from '@ultimabase/credits'
 import type { Kind } from './kinds.ts'
 import { billingModels } from './kinds.ts'
 import type { Every } from './product.ts'

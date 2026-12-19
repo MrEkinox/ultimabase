@@ -22,7 +22,7 @@ import {
 	definePurchase,
 	defineSubscription,
 } from '../billing.ts'
-import { defineCredit } from '../credit.ts'
+import { defineCredit } from '../index.ts'
 import type { StripeOptions } from '../plugin.ts'
 import { stripePayer, stripePlugin } from '../plugin.ts'
 import { defineProduct } from '../product.ts'

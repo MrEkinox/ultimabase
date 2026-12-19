@@ -1,6 +1,8 @@
 // `defineSubscription`, `definePurchase`, `defineBalance` and
 // `defineCreditHistory` (D-373, D-377): the application's own models of what
-// a payer bought and of its credits, which only the plugin writes. Each is an ordinary model with the plugin first in its `use`.
+// a payer bought and of its credits, which only the plugins write. Each is
+// an ordinary model with the plugin first in its `use`; the ledger's are
+// built by `@ultimabase/credits` (D-462).
 import type {
 	Enum,
 	FieldShapes,
@@ -18,11 +20,12 @@ import { billingModels, build, type Kind } from './kinds.ts'
 import type { Stripe } from './plugin.ts'
 import { stripeUse } from './plugin.ts'
 import type {
-	BalanceFields,
-	CreditHistoryFields,
-	PurchaseFields,
-	SubscriptionFields,
-} from './billing-fields.ts'
+	DefineBalance,
+	DefineCreditHistory,
+	LedgerDefiners,
+} from '@ultimabase/credits/internal'
+import { ledgerDefiners } from '@ultimabase/credits/internal'
+import type { PurchaseFields, SubscriptionFields } from './billing-fields.ts'
 import { intervals, statuses } from './billing-fields.ts'
 
 type Uses = readonly ModelUse<string, PluginTypes>[]
@@ -48,10 +51,12 @@ type Typed<K extends string, R extends string> = {
 /** The enum that types a purchase's product (D-387). */
 type TypedOnce<K extends string> = { readonly product?: Enum<K> }
 type Enums = { product?: Enum; price?: Enum }
+/** The models of what a payer bought; the ledger's are `@ultimabase/credits`'s. */
+type Bought = Exclude<Kind, 'balance' | 'history'>
 
 const added = (
 	f: FieldBuilders<never>,
-	kind: Kind,
+	kind: Bought,
 	payer: () => object,
 	typed: Enums,
 ): object => {
@@ -81,41 +86,17 @@ const added = (
 			scheduledAt: f.dateTime(optional),
 		}
 	}
-	if (kind === 'purchase') {
-		return {
-			payer: ref,
-			stripeId: f.string({ unique: true }),
-			product: keyed(typed.product),
-			quantity: f.number({ integer: true }),
-			amount: f.number({ integer: true }),
-			refunded: f.number({ integer: true }),
-			status: f.enumOf(['paid', 'refunded']),
-			paidAt: f.dateTime(),
-			receiptUrl: f.string(optional),
-		}
-	}
-	if (kind === 'history') {
-		return {
-			owner: ref,
-			credit: f.string(),
-			change: f.number({ integer: true }),
-			reason: f.string(),
-			payment: f.string(optional),
-		}
-	}
 	return {
-		owner: ref,
-		credit: f.string(),
+		payer: ref,
+		stripeId: f.string({ unique: true }),
+		product: keyed(typed.product),
+		quantity: f.number({ integer: true }),
 		amount: f.number({ integer: true }),
+		refunded: f.number({ integer: true }),
+		status: f.enumOf(['paid', 'refunded']),
+		paidAt: f.dateTime(),
+		receiptUrl: f.string(optional),
 	}
-}
-
-/** The indexes the plugin's queries need. */
-const indexesOf = (kind: Kind): readonly IndexShape[] => {
-	if (kind === 'balance') return [{ fields: ['owner', 'credit'], unique: true }]
-	// A payment gives its credits once: its moves are looked up by it.
-	if (kind === 'history') return [{ fields: ['payment'] }]
-	return []
 }
 
 // The kernel checks the model the thunk returns.
@@ -125,8 +106,6 @@ const isThunk = (value: unknown): value is () => object =>
 const entries = {
 	subscription: ['defineSubscription', 'payer', ['product', 'price']],
 	purchase: ['definePurchase', 'payer', ['product']],
-	balance: ['defineBalance', 'owner', []],
-	history: ['defineCreditHistory', 'owner', []],
 } as const
 
 const isEnum = (value: unknown): value is Enum =>
@@ -143,7 +122,7 @@ type Loose = {
 }
 
 /** Builds a billing model of `kind` from the developer's definition. */
-function billingModel(kind: Kind, definition: Loose): object {
+function billingModel(kind: Bought, definition: Loose): object {
 	const [entry, key, options] = entries[kind]
 	const { name, fields } = definition
 	const keys = ['name', 'dbName', key, 'use', 'fields', 'indexes', ...options]
@@ -184,7 +163,7 @@ function billingModel(kind: Kind, definition: Loose): object {
 				}
 				return { ...own, ...adds }
 			},
-			indexes: [...indexesOf(kind), ...(definition.indexes ?? [])],
+			indexes: definition.indexes ?? [],
 		}),
 	)
 	billingModels.set(model, { kind, payer: target, enums: typed })
@@ -249,54 +228,16 @@ export function definePurchase(definition: Loose): object {
 	return billingModel('purchase', definition)
 }
 
-/** The application's credit balances, with its own fields (D-374). */
-export function defineBalance<
-	const N extends string,
-	const P extends () => object,
-	const F extends FieldShapes,
-	const U extends Uses = [],
-	const X extends readonly IndexShape[] = [],
->(
-	definition: Definition<N, F, U, X, BalanceFields<P>> &
-		Own<F, U> & { readonly owner: P },
-): ModelOf<N, F & BalanceFields<P>, WithStripe<U>, X>
-/** The application's credit balances (D-374). */
-export function defineBalance<
-	const N extends string,
-	const P extends () => object,
-	const U extends Uses = [],
-	const X extends readonly IndexShape[] = [],
->(
-	definition: Definition<N, {}, U, X, BalanceFields<P>> & {
-		readonly owner: P
-	},
-): ModelOf<N, BalanceFields<P>, WithStripe<U>, X>
-export function defineBalance(definition: Loose): object {
-	return billingModel('balance', definition)
-}
+const ledger: LedgerDefiners<ModelUse<'stripe', Stripe>> = ledgerDefiners(
+	() => stripeUse(),
+	// A ledger model's hooks are a billing model's (D-424, D-425).
+	(kind, define) => build(kind, define),
+)
 
-/** The application's history of credits, with its own fields (D-377). */
-export function defineCreditHistory<
-	const N extends string,
-	const P extends () => object,
-	const F extends FieldShapes,
-	const U extends Uses = [],
-	const X extends readonly IndexShape[] = [],
->(
-	definition: Definition<N, F, U, X, CreditHistoryFields<P>> &
-		Own<F, U> & { readonly owner: P },
-): ModelOf<N, F & CreditHistoryFields<P>, WithStripe<U>, X>
+/** The application's credit balances (D-374, D-462). */
+export const defineBalance: DefineBalance<ModelUse<'stripe', Stripe>> =
+	ledger.defineBalance
 /** The application's history of credits: each move, given or spent (D-377). */
-export function defineCreditHistory<
-	const N extends string,
-	const P extends () => object,
-	const U extends Uses = [],
-	const X extends readonly IndexShape[] = [],
->(
-	definition: Definition<N, {}, U, X, CreditHistoryFields<P>> & {
-		readonly owner: P
-	},
-): ModelOf<N, CreditHistoryFields<P>, WithStripe<U>, X>
-export function defineCreditHistory(definition: Loose): object {
-	return billingModel('history', definition)
-}
+export const defineCreditHistory: DefineCreditHistory<
+	ModelUse<'stripe', Stripe>
+> = ledger.defineCreditHistory

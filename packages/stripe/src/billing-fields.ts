@@ -3,7 +3,6 @@
 import type { Field, One, ScalarOptions } from 'ultimabase'
 import type { Every } from './product.ts'
 
-type Text = Field<string, ScalarOptions<string>>
 type Int = Field<number, { readonly integer: true }>
 type Moment = Field<Date, ScalarOptions<Date>>
 type Optional<V> = Field<V | null, { readonly optional: true }>
@@ -83,23 +82,4 @@ export type PurchaseFields<P, K extends string = string> = {
 	readonly receiptUrl: Optional<string>
 }
 
-/** The fields `defineBalance` adds. */
-export type BalanceFields<P> = {
-	readonly owner: PayerOf<P>
-	/** The credit's key (D-372). */
-	readonly credit: Text
-	/** Never below zero. */
-	readonly amount: Int
-}
-
-/** The fields `defineCreditHistory` adds: one move of credits (D-377). */
-export type CreditHistoryFields<P> = {
-	readonly owner: PayerOf<P>
-	readonly credit: Text
-	/** Positive when given, negative when spent or taken back. */
-	readonly change: Int
-	/** `purchase`, `subscription`, `refund`, or the application's own. */
-	readonly reason: Text
-	/** The Stripe payment or invoice that moved it. */
-	readonly payment: Optional<string>
-}
+export type { BalanceFields, CreditHistoryFields } from '@ultimabase/credits'

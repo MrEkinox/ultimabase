@@ -4,6 +4,7 @@
 // `node bench/plugins/bench.ts --help`.
 import { parseArgs } from 'node:util'
 import { aclSuite } from './acl.ts'
+import { creditsSuite } from './credits.ts'
 import { filesSuite, s3UrlsSuite } from './files.ts'
 import { jobsSuite } from './jobs.ts'
 import { maintenanceSuite } from './maintenance.ts'
@@ -27,6 +28,7 @@ const suites: readonly Suite[] = [
 	jobsSuite,
 	filesSuite,
 	s3UrlsSuite,
+	creditsSuite,
 	stripeSuite,
 	sentrySuite,
 ]

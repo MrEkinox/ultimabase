@@ -159,6 +159,14 @@ it.each(names)(
 			undeclared,
 			'Declare them in its PluginTypes `errors` or `issues`, or list them in notCodes.',
 		).toEqual([])
-		expect([...own.declared].filter((code) => !own.sent.has(code))).toEqual([])
+		// A code a package it depends on sends for it, as `NOT_ENOUGH_CREDITS`
+		// `stripe.spend` sends through `@ultimabase/credits`, is sent too.
+		const sentFor = new Set([
+			...own.sent,
+			...dependenciesOf(name, new Set(names)).flatMap((each) => [
+				...(plugins.get(each)?.sent ?? []),
+			]),
+		])
+		expect([...own.declared].filter((code) => !sentFor.has(code))).toEqual([])
 	},
 )

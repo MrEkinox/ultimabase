@@ -1,0 +1,83 @@
+// What a payment plugin gives (D-374, D-462 point 4): a paid payment gives
+// its credits once, a lost one takes back what it gave once, down to zero.
+import type { Logger } from 'ultimabase'
+import { defineApp, defineModel, master, memory } from 'ultimabase'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import {
+	credits,
+	creditsPlugin,
+	defineBalance,
+	defineCredit,
+	defineCreditHistory,
+} from './index.ts'
+import { settleCredits } from './internal.ts'
+
+const M = { as: master }
+const gems = defineCredit({ key: 'gems' })
+const User = defineModel({
+	name: 'User',
+	fields: (f) => ({ email: f.string({ unique: true }) }),
+})
+const owner = () => User
+const Balance = defineBalance({ name: 'Balance', owner })
+const CreditHistory = defineCreditHistory({ name: 'CreditHistory', owner })
+const app = defineApp({
+	database: memory(),
+	models: [User, Balance, CreditHistory],
+	plugins: [creditsPlugin()],
+})
+beforeAll(() => app.start())
+afterAll(() => app.stop())
+
+const warn = vi.fn<(bindings: object | string, message?: string) => void>()
+const logger: Logger = {
+	info: () => undefined,
+	warn,
+	error: () => undefined,
+	child: () => logger,
+}
+const settle = (id: string, payment: { id: string; lost: boolean }) =>
+	settleCredits(logger, id, payment, new Map([['gems', 10]]), 'purchase')
+const amount = async (id: string) =>
+	(await Balance.findMany({ where: { owner: { is: { id } } } }, M))[0]?.amount
+const changes = async (payment: string) =>
+	(
+		await CreditHistory.findMany(
+			{ where: { payment }, orderBy: { createdAt: 'asc' } },
+			M,
+		)
+	).map(({ change, reason }) => `${reason} ${change}`)
+
+describe('settleCredits', () => {
+	it('gives once, and takes back once', async () => {
+		const { id } = await User.create({ data: { email: 'a@example.com' } }, M)
+		await settle(id, { id: 'pay_1', lost: false })
+		await settle(id, { id: 'pay_1', lost: false })
+		expect(await amount(id)).toBe(10)
+		await settle(id, { id: 'pay_1', lost: true })
+		await settle(id, { id: 'pay_1', lost: true })
+		expect(await amount(id)).toBe(0)
+		expect(await changes('pay_1')).toEqual(['purchase 10', 'refund -10'])
+		expect(warn).not.toHaveBeenCalled()
+	})
+
+	it('takes back down to zero what was spent, and says so', async () => {
+		const { id } = await User.create({ data: { email: 'b@example.com' } }, M)
+		await settle(id, { id: 'pay_2', lost: false })
+		await credits.spend({ id }, gems(7), { reason: 'boost' })
+		await settle(id, { id: 'pay_2', lost: true })
+		expect(await amount(id)).toBe(0)
+		expect(await changes('pay_2')).toEqual(['purchase 10', 'refund -3'])
+		expect(warn).toHaveBeenCalledWith(
+			{ owner: id, credit: 'gems', payment: 'pay_2', spent: 7 },
+			'gems of a refunded payment were already spent: they stay spent.',
+		)
+	})
+
+	it('a payment first seen lost gives and takes back at once', async () => {
+		const { id } = await User.create({ data: { email: 'c@example.com' } }, M)
+		await settle(id, { id: 'pay_3', lost: true })
+		expect(await amount(id)).toBe(0)
+		expect(await changes('pay_3')).toEqual(['purchase 10', 'refund -10'])
+	})
+})

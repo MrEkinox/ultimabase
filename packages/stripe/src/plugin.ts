@@ -15,6 +15,7 @@ import type {
 } from 'ultimabase'
 import { definePlugin, isMaster, PublicError, Refused } from 'ultimabase'
 import manifest from '../package.json' with { type: 'json' }
+import { findLedger, holdLedger } from '@ultimabase/credits/internal'
 import { gatewayOf } from './accounts.ts'
 import { catalogOf } from './apply.ts'
 import type { CustomerProfile } from './billing-gateway.ts'
@@ -114,6 +115,13 @@ function billingOf(
 	models: readonly ExposedModel[],
 	kind: Kind,
 ): Billing | undefined {
+	if (kind === 'balance' || kind === 'history') {
+		// Any package's `defineBalance` returned it (D-462).
+		const found = findLedger(models, kind)
+		return found === undefined
+			? undefined
+			: billingFrom(found.model, found.owner, {})
+	}
 	const own = models.flatMap((model) => {
 		const declared = billingModels.get(model.queries)
 		return declared?.kind === kind ? [{ model, declared }] : []
@@ -133,22 +141,28 @@ function billingOf(
 	}
 	const target = first.declared.payer()
 	const payer = models.find(({ queries }) => queries === target)
-	const name = first.model.schema.name
 	// The kernel refuses a relation to a model the application lacks.
-	if (payer === undefined) throw new TypeError(`${name}'s payer is unknown.`)
+	if (payer === undefined)
+		throw new TypeError(`${schema.name}'s payer is unknown.`)
 	// A payer at Stripe: its hook pushes a changed profile (D-385).
-	if ((kind === 'subscription' || kind === 'purchase') && !payer.used) {
+	if (!payer.used) {
 		throw new Refused(
 			`${payer.schema.name} pays at Stripe: add stripePayer() to its use.`,
 		)
 	}
-	return {
-		name,
-		queries: rowsOf(first.model.queries),
-		payer: { name: payer.schema.name, queries: rowsOf(payer.queries) },
-		enums: first.declared.enums,
-	}
+	return billingFrom(first.model, payer, first.declared.enums)
 }
+
+const billingFrom = (
+	model: ExposedModel,
+	payer: ExposedModel,
+	enums: Billing['enums'],
+): Billing => ({
+	name: model.schema.name,
+	queries: rowsOf(model.queries),
+	payer: { name: payer.schema.name, queries: rowsOf(payer.queries) },
+	enums,
+})
 
 type Models = Pick<Running, 'subscription' | 'purchase' | 'balance' | 'history'>
 
@@ -254,6 +268,9 @@ async function deleted(facts: Facts & { readonly record: object }) {
 	await closeJob.enqueue({ model: model.payer.name, payer })
 }
 
+/** Lets the ledger go when the application stops. */
+let release: (() => void) | undefined
+
 const definition = definePlugin<Stripe>({
 	name: 'stripe',
 	manifest,
@@ -314,9 +331,13 @@ const definition = definePlugin<Stripe>({
 			portal: undefined,
 		}
 		useRunning(running)
+		const { balance, history } = billing
+		if (balance && history) release = holdLedger({ balance, history })
 		await compare(running, logger)
 	},
 	stop: () => {
+		release?.()
+		release = undefined
 		useRunning(undefined)
 	},
 })

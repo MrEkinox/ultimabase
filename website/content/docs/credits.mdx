@@ -1,0 +1,78 @@
+---
+title: Credits
+description: Keep each user's credits and every move of them in the application's own models, with or without a shop.
+---
+
+`@ultimabase/credits` keeps credits, as gems or a monthly quota: each
+owner's balance of each credit, and each move, are rows of the
+application. Server code grants and spends them; no client writes them.
+
+```npm
+npm install @ultimabase/credits
+```
+
+The full example, with its tests: [`examples/credits`](https://github.com/MrEkinox/ultimabase/tree/main/examples/credits).
+
+With [Stripe](/docs/next/stripe), a payment gives credits too: the Stripe
+plugin exports the same functions, and needs no `creditsPlugin()`.
+
+## Set it up
+
+A credit is declared once, by its key:
+
+<include cwd meta='title="src/models.ts"'>
+	../examples/credits/src/models.ts#credit
+</include>
+
+Two models hold them, owned by the application's model of users or
+players; the application adds its own fields and rules:
+
+<include cwd meta='title="src/models.ts"'>
+	../examples/credits/src/models.ts#models
+</include>
+
+<include cwd meta='title="src/app.ts"'>
+	../examples/credits/src/app.ts#app
+</include>
+
+- `defineBalance`: `owner`, `credit`, `amount`, one row per owner and
+  credit.
+- `defineCreditHistory`: `owner`, `credit`, `change`, positive when given
+  and negative when spent or taken back, `reason`, and `payment`, the
+  payment that moved it, when a payment plugin did.
+- An application has at most one model of each, owned by one model, and a
+  balance needs its history: the application does not start without them.
+- Only `credits.grant`, `credits.spend` and the payment plugins write them:
+  their `access` gives no `create`, `update` or `write` rule, or the
+  application does not start. Reads follow the application's rules.
+- Deleting an owner deletes its rows. Deleting a row alone is Master's
+  only, as a correction.
+
+## Grant and spend
+
+`credits.grant` adds credits, and `credits.spend` takes them, each in the
+caller's transaction when there is one:
+
+<include cwd meta='title="src/rewards.ts"'>
+	../examples/credits/src/rewards.ts#grant
+</include>
+
+<include cwd meta='title="src/rewards.ts"'>
+	../examples/credits/src/rewards.ts#spend
+</include>
+
+- Both take one amount or a list, as `[gems(10), stars(1)]`, and a
+  `reason` the history keeps.
+- A balance lacking the credits throws `NOT_ENOUGH_CREDITS`, with
+  `{ credit, balance, needed }`, and changes nothing:
+
+<include cwd meta='title="src/app.test.ts"'>
+	../examples/credits/src/app.test.ts#refused
+</include>
+
+## Errors
+
+| Code                 | When                                                    |
+| -------------------- | ------------------------------------------------------- |
+| `NOT_ENOUGH_CREDITS` | `credits.spend` takes more than the balance holds.      |
+| `ACCESS_DENIED`      | A delete of a row alone, by another caller than Master. |
