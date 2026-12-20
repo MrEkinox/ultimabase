@@ -50,8 +50,11 @@ does: a new price is a new product, with a new id. Step by step:
 3. Keep `pro_month` active in the store, and in `ids`, as long as a
    subscriber holds it. A subscriber keeps the price they subscribed at.
 
-Never remove an id a subscriber still holds: their renewals would sync
-with `product` and `price` null, and give no credits.
+Step 2 waits for step 1's deploy: a subscription paid while the servers
+do not know its id syncs with `product` and `price` null, and its period
+never gives credits, even after the deploy. A purchase catches up, as it
+is read again whole. Never remove an id a subscriber still holds, for the
+same reason.
 
 ## Deploy
 
@@ -170,7 +173,8 @@ entitlement the catalog needs stops the application at start.
 - Deleting a payer, under its own rules, takes its rows with it. A job
   then cancels what the server can cancel and deletes the RevenueCat
   customer; an App Store subscription is logged as a warning, as Apple
-  still bills the payer.
+  still bills the payer. RevenueCat deletes the customer a little later,
+  in its own queue.
 
 ### Amounts in the payer's currency
 
@@ -292,6 +296,9 @@ takes it back, and leaves a paid access. Stripe has no such call.
   the project's entitlements. Either wrong throws a `TypeError`, a bug.
 - A grant is no live subscription: `portal` and `cancelAtPeriodEnd` leave
   it alone.
+- RevenueCat ignores a grant whose `until` is within two hours of the
+  entitlement's current grant, and a grant never shortens one: to end an
+  access sooner, revoke it, then grant it again.
 
 ## Credits
 
