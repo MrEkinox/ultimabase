@@ -28468,6 +28468,12 @@ that the code shows wrong or impossible.
     with an `id`, its App User ID, and register it for `cleanup()`. A
     test's rows have UUIDs, so two runs never share a customer, and the
     nightly workflow needs no lock, unlike Stripe's (D-393).
+12. D-460 point 4's wait covers each answer RevenueCat says to retry: a
+    429, a 423 (`resource_locked_error`, a concurrent call on the same
+    customer), and any whose body says `retryable: true`. Each waits for
+    `Retry-After` or `backoff_ms`, three tries at most, and fails as
+    `PAYMENT_UNAVAILABLE` past them. A 409 when a grant creates its
+    customer means a concurrent call created it: the grant goes on.
 
 Why: the fields and events RevenueCat's API v2 returns, read in the
 sandbox: a subscription's `store_subscription_identifier` is its latest

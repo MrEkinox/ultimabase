@@ -154,6 +154,45 @@ describe('an error', () => {
 		expect(calls).toHaveLength(3)
 	})
 
+	it('retries a lock and an answer RevenueCat says to retry', async () => {
+		const answers: Answer[] = [
+			{ status: 423, body: failure('Locked.', { backoff_ms: 1 }) },
+			{ status: 500, body: failure('Busy.', { retryable: true }) },
+			{ status: 200, body: {} },
+		]
+		const { client, calls } = clientOf(
+			() => answers.shift() ?? { status: 500, body: null },
+		)
+		await client.cancel('sub1')
+		expect(calls).toHaveLength(3)
+	})
+
+	it('is PAYMENT_UNAVAILABLE when the lock stays', async () => {
+		const locked = { status: 423, body: failure('Locked.', { backoff_ms: 1 }) }
+		const { client, calls } = clientOf(() => locked)
+		await expect(client.cancel('sub1')).rejects.toMatchObject({
+			code: 'PAYMENT_UNAVAILABLE',
+		})
+		expect(calls).toHaveLength(3)
+	})
+
+	it('grants to a customer another call created meanwhile', async () => {
+		const answers: Answer[] = [
+			{ status: 404, body: failure('No customer.') },
+			{ status: 409, body: failure('The customer already exists.') },
+			{ status: 201, body: {} },
+		]
+		const { client, calls } = clientOf(
+			() => answers.shift() ?? { status: 500, body: null },
+		)
+		await client.grant('ada', 'premium', new Date(Date.now() + 60_000))
+		expect(calls.map(({ path }) => path)).toStrictEqual([
+			'/customers/ada/actions/grant_entitlement',
+			'/customers',
+			'/customers/ada/actions/grant_entitlement',
+		])
+	})
+
 	it('fails a 429 that asks for more than a minute at once', async () => {
 		const { client, calls } = clientOf(() => ({
 			status: 429,

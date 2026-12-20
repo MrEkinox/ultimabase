@@ -241,9 +241,11 @@ export const managementUrl: z.ZodType<{ readonly management_url: string }> =
 export const failure: z.ZodType<{
 	readonly type: string
 	readonly message: string
+	readonly retryable?: boolean | null | undefined
 	readonly backoff_ms?: number | null | undefined
 }> = z.object({
 	type: z.string(),
 	message: z.string(),
+	retryable: z.boolean().nullish(),
 	backoff_ms: z.number().nullish(),
 })

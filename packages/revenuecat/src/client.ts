@@ -1,7 +1,8 @@
 // RevenueCat's API v2, called with `fetch` (D-457 point 1): each answer is
-// checked by its schema, a 429 waits for `Retry-After` (D-460 point 4), and
-// a customer RevenueCat does not know has nothing (D-465 point 8). A test
-// reaches a fake registered under its secret key instead.
+// checked by its schema, an answer to retry waits for `Retry-After` (D-460
+// point 4, D-465 point 12), and a customer RevenueCat does not know has
+// nothing (D-465 point 8). A test reaches a fake registered under its
+// secret key instead.
 import { PublicError } from 'ultimabase'
 import type { z } from 'zod'
 import type {
@@ -122,7 +123,9 @@ export function revenueCat(
 	secret: string,
 ): RevenueCatClient {
 	const transport = fakes.get(secret) ?? remote(projectId, secret)
-	const send = async (call: Call, missing: 'none' | 'fail') => {
+	// `absent`: the status that answers undefined, as a 404 for a customer
+	// RevenueCat lacks.
+	const send = async (call: Call, absent?: 404 | 409) => {
 		for (let attempt = 1; ; attempt += 1) {
 			let answer: Answer
 			try {
@@ -132,11 +135,14 @@ export function revenueCat(
 			}
 			const { status, body } = answer
 			if (status < 300) return body
-			if (status === 404 && missing === 'none') return undefined
+			if (status === absent) return undefined
 			const read = failure.safeParse(body)
 			const backoff = read.data?.backoff_ms ?? 0
 			const wait = answer.retryAfter ?? backoff / 1000
-			if (status === 429 && attempt < attempts && wait <= longest) {
+			// Busy, locked by a concurrent call, or said worth retrying.
+			const busy =
+				status === 429 || status === 423 || read.data?.retryable === true
+			if (busy && attempt < attempts && wait <= longest) {
 				await pause(wait)
 				continue
 			}
@@ -144,7 +150,7 @@ export function revenueCat(
 			const error = new Error(
 				`RevenueCat answered ${String(status)} to ${call.method} ${call.path}: ${said}`,
 			)
-			if (status === 429 || status >= 500) throw unavailable(error)
+			if (busy || status >= 500) throw unavailable(error)
 			throw error
 		}
 	}
@@ -170,7 +176,7 @@ export function revenueCat(
 					...(after === null ? {} : { starting_after: after }),
 				},
 			}
-			const body = await send(call, 'none')
+			const body = await send(call, 404)
 			if (body === undefined) return items
 			const page = parse(schema, body, path)
 			for (const item of page.items) {
@@ -192,35 +198,37 @@ export function revenueCat(
 		entitlements: () => list(pages.entitlements, '/entitlements'),
 		managementUrl: async (id) => {
 			const path = `${subscription(id)}/authenticated_management_url`
-			const body = await send({ method: 'GET', path }, 'none')
+			const body = await send({ method: 'GET', path }, 404)
 			return body === undefined
 				? null
 				: parse(managementUrl, body, path).management_url
 		},
 		cancel: async (id) => {
-			await send(
-				{ method: 'POST', path: `${subscription(id)}/actions/cancel` },
-				'fail',
-			)
+			await send({
+				method: 'POST',
+				path: `${subscription(id)}/actions/cancel`,
+			})
 		},
 		grant: async (id, entitlement, until) => {
 			const path = `${customer(id)}/actions/grant_entitlement`
 			const body = { entitlement_id: entitlement, expires_at: until.getTime() }
 			const call: Call = { method: 'POST', path, body }
-			if ((await send(call, 'none')) !== undefined) return
-			// A payer that never opened the app is no customer yet (D-465).
-			await send({ method: 'POST', path: '/customers', body: { id } }, 'fail')
-			await send(call, 'fail')
+			if ((await send(call, 404)) !== undefined) return
+			// A payer that never opened the app is no customer yet (D-465);
+			// a 409 says a concurrent call or the app created it meanwhile.
+			await send({ method: 'POST', path: '/customers', body: { id } }, 409)
+			await send(call)
 		},
 		revoke: async (id, entitlement) => {
 			const path = `${customer(id)}/actions/revoke_granted_entitlement`
-			await send(
-				{ method: 'POST', path, body: { entitlement_id: entitlement } },
-				'fail',
-			)
+			await send({
+				method: 'POST',
+				path,
+				body: { entitlement_id: entitlement },
+			})
 		},
 		deleteCustomer: async (id) => {
-			await send({ method: 'DELETE', path: customer(id) }, 'none')
+			await send({ method: 'DELETE', path: customer(id) }, 404)
 		},
 	}
 }
