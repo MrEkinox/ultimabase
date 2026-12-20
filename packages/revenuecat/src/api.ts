@@ -58,6 +58,12 @@ export const isRenewing = (one: Subscription): boolean =>
 	one.status !== 'expired' &&
 	one.auto_renewal_status !== 'will_not_renew'
 
+/** The stores whose portal link RevenueCat signs for the payer (D-461). */
+export const signedPortal: ReadonlySet<string> = new Set([
+	'rc_billing',
+	'paddle',
+])
+
 /** The stores whose subscriptions RevenueCat cancels by API (D-461 point 2). */
 export const cancelable: ReadonlySet<string> = new Set([
 	'rc_billing',

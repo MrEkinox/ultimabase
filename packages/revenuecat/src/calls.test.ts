@@ -32,13 +32,21 @@ const rowOf = async (revenueCatId: string) =>
 	(await Subscriptions.findMany({ where: { revenueCatId } }, M))[0]
 
 describe('revenueCat.portal', () => {
-	it("gives a store's page, and a Web Billing link of its own", async () => {
-		const ada = await subscribed({}, { store: 'rc_billing', id: 'sub_web' })
+	it("gives a store's page, and a signed Web Billing or Paddle link", async () => {
+		const ada = await subscribed(
+			{},
+			{ store: 'rc_billing', id: 'sub_web' },
+			{ store: 'paddle', id: 'sub_paddle' },
+		)
 		const web = await rowOf('sub_web')
+		const paddle = await rowOf('sub_paddle')
 		const store = await rowOf('sub_0')
 		expect(
 			await revenueCat.portal({ payer: ada, subscription: web?.id ?? '' }),
 		).toBe('https://pay.rev.cat/manage/sub_web')
+		expect(
+			await revenueCat.portal({ payer: ada, subscription: paddle?.id ?? '' }),
+		).toBe('https://pay.rev.cat/manage/sub_paddle')
 		expect(
 			await revenueCat.portal({ payer: ada, subscription: store?.id ?? '' }),
 		).toBe('https://apps.apple.com/account/subscriptions')

@@ -237,8 +237,9 @@ catalog.`), and for each balance that is not the sum of its history.
 ## Manage and end a subscription
 
 `revenueCat.portal` returns where the payer manages a live subscription: a
-single-use Web Billing link, the store's page, or null for a store that
-has none. It throws `NOT_SUBSCRIBED` without one, and takes
+single-use Web Billing link, a Paddle portal link valid for a day, the
+store's page, or null for a store that has none. Hand it to the payer at
+once: the link signs them in, so it is never stored. It throws `NOT_SUBSCRIBED` without one, and takes
 `subscription`, a row's id, when the payer has several.
 
 <include cwd meta='title="src/shop.ts"'>
@@ -377,7 +378,7 @@ on the store's page, which `revenueCat.portal` returns.
 | --------------------- | ----------------------------------------------------------- |
 | `PAYMENT_UNAVAILABLE` | The plugin has no keys, or RevenueCat does not answer.      |
 | `NOT_SUBSCRIBED`      | `revenueCat.portal` without a live subscription.            |
-| `NOT_CANCELABLE`      | `cancelAtPeriodEnd` of a renewing App Store subscription.   |
+| `NOT_CANCELABLE`      | `cancelAtPeriodEnd` outside Web Billing and Google Play.    |
 | `NOT_ENOUGH_CREDITS`  | `revenueCat.spend` takes more than the balance holds.       |
 | `NOT_FOUND`           | A payer that is no row, or `subscription` of another payer. |
 

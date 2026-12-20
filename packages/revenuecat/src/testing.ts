@@ -172,7 +172,9 @@ export function fakeRevenueCat(): FakeRevenueCat {
 				.flatMap(({ subscriptions }) => subscriptions)
 				.find((sub) => sub.id === id)
 			if (what === 'authenticated_management_url') {
-				if (one?.store !== 'rc_billing') return missing
+				if (one?.store !== 'rc_billing' && one?.store !== 'paddle') {
+					return missing
+				}
 				return ok({ management_url: `https://pay.rev.cat/manage/${id}` })
 			}
 			update(id, {

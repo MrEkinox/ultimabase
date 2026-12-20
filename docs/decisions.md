@@ -28183,8 +28183,8 @@ as `stripe`'s calls (D-371, D-373) where they do the same, so that an
 application moves from one plugin to the other by its imports.
 
 1. `revenueCat.portal({ payer, subscription? })` returns where the payer
-   manages a subscription: a single-use Web Billing link, the store's page,
-   or null. It is never stored.
+   manages a subscription: a single-use Web Billing link, a Paddle portal
+   link valid for a day, the store's page, or null. It is never stored.
 2. `revenueCat.cancelAtPeriodEnd({ payer, subscription? })` stops a Web
    Billing or Google Play subscription at its period's end; an App Store
    one throws `NOT_CANCELABLE` (409), since only the payer can cancel it.

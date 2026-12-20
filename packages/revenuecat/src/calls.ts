@@ -4,7 +4,7 @@
 // once.
 import { PublicError, Refused } from 'ultimabase'
 import type { Subscription } from './api.ts'
-import { cancelable, isRenewing } from './api.ts'
+import { cancelable, isRenewing, signedPortal } from './api.ts'
 import { catalog } from './catalog-query.ts'
 import { grant, spend } from './credits.ts'
 import { payerRow } from './customer.ts'
@@ -96,7 +96,7 @@ export async function portal(args: PortalArgs): Promise<string | null> {
 			`${entry}: the payer has several live subscriptions; name the one with subscription, a ${model.name} row’s id.`,
 		)
 	}
-	if (one.store !== 'rc_billing') return one.management_url
+	if (!signedPortal.has(one.store)) return one.management_url
 	return client.managementUrl(one.id)
 }
 
