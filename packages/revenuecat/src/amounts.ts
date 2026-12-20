@@ -28,8 +28,12 @@ export function paidOf(event: CustomerEvent): Paid | null {
 	return { amount: Math.round(price * 10 ** digits), currency: code }
 }
 
-/** The events a payment makes, which give a subscription's credits. */
-const payments = new Set(['INITIAL_PURCHASE', 'RENEWAL', 'PRODUCT_CHANGE'])
+/**
+ * The events a payment makes, which give a subscription's credits. A
+ * `PRODUCT_CHANGE` only informs, of the product left: the change's payment
+ * comes as a `RENEWAL` or an `INITIAL_PURCHASE`.
+ */
+const payments = new Set(['INITIAL_PURCHASE', 'RENEWAL'])
 
 /** Whether the event is a payment: a positive price, a trial's is 0. */
 export const isPayment = (event: CustomerEvent): boolean =>

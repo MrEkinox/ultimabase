@@ -28424,10 +28424,12 @@ that the code shows wrong or impossible.
 6. Credits (D-460 point 2): a purchase gives its product's credits, times
    its quantity, keyed by `store_purchase_identifier`, and is lost once its
    status is `refunded`. A subscription's period gives its price's credits
-   on an `INITIAL_PURCHASE`, `RENEWAL` or `PRODUCT_CHANGE` event of a
-   positive price outside a trial, keyed by the event's `transaction_id`; a
-   `CANCELLATION` of reason `CUSTOMER_SUPPORT` with a negative price takes
-   that transaction's back.
+   on an `INITIAL_PURCHASE` or `RENEWAL` event of a positive price outside
+   a trial, keyed by the event's `transaction_id`; a `CANCELLATION` of
+   reason `CUSTOMER_SUPPORT` with a negative price takes that
+   transaction's back. A `PRODUCT_CHANGE` gives nothing: RevenueCat calls
+   it informative, its `product_id` is the product left, and the change's
+   payment comes as a `RENEWAL` or an `INITIAL_PURCHASE`.
 7. The webhook stores with an event the App User IDs it names
    (`app_user_id`, `original_app_user_id`, `aliases`, `transferred_from`,
    `transferred_to`), anonymous ones left out, and its job syncs each that

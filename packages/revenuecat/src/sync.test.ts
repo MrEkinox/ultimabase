@@ -83,7 +83,7 @@ describe('a subscription', () => {
 		expect(await moves()).toStrictEqual(['subscription 100'])
 	})
 
-	it('gives a renewal its credits, and nothing for a trial', async () => {
+	it('gives a renewal its credits, and nothing for a trial or a change', async () => {
 		const ada = await user()
 		const held = fake.customer(ada.id)
 		held.subscriptions.push(subscription(ada.id, 'pro_month'))
@@ -102,6 +102,13 @@ describe('a subscription', () => {
 		await happened(ada.id, 'RENEWAL', {
 			...paid,
 			transaction_id: 'tx_2',
+			price_in_purchased_currency: 9.99,
+		})
+		// A change only informs: the payment comes as its own event, and the
+		// change's product is the one left.
+		await happened(ada.id, 'PRODUCT_CHANGE', {
+			...paid,
+			transaction_id: 'tx_change',
 			price_in_purchased_currency: 9.99,
 		})
 		expect(await moves()).toStrictEqual([

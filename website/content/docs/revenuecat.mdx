@@ -297,10 +297,13 @@ Stripe plugin: one balance and one history per payer. A payment adds
 what its product gives, once:
 
 - a purchase, times its quantity;
-- a subscription, at each paid period: its first payment, each renewal,
-  and a change of product. A trial pays nothing and gives nothing.
-- A refund takes back what the payment gave: a purchase refunded, or a
-  period refunded by RevenueCat's support.
+- a subscription, at each paid period: its first payment and each
+  renewal. A change of product gives at the payment that follows it, the
+  new product's credits. A trial pays nothing and gives nothing.
+- A refund takes back what the payment gave, from the payer it gave to,
+  down to zero: a purchase refunded, or a subscription's latest period,
+  which RevenueCat reports as refunded. RevenueCat sends nothing for the
+  refund of an earlier period, whose credits stay.
 
 `revenueCat.grant` adds credits without a payment, and `revenueCat.spend`
 takes them, each in the caller's transaction when there is one. They are
