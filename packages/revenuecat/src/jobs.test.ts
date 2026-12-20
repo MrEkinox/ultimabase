@@ -113,6 +113,19 @@ describe('the hourly scan', () => {
 			{ revenueCatId: 'waiting', processed: true },
 		])
 	})
+
+	it('enqueues a backlog longer than a page', async () => {
+		const data = Array.from({ length: 501 }, (_, index) => ({
+			revenueCatId: `waiting_${String(index)}`,
+			type: 'RENEWAL',
+			customers: '[]',
+		}))
+		await RevenueCatEvent.createMany({ data }, M)
+		await at(hour + minute)
+		expect(
+			await RevenueCatEvent.count({ where: { processedAt: null } }, M),
+		).toBe(0)
+	})
 })
 
 describe("a deleted payer's customer", () => {
