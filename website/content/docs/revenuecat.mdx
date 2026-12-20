@@ -242,9 +242,12 @@ catalog.`), and for each balance that is not the sum of its history.
 
 `revenueCat.portal` returns where the payer manages a live subscription: a
 single-use Web Billing link, a Paddle portal link valid for a day, the
-store's page, or null for a store that has none. Hand it to the payer at
-once: the link signs them in, so it is never stored. It throws `NOT_SUBSCRIBED` without one, and takes
-`subscription`, a row's id, when the payer has several.
+store's page, or null for a store that has none. It throws
+`NOT_SUBSCRIBED` without one, and takes `subscription`, a row's id, when
+the payer has several.
+
+Hand the link to the payer at once: it signs them in, so it is never
+stored.
 
 <include cwd meta='title="src/shop.ts"'>
 	../examples/revenuecat/src/shop.ts#portal

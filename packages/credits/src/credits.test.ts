@@ -63,6 +63,9 @@ const moves = async () =>
 		}),
 	)
 
+// A credit amount as written by hand, which defineCredit would refuse.
+const raw = (amount: number) => ({ credit: 'gems', amount })
+
 describe('credits.grant and credits.spend', () => {
 	it('grant adds to each balance, and writes each move', async () => {
 		await started([User, Balance, CreditHistory])
@@ -103,7 +106,6 @@ describe('credits.grant and credits.spend', () => {
 		await started([User, Balance, CreditHistory])
 		const user = await ada()
 		await credits.grant(user, gems(1), { reason: 'gift' })
-		const raw = (amount: number) => ({ credit: 'gems', amount })
 		await expect(
 			credits.spend(user, raw(-500), { reason: 'boost' }),
 		).rejects.toThrow('credits.spend: -500 gems is no positive integer.')

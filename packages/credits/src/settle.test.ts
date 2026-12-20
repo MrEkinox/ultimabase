@@ -110,7 +110,7 @@ describe('settleCredits', () => {
 			},
 			M,
 		)
-		expect(rows.map(({ owner, change }) => [owner?.id, change])).toEqual([
+		expect(rows.map((row) => [row.owner?.id, row.change])).toEqual([
 			[ada.id, 10],
 			[ada.id, -10],
 		])

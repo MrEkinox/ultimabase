@@ -44,6 +44,28 @@ const failure = (message: string, more: object = {}) => ({
 	...more,
 })
 
+// A listed subscription whose embedded entitlements go on at `next`.
+const listed = (id: string, next: string | null) => ({
+	id,
+	customer_id: 'ada',
+	product_id: 'prod1',
+	starts_at: 0,
+	current_period_ends_at: null,
+	ends_at: null,
+	gives_access: true,
+	auto_renewal_status: 'will_renew',
+	status: 'active',
+	entitlements: {
+		object: 'list',
+		items: [{ lookup_key: 'pro' }],
+		next_page: next,
+	},
+	environment: 'production',
+	store: 'app_store',
+	store_subscription_identifier: `tx_${id}`,
+	management_url: null,
+})
+
 describe('the request to RevenueCat', () => {
 	it('sends the key, the query and the JSON body to the project’s path', async () => {
 		const fetch = vi.fn<(url: string, init: RequestInit) => Promise<Response>>(
@@ -127,26 +149,6 @@ describe('a list', () => {
 	})
 
 	it("reads the rest of a subscription's entitlements past its embedded page", async () => {
-		const listed = (id: string, next: string | null) => ({
-			id,
-			customer_id: 'ada',
-			product_id: 'prod1',
-			starts_at: 0,
-			current_period_ends_at: null,
-			ends_at: null,
-			gives_access: true,
-			auto_renewal_status: 'will_renew',
-			status: 'active',
-			entitlements: {
-				object: 'list',
-				items: [{ lookup_key: 'pro' }],
-				next_page: next,
-			},
-			environment: 'production',
-			store: 'app_store',
-			store_subscription_identifier: `tx_${id}`,
-			management_url: null,
-		})
 		const { client, calls } = clientOf(({ path }) =>
 			path.endsWith('/entitlements')
 				? page(

@@ -233,26 +233,24 @@ describe('a subscription', () => {
 		await revenueCat.sync(ada)
 		// The older sync reads the live subscription, then waits.
 		const client = clientOf('test')
-		const read = client.subscriptions
-		let hasRead = () => {}
-		let release = () => {}
-		const reading = new Promise<void>((resolve) => (hasRead = resolve))
-		const waiting = new Promise<void>((resolve) => (release = resolve))
+		const read = client.subscriptions.bind(client)
+		const hasRead = Promise.withResolvers<void>()
+		const release = Promise.withResolvers<void>()
 		vi.spyOn(client, 'subscriptions').mockImplementationOnce(async (id) => {
 			const answer = await read(id)
-			hasRead()
-			await waiting
+			hasRead.resolve()
+			await release.promise
 			return answer
 		})
 		const older = revenueCat.sync(ada)
-		await reading
+		await hasRead.promise
 		// Refunded meanwhile: the later sync reads and writes it first.
 		held[0] = subscription(ada.id, 'pro_month', {
 			status: 'expired',
 			gives_access: false,
 		})
 		await revenueCat.sync(ada)
-		release()
+		release.resolve()
 		await older
 		expect(await Subscriptions.findMany({}, M)).toMatchObject([
 			{ status: 'expired', givesAccess: false },
