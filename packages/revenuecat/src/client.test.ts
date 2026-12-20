@@ -126,6 +126,50 @@ describe('a list', () => {
 		expect(read.map(({ id }) => id)).toStrictEqual(['evt3'])
 	})
 
+	it("reads the rest of a subscription's entitlements past its embedded page", async () => {
+		const listed = (id: string, next: string | null) => ({
+			id,
+			customer_id: 'ada',
+			product_id: 'prod1',
+			starts_at: 0,
+			current_period_ends_at: null,
+			ends_at: null,
+			gives_access: true,
+			auto_renewal_status: 'will_renew',
+			status: 'active',
+			entitlements: {
+				object: 'list',
+				items: [{ lookup_key: 'pro' }],
+				next_page: next,
+			},
+			environment: 'production',
+			store: 'app_store',
+			store_subscription_identifier: `tx_${id}`,
+			management_url: null,
+		})
+		const { client, calls } = clientOf(({ path }) =>
+			path.endsWith('/entitlements')
+				? page(
+						[
+							{ id: 'entl1', lookup_key: 'pro' },
+							{ id: 'entl2', lookup_key: 'extra' },
+						],
+						null,
+					)
+				: page([listed('sub1', 'next'), listed('sub2', null)], null),
+		)
+		const read = await client.subscriptions('ada')
+		expect(read.map(({ entitlements }) => entitlements)).toStrictEqual([
+			['pro', 'extra'],
+			['pro'],
+		])
+		expect(read[0]).not.toHaveProperty('moreEntitlements')
+		expect(calls.map(({ path }) => path)).toStrictEqual([
+			'/customers/ada/subscriptions',
+			'/subscriptions/sub1/entitlements',
+		])
+	})
+
 	it('is empty for a customer RevenueCat does not know', async () => {
 		const { client } = clientOf(() => ({ status: 404, body: failure('No.') }))
 		expect(await client.subscriptions('stranger')).toStrictEqual([])

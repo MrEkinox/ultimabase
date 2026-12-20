@@ -45,6 +45,9 @@ export interface Subscription {
 	readonly management_url: string | null
 }
 
+/** A listed subscription; its embedded entitlements may hold a page only. */
+export type Listed = Subscription & { readonly moreEntitlements: boolean }
+
 /**
  * A subscription the payer pays for and that would bill again: not a grant,
  * not ended, and renewing, into another product, after a pause or a retry
@@ -125,6 +128,7 @@ const id = z.string().min(1)
 const optional = <T extends z.ZodType>(schema: T) => schema.nullish()
 const entitlementList = z.object({
 	items: z.array(z.object({ lookup_key: z.string() })),
+	next_page: z.string().nullish(),
 })
 const environment = z.enum(environments)
 
@@ -149,10 +153,11 @@ const subscription = z
 			z.object({ product: optional(z.object({ id })) }),
 		),
 	})
-	.transform(({ entitlements, pending_changes, ...rest }): Subscription => ({
+	.transform(({ entitlements, pending_changes, ...rest }): Listed => ({
 		...rest,
 		entitlements: entitlements.items.map((item) => item.lookup_key),
 		next_product_id: pending_changes?.product?.id ?? null,
+		moreEntitlements: (entitlements.next_page ?? null) !== null,
 	}))
 
 const purchase: z.ZodType<Purchase> = z.object({
@@ -220,7 +225,7 @@ const page = <T>(item: z.ZodType<T>): z.ZodType<Page<T>> =>
 
 /** Each list the plugin reads, by its item. */
 export const pages: {
-	readonly subscriptions: z.ZodType<Page<Subscription>>
+	readonly subscriptions: z.ZodType<Page<Listed>>
 	readonly purchases: z.ZodType<Page<Purchase>>
 	readonly events: z.ZodType<Page<CustomerEvent>>
 	readonly products: z.ZodType<Page<StoreProduct>>

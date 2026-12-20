@@ -10,6 +10,7 @@ import type {
 	Entitlement,
 	Environment,
 	Purchase,
+	Listed,
 	StoreProduct,
 	Subscription,
 } from './api.ts'
@@ -189,8 +190,20 @@ export function revenueCat(
 		}
 	}
 	return {
-		subscriptions: (id) =>
-			list(pages.subscriptions, `${customer(id)}/subscriptions`),
+		subscriptions: async (id) => {
+			const listed = await list(
+				pages.subscriptions,
+				`${customer(id)}/subscriptions`,
+			)
+			// A subscription embeds the first page of its entitlements only.
+			const whole = async ({ moreEntitlements, ...one }: Listed) => {
+				if (!moreEntitlements) return one
+				const path = `${subscription(one.id)}/entitlements`
+				const all = await list(pages.entitlements, path)
+				return { ...one, entitlements: all.map((item) => item.lookup_key) }
+			}
+			return Promise.all(listed.map(whole))
+		},
 		purchases: (id) => list(pages.purchases, `${customer(id)}/purchases`),
 		events: (id, environment, after) =>
 			list(pages.events, `${customer(id)}/events`, { environment }, after),
