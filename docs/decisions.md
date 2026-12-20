@@ -28429,7 +28429,10 @@ that the code shows wrong or impossible.
    reason `CUSTOMER_SUPPORT` with a negative price takes that
    transaction's back. A `PRODUCT_CHANGE` gives nothing: RevenueCat calls
    it informative, its `product_id` is the product left, and the change's
-   payment comes as a `RENEWAL` or an `INITIAL_PURCHASE`.
+   payment comes as a `RENEWAL` or an `INITIAL_PURCHASE`. The price read
+   is `price`, in USD, or `price_in_purchased_currency` when RevenueCat
+   could not convert it; a payment event with neither gives its credits
+   unless its `period_type` is `TRIAL`: a store charged it.
 7. The webhook stores with an event the App User IDs it names
    (`app_user_id`, `original_app_user_id`, `aliases`, `transferred_from`,
    `transferred_to`), anonymous ones left out, and its job syncs each that

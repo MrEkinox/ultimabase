@@ -111,10 +111,36 @@ describe('a subscription', () => {
 			transaction_id: 'tx_change',
 			price_in_purchased_currency: 9.99,
 		})
+		// RevenueCat could not convert these to USD.
+		const unconverted = { ...paid, price: null }
+		await happened(ada.id, 'RENEWAL', {
+			...unconverted,
+			transaction_id: 'tx_3',
+			price_in_purchased_currency: 9.99,
+		})
+		await happened(ada.id, 'RENEWAL', {
+			...unconverted,
+			transaction_id: 'tx_4',
+			price_in_purchased_currency: null,
+		})
+		await happened(ada.id, 'INITIAL_PURCHASE', {
+			...unconverted,
+			transaction_id: 'tx_trial_2',
+			period_type: 'TRIAL',
+		})
 		expect(await moves()).toStrictEqual([
 			'subscription 100',
 			'subscription 100',
+			'subscription 100',
+			'subscription 100',
 		])
+		await happened(ada.id, 'CANCELLATION', {
+			...unconverted,
+			transaction_id: 'tx_3',
+			price_in_purchased_currency: -9.99,
+			cancel_reason: 'CUSTOMER_SUPPORT',
+		})
+		expect(await gemsOf(ada)).toBe(300)
 		// Support's refund takes the second period's back.
 		await happened(ada.id, 'CANCELLATION', {
 			...paid,
@@ -122,7 +148,7 @@ describe('a subscription', () => {
 			price: -9.99,
 			cancel_reason: 'CUSTOMER_SUPPORT',
 		})
-		expect(await gemsOf(ada)).toBe(100)
+		expect(await gemsOf(ada)).toBe(200)
 	})
 
 	it('records a cancellation at the period end, and its end', async () => {

@@ -35,15 +35,28 @@ export function paidOf(event: CustomerEvent): Paid | null {
  */
 const payments = new Set(['INITIAL_PURCHASE', 'RENEWAL'])
 
-/** Whether the event is a payment: a positive price, a trial's is 0. */
-export const isPayment = (event: CustomerEvent): boolean =>
-	payments.has(event.type) && (event.body.price ?? 0) > 0
+/**
+ * The event's price: in USD, or in the payer's currency when RevenueCat
+ * could not convert it, its sign the same. Null when it has neither.
+ */
+const priceOf = ({ body }: CustomerEvent): number | null =>
+	body.price ?? body.price_in_purchased_currency ?? null
+
+/**
+ * Whether the event is a payment: a positive price, a trial's is 0. One
+ * with no price is paid unless it is a trial: a store charged it.
+ */
+export function isPayment(event: CustomerEvent): boolean {
+	if (!payments.has(event.type)) return false
+	const price = priceOf(event)
+	return price === null ? event.body.period_type !== 'TRIAL' : price > 0
+}
 
 /** Whether the event refunds its transaction: support's negative price. */
 export const isRefund = (event: CustomerEvent): boolean =>
 	event.type === 'CANCELLATION' &&
 	event.body.cancel_reason === 'CUSTOMER_SUPPORT' &&
-	(event.body.price ?? 0) < 0
+	(priceOf(event) ?? 0) < 0
 
 /** The events of one environment, oldest first, with their payments. */
 export interface Read {
