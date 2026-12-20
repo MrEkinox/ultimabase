@@ -3,7 +3,7 @@
 import type { Job, RecurringJob } from '@ultimabase/jobs'
 import { defineJob } from '@ultimabase/jobs'
 import { transaction } from 'ultimabase'
-import { cancelable } from './api.ts'
+import { cancelable, isRenewing } from './api.ts'
 import { dailyJob } from './audit.ts'
 import { strings } from './job-input.ts'
 import { M, RevenueCatCustomer, RevenueCatEvent } from './models.ts'
@@ -86,9 +86,7 @@ export const closeJob: Job<'revenuecat.close', { readonly payer: string }> =
 			if ((await payersAmong(running, [input.payer])).length > 0) return
 			const client = clientOf('revenuecat.close')
 			for (const one of await client.subscriptions(input.payer)) {
-				if (!one.gives_access || one.auto_renewal_status !== 'will_renew') {
-					continue
-				}
+				if (!isRenewing(one)) continue
 				if (cancelable.has(one.store)) {
 					await client.cancel(one.id)
 					continue

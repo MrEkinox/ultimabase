@@ -122,6 +122,7 @@ describe("a deleted payer's customer", () => {
 			{ store: 'rc_billing' },
 			{ store: 'app_store' },
 			{ store: 'play_store', auto_renewal_status: 'will_not_renew' },
+			{ store: 'play_store', auto_renewal_status: 'will_change_product' },
 		)
 		const subscriptions = fake.customer(ada.id).subscriptions
 		await User.delete({ where: { id: ada.id } }, { as: asUser(ada) })
@@ -129,6 +130,7 @@ describe("a deleted payer's customer", () => {
 		expect(subscriptions.map((one) => one.auto_renewal_status)).toStrictEqual([
 			'will_not_renew',
 			'will_renew',
+			'will_not_renew',
 			'will_not_renew',
 		])
 		expect(logged('warn')).toStrictEqual([

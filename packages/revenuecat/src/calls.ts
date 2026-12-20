@@ -4,7 +4,7 @@
 // once.
 import { PublicError, Refused } from 'ultimabase'
 import type { Subscription } from './api.ts'
-import { cancelable } from './api.ts'
+import { cancelable, isRenewing } from './api.ts'
 import { catalog } from './catalog-query.ts'
 import { grant, spend } from './credits.ts'
 import { payerRow } from './customer.ts'
@@ -115,10 +115,7 @@ export async function cancelAtPeriodEnd(
 	const client = clientOf(entry)
 	const named = await namedOf(model, payer.id, options.subscription)
 	const renewing = (await client.subscriptions(payer.id)).filter(
-		(one) =>
-			isLive(one) &&
-			one.auto_renewal_status === 'will_renew' &&
-			(named === undefined || one.id === named),
+		(one) => isRenewing(one) && (named === undefined || one.id === named),
 	)
 	const kept = renewing.find(({ store }) => !cancelable.has(store))
 	if (kept !== undefined) {

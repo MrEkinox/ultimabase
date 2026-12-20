@@ -104,6 +104,25 @@ describe('revenueCat.cancelAtPeriodEnd', () => {
 		expect(made.filter(({ method }) => method === 'POST')).toStrictEqual([])
 	})
 
+	it('ends one that changes product, pauses or retries its billing', async () => {
+		const ada = await subscribed(
+			{ store: 'rc_billing', auto_renewal_status: 'will_change_product' },
+			{ store: 'play_store', auto_renewal_status: 'will_pause' },
+			{
+				store: 'play_store',
+				status: 'in_billing_retry',
+				gives_access: false,
+			},
+		)
+		await revenueCat.cancelAtPeriodEnd(ada)
+		const held = fake.customer(ada.id).subscriptions
+		expect(held.map((one) => one.auto_renewal_status)).toStrictEqual([
+			'will_not_renew',
+			'will_not_renew',
+			'will_not_renew',
+		])
+	})
+
 	it('changes nothing for a payer with no renewing subscription', async () => {
 		const ada = await subscribed({ auto_renewal_status: 'will_not_renew' })
 		const before = fake.calls.length

@@ -247,7 +247,8 @@ has none. It throws `NOT_SUBSCRIBED` without one, and takes
 
 `revenueCat.cancelAtPeriodEnd` ends the payer's renewing subscriptions at
 the end of the period they paid, with no refund, as a ban does, then syncs
-the payer.
+the payer. Renewing is any that would bill again: one changing product at
+its renewal, paused, or retrying a failed payment included.
 
 <include cwd meta='title="src/shop.ts"'>
 	../examples/revenuecat/src/shop.ts#cancel
@@ -258,9 +259,10 @@ the payer.
 </include>
 
 - Only Web Billing (`rc_billing`) and Google Play (`play_store`)
-  subscriptions can be ended by the server. An App Store one throws
-  `NOT_CANCELABLE`, with `{ store }`, before any is canceled: only the
-  payer cancels it, on the store's page `portal` returns.
+  subscriptions can be ended by the server. One of another store, the App
+  Store or Amazon among them, throws `NOT_CANCELABLE`, with `{ store }`,
+  before any is canceled: only the payer cancels it, on the store's page
+  `portal` returns.
 - A payer with nothing renewing changes nothing; `subscription` of another
   payer is `NOT_FOUND`.
 

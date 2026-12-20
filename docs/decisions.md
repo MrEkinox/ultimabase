@@ -28452,9 +28452,13 @@ that the code shows wrong or impossible.
     `stripe.cancelAtPeriodEnd`'s arguments, which D-461 point 2 and its
     example misquote: the payer first, then the options. As Stripe's, a
     payer with nothing renewing changes nothing, instead of D-461's
-    `NOT_SUBSCRIBED`. A renewing App Store subscription among those it
-    would end throws `NOT_CANCELABLE` before any is canceled, so a call
-    never ends half of them.
+    `NOT_SUBSCRIBED`. A renewing subscription of a store RevenueCat cannot
+    cancel, the App Store among them, throws `NOT_CANCELABLE` before any is
+    canceled, so a call never ends half of them. Renewing, here and when
+    D-461 point 7 closes a deleted payer's customer, is any subscription
+    not promotional, not `expired`, whose `auto_renewal_status` is not
+    `will_not_renew`: one changing product, paused, waiting for a price
+    consent or retrying its billing would bill again.
 11. The sandbox tools of D-463 point 4 name a customer by its payer:
     `sandbox.customer(payer)` and `sandbox.purchaseUrl(payer)` take a row
     with an `id`, its App User ID, and register it for `cleanup()`. A

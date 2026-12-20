@@ -45,6 +45,16 @@ export interface Subscription {
 	readonly management_url: string | null
 }
 
+/**
+ * A subscription the payer pays for and that would bill again: not a grant,
+ * not ended, and renewing, into another product, after a pause or a retry
+ * included (D-465 point 10).
+ */
+export const isRenewing = (one: Subscription): boolean =>
+	one.store !== 'promotional' &&
+	one.status !== 'expired' &&
+	one.auto_renewal_status !== 'will_not_renew'
+
 /** The stores whose subscriptions RevenueCat cancels by API (D-461 point 2). */
 export const cancelable: ReadonlySet<string> = new Set([
 	'rc_billing',
