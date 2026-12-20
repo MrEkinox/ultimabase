@@ -132,7 +132,7 @@ async function writeSubscriptions(
 			state.paid.get(one.store_subscription_identifier) ??
 			(store === null
 				? null
-				: newestOf(state.read, one.environment, one.store, store))
+				: newestOf(state.read, one.environment, one.store, store, one.ends_at))
 		const values = {
 			product: placed?.product.key ?? null,
 			price: placed?.price ?? null,

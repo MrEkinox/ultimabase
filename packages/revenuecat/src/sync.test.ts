@@ -37,6 +37,7 @@ const moves = async () =>
 		({ change, reason }) => `${reason} ${String(change)}`,
 	)
 /** Records the event at the fake and posts it, then runs the jobs. */
+const day = 24 * 60 * 60 * 1000
 const happened = async (
 	customer: string,
 	type: string,
@@ -82,6 +83,43 @@ describe('a subscription', () => {
 		// The same event again, and a sync, give nothing more.
 		await revenueCat.sync(ada)
 		expect(await moves()).toStrictEqual(['subscription 100'])
+	})
+
+	it("leaves an ended subscription out of a later one's payment", async () => {
+		const ada = await user()
+		const ended = Date.now() - 10 * day
+		fake.customer(ada.id).subscriptions.push(
+			subscription(ada.id, 'pro_month', {
+				id: 'sub_old',
+				starts_at: ended - 30 * day,
+				current_period_ends_at: ended,
+				ends_at: ended,
+				gives_access: false,
+				status: 'expired',
+				auto_renewal_status: 'will_not_renew',
+				store_subscription_identifier: 'tx_old',
+			}),
+			subscription(ada.id, 'pro_month', {
+				id: 'sub_new',
+				store_subscription_identifier: 'tx_new_order',
+			}),
+		)
+		await happened(ada.id, 'INITIAL_PURCHASE', {
+			product_id: 'pro_month',
+			transaction_id: 'tx_new',
+			purchased_at_ms: Date.now(),
+			price_in_purchased_currency: 9.99,
+			currency: 'EUR',
+			period_type: 'NORMAL',
+		})
+		const rows = await Subscriptions.findMany(
+			{ orderBy: { revenueCatId: 'asc' } },
+			M,
+		)
+		expect(rows).toMatchObject([
+			{ revenueCatId: 'sub_new', amount: 9_99, currency: 'EUR' },
+			{ revenueCatId: 'sub_old', amount: null, currency: null },
+		])
 	})
 
 	it('gives a renewal its credits, and nothing for a trial or a change', async () => {

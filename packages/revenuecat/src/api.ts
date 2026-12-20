@@ -102,6 +102,7 @@ export interface EventBody {
 	readonly price?: number | null | undefined
 	readonly price_in_purchased_currency?: number | null | undefined
 	readonly currency?: string | null | undefined
+	readonly purchased_at_ms?: number | null | undefined
 	readonly cancel_reason?: string | null | undefined
 }
 
@@ -193,6 +194,7 @@ export const eventBody: z.ZodType<EventBody> = z.object({
 	price: amount,
 	price_in_purchased_currency: amount,
 	currency: text,
+	purchased_at_ms: amount,
 	cancel_reason: text,
 })
 

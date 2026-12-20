@@ -85,13 +85,15 @@ export function byTransaction(read: readonly Read[]): Map<string, Paid> {
 
 /**
  * The newest payment of a store product in a store and an environment,
- * for a subscription whose own transaction no event names.
+ * for a subscription whose own transaction no event names. A payment made
+ * after the subscription ended is another subscription's.
  */
 export function newestOf(
 	read: readonly Read[],
 	environment: Environment,
 	store: string,
 	storeProduct: string,
+	endsAt: number | null,
 ): Paid | null {
 	const events = read.find((one) => one.environment === environment)?.events
 	let found: Paid | null = null
@@ -100,7 +102,8 @@ export function newestOf(
 		if (
 			payments.has(event.type) &&
 			body.product_id === storeProduct &&
-			body.store?.toLowerCase() === store.toLowerCase()
+			body.store?.toLowerCase() === store.toLowerCase() &&
+			(endsAt === null || (body.purchased_at_ms ?? endsAt) <= endsAt)
 		) {
 			found = paidOf(event) ?? found
 		}
