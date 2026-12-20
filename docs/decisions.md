@@ -28435,7 +28435,9 @@ that the code shows wrong or impossible.
    to the payer RevenueCat now lists; a row RevenueCat no longer lists for
    a payer whose sync reads it is ended (`givesAccess` false,
    `status` `expired`). Credits a payment gave stay with the payer they
-   were given to.
+   were given to, and a refund takes them back from that payer, whichever
+   payer's sync reads it: the ledger reads the owner from the payment's
+   history rows.
 8. A record product id (`prod…`) maps to its store id through `/products`,
    read once per process and again when an id is unknown; an event already
    names the store id. A customer RevenueCat does not know (404) has no

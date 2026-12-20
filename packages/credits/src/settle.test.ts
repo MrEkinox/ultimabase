@@ -80,4 +80,27 @@ describe('settleCredits', () => {
 		expect(await amount(id)).toBe(0)
 		expect(await changes('pay_3')).toEqual(['purchase 10', 'refund -10'])
 	})
+
+	it('takes back from the owner it gave to, when another settles the refund', async () => {
+		const ada = await User.create({ data: { email: 'd@example.com' } }, M)
+		const bob = await User.create({ data: { email: 'e@example.com' } }, M)
+		await settle(ada.id, { id: 'pay_4', lost: false })
+		// A transfer: Bob's sync now reads the payment, refunded.
+		await settle(bob.id, { id: 'pay_4', lost: true })
+		expect(await amount(ada.id)).toBe(0)
+		expect(await amount(bob.id)).toBeUndefined()
+		const rows = await CreditHistory.findMany(
+			{
+				where: { payment: 'pay_4' },
+				orderBy: { createdAt: 'asc' },
+				include: { owner: true },
+			},
+			M,
+		)
+		expect(rows.map(({ owner, change }) => [owner.id, change])).toEqual([
+			[ada.id, 10],
+			[ada.id, -10],
+		])
+		expect(warn).not.toHaveBeenCalled()
+	})
 })

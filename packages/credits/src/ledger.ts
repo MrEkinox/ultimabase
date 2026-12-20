@@ -192,18 +192,29 @@ export async function spendAs(
 	})
 }
 
-/** What the history shows a payment gave, by credit, and whether it was taken back. */
+/** Each owner's credits a payment gave, by credit. */
+type Given = Map<string, Map<string, number>>
+
+/**
+ * What the history shows a payment gave, by owner and credit, and whether
+ * it was taken back.
+ */
 async function movesOf(
 	history: LedgerRows,
 	payment: string,
-): Promise<{ readonly given: Map<string, number>; readonly taken: boolean }> {
-	const rows = await history.findMany({ where: { payment } }, M)
-	const given = new Map<string, number>()
+): Promise<{ readonly given: Given; readonly taken: boolean }> {
+	// The owner's id, to take back from the one given to (D-465 point 7).
+	const include = { owner: { select: { id: true } } }
+	const rows = await history.findMany({ where: { payment }, include }, M)
+	const given: Given = new Map()
 	for (const row of rows) {
 		if (row['reason'] === 'refund' || typeof row['change'] !== 'number')
 			continue
+		const owner = String(Reflect.get(Object(row['owner']), 'id'))
+		const credits = given.get(owner) ?? new Map<string, number>()
 		const credit = String(row['credit'])
-		given.set(credit, (given.get(credit) ?? 0) + row['change'])
+		credits.set(credit, (credits.get(credit) ?? 0) + row['change'])
+		given.set(owner, credits)
 	}
 	return { given, taken: rows.some((row) => row['reason'] === 'refund') }
 }
@@ -232,22 +243,36 @@ export async function settleCredits(
 	if (ledger === undefined) return
 	const moves = await movesOf(ledger.history.queries, payment.id)
 	let given = moves.given
-	if (given.size === 0 && !moves.taken) {
+	if (given.size === 0 && !moves.taken && sums.size > 0) {
 		for (const [credit, amount] of sums) {
 			await add(ledger, owner, credit, amount)
 			const move = { credit, change: amount, reason }
 			await writeMove(ledger, owner, move, payment.id)
 		}
-		given = new Map(sums)
+		given = new Map([[owner, new Map(sums)]])
 	}
-	if (!payment.lost || moves.taken || given.size === 0) return
+	if (!payment.lost || moves.taken) return
+	// Each owner it gave to loses it, whoever holds the payment now.
+	for (const [from, credits] of given) {
+		await takeBack(logger, ledger, from, credits, payment.id)
+	}
+}
+
+/** Takes back from `owner` what a lost payment gave, down to zero. */
+async function takeBack(
+	logger: Logger,
+	ledger: Ledger,
+	owner: string,
+	credits: ReadonlyMap<string, number>,
+	payment: string,
+): Promise<void> {
 	const rows = ledger.balance.queries
-	const locked = await lockedBalances(rows, owner, [...given.keys()])
-	for (const [credit, amount] of given) {
+	const locked = await lockedBalances(rows, owner, [...credits.keys()])
+	for (const [credit, amount] of credits) {
 		const row = locked.get(credit)
 		const taken = Math.min(amount, amountOf(row))
 		if (taken < amount) {
-			const details = { owner, credit, payment: payment.id }
+			const details = { owner, credit, payment }
 			logger.warn(
 				{ ...details, spent: amount - taken },
 				`${credit} of a refunded payment were already spent: they stay spent.`,
@@ -258,6 +283,6 @@ export async function settleCredits(
 			await rows.update({ where: { id: row.id }, data }, M)
 		}
 		const move = { credit, change: -taken, reason: 'refund' }
-		await writeMove(ledger, owner, move, payment.id)
+		await writeMove(ledger, owner, move, payment)
 	}
 }
