@@ -392,6 +392,38 @@ describe('what a sync reads', () => {
 		).toBeNull()
 	})
 
+	it('reads the products once for the ids it does not know, and again later', async () => {
+		const ada = await user()
+		const added = (ids: readonly string[]) => {
+			for (const id of ids) {
+				fake.products.push({
+					id: `prod_${id}`,
+					store_identifier: id,
+					type: 'subscription',
+					state: 'active',
+				})
+				fake.customer(ada.id).subscriptions.push(subscription(ada.id, id))
+			}
+		}
+		const before = fake.calls.length
+		const reads = () =>
+			fake.calls.slice(before).filter((call) => call.path === '/products')
+		added(['new_a', 'new_b'])
+		await revenueCat.sync(ada)
+		expect(reads()).toHaveLength(1)
+		added(['new_c'])
+		await revenueCat.sync(ada)
+		fake.products.splice(-3)
+		expect(reads()).toHaveLength(2)
+		expect(
+			await Subscriptions.findMany({ orderBy: { storeProduct: 'asc' } }, M),
+		).toMatchObject([
+			{ storeProduct: 'new_a' },
+			{ storeProduct: 'new_b' },
+			{ storeProduct: 'new_c' },
+		])
+	})
+
 	it('writes nothing when a sync finds its rows unchanged', async () => {
 		const ada = await user()
 		fake.customer(ada.id).subscriptions.push(subscription(ada.id, 'pro_year'))

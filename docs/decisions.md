@@ -28139,9 +28139,11 @@ changes, so recovery reads known customers one by one.
 2. A payment gives its credits once (D-462), keyed by its transaction id.
 3. A transfer (`TRANSFER`) syncs both customers; a merge of ids is read
    through the customer's aliases.
-4. Calls stay under RevenueCat's limit of 480 a minute per key, shared by
-   all servers: on a 429 the job waits for `Retry-After`, and syncs of one
-   customer queued twice run once.
+4. Calls stay under RevenueCat's limits per key, shared by all servers:
+   480 a minute for a customer's calls, 60 for the project's products and
+   entitlements, which a process reads again only for an id it does not
+   know, one read at a time. On a 429 the job waits for `Retry-After`, and
+   syncs of one customer queued twice run once.
 5. `revenueCat.sync(payer)` syncs a payer at once: the application calls it
    when the SDK reports a purchase, so the payer sees it without waiting
    for the webhook, and a purchase whose webhook was lost is not missed.

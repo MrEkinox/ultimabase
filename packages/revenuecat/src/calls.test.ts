@@ -188,6 +188,23 @@ describe('revenueCat.grantEntitlement', () => {
 		await revenueCat.cancelAtPeriodEnd(ada)
 	})
 
+	it('reads the entitlements once for grants of one it does not know', async () => {
+		const [ada, bob] = [await user(), await user()]
+		const until = new Date(Date.now() + 24 * 60 * 60 * 1000)
+		fake.entitlements.push({ id: 'entl_gold', lookup_key: 'gold' })
+		const before = fake.calls.length
+		await Promise.all(
+			[ada, bob].map((payer) =>
+				revenueCat.grantEntitlement({ payer, entitlement: 'gold', until }),
+			),
+		)
+		fake.entitlements.pop()
+		const reads = fake.calls
+			.slice(before)
+			.filter((call) => call.path === '/entitlements')
+		expect(reads).toHaveLength(1)
+	})
+
 	it('refuses an end past or an entitlement the project lacks', async () => {
 		const ada = await user()
 		const past = new Date(Date.now() - 1)

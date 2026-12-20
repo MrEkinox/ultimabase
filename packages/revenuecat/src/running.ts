@@ -96,6 +96,24 @@ export function clientOf(entry: string): RevenueCatClient {
 	return revenueCat.client
 }
 
+// The project read under way, by map it fills: the calls that miss an id
+// at once wait for one read, as its limit is 60 a minute (D-460 point 4).
+const reading = new WeakMap<Map<string, string>, Promise<void>>()
+
+async function readAgain(
+	ids: Map<string, string>,
+	read: () => Promise<readonly (readonly [string, string])[]>,
+): Promise<void> {
+	let under = reading.get(ids)
+	if (under === undefined) {
+		under = (async () => {
+			for (const [id, value] of await read()) ids.set(id, value)
+		})().finally(() => reading.delete(ids))
+		reading.set(ids, under)
+	}
+	await under
+}
+
 /**
  * The store id of a record product id, read again from `/products` when
  * the process does not know it; `null` for an id RevenueCat lacks.
@@ -106,12 +124,13 @@ export async function storeIdOf(
 	record: string | null,
 ): Promise<string | null> {
 	if (record === null) return null
-	const known = state.storeIds.get(record)
-	if (known !== undefined) return known
-	for (const one of await client.products()) {
-		state.storeIds.set(one.id, one.store_identifier)
+	const ids = state.storeIds
+	if (!ids.has(record)) {
+		await readAgain(ids, async () =>
+			(await client.products()).map((one) => [one.id, one.store_identifier]),
+		)
 	}
-	return state.storeIds.get(record) ?? null
+	return ids.get(record) ?? null
 }
 
 /** An entitlement's record id, by its identifier, or `null`. */
@@ -120,10 +139,11 @@ export async function entitlementIdOf(
 	client: RevenueCatClient,
 	key: string,
 ): Promise<string | null> {
-	const known = state.entitlementIds.get(key)
-	if (known !== undefined) return known
-	for (const one of await client.entitlements()) {
-		state.entitlementIds.set(one.lookup_key, one.id)
+	const ids = state.entitlementIds
+	if (!ids.has(key)) {
+		await readAgain(ids, async () =>
+			(await client.entitlements()).map((one) => [one.lookup_key, one.id]),
+		)
 	}
-	return state.entitlementIds.get(key) ?? null
+	return ids.get(key) ?? null
 }
