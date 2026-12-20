@@ -196,18 +196,22 @@ function refuse(caller: Caller, name: string, operation: string): never {
 type Facts = { readonly caller: Caller; readonly name: string }
 
 /**
- * A billing row goes with its payer, whoever deletes the payer, and alone
- * only by Master; then its customer is closed (D-461 point 7). The hook runs
- * in the delete's transaction after its one write: a payer still stored
- * means the row went alone, and the refusal rolls the delete back.
+ * A billing or ledger row goes with its payer, whoever deletes the payer,
+ * and alone only by Master; then its customer is closed (D-461 point 7). A
+ * history row a caller deletes would let its payment give again. The hook
+ * runs in the delete's transaction after its one write: a payer still
+ * stored means the row went alone, and the refusal rolls the delete back.
  */
 async function deleted(facts: Facts & { readonly record: object }) {
 	const { caller, name, record } = facts
 	const running = runningOf(entry)
-	const { subscription, purchase } = running
-	const model = [subscription, purchase].find((one) => one?.name === name)
-	// The row holds its payer as `{ id }`.
-	const payer: unknown = Reflect.get(Object(Reflect.get(record, 'payer')), 'id')
+	const { subscription, purchase, balance, history } = running
+	const billing = [subscription, purchase, balance, history]
+	const model = billing.find((one) => one?.name === name)
+	// The row holds its payer, or its owner, as `{ id }`.
+	const ref: unknown =
+		Reflect.get(record, 'payer') ?? Reflect.get(record, 'owner')
+	const payer: unknown = Reflect.get(Object(ref), 'id')
 	if (model === undefined || typeof payer !== 'string') return
 	if (!isMaster(caller)) {
 		const where = { id: payer }
