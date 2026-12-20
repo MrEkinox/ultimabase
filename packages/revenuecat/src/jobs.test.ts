@@ -4,6 +4,7 @@
 import { asUser, runJobs, testApplication } from '@ultimabase/testing'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { revenueCat } from './calls.ts'
+import { eventJob } from './jobs.ts'
 import { RevenueCatCustomer, RevenueCatEvent } from './models.ts'
 import {
 	Balance,
@@ -125,6 +126,23 @@ describe('the hourly scan', () => {
 		expect(
 			await RevenueCatEvent.count({ where: { processedAt: null } }, M),
 		).toBe(0)
+	})
+})
+
+describe("an event's job", () => {
+	it('runs an event once, though enqueued again', async () => {
+		const ada = await subscribed('ada@example.com', {})
+		const data = {
+			revenueCatId: 'done',
+			type: 'RENEWAL',
+			customers: JSON.stringify([ada.id]),
+			processedAt: new Date(),
+		}
+		const done = await RevenueCatEvent.create({ data }, M)
+		const before = fake.calls.length
+		await eventJob.enqueue({ event: done.id })
+		await runJobs()
+		expect(fake.calls.slice(before)).toStrictEqual([])
 	})
 })
 

@@ -91,6 +91,11 @@ describe('revenueCat.cancelAtPeriodEnd', () => {
 		await revenueCat.cancelAtPeriodEnd(ada, { subscription: play?.id ?? '' })
 		expect((await rowOf('sub_0'))?.willRenew).toBe(true)
 		expect((await rowOf('sub_1'))?.willRenew).toBe(false)
+		// Another payer cannot name it.
+		const bob = await User.create({ data: { email: 'bob@example.com' } }, M)
+		await expect(
+			revenueCat.cancelAtPeriodEnd(bob, { subscription: play?.id ?? '' }),
+		).rejects.toMatchObject({ code: 'NOT_FOUND' })
 	})
 
 	it('refuses an App Store subscription before canceling any', async () => {

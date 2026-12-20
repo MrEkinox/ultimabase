@@ -135,6 +135,14 @@ describe('a subscription', () => {
 			'subscription 100',
 			'subscription 100',
 		])
+		// Support's cancellation at no cost takes nothing back.
+		await happened(ada.id, 'CANCELLATION', {
+			...paid,
+			transaction_id: 'tx_1',
+			price: 0,
+			cancel_reason: 'CUSTOMER_SUPPORT',
+		})
+		expect(await gemsOf(ada)).toBe(400)
 		await happened(ada.id, 'CANCELLATION', {
 			...unconverted,
 			transaction_id: 'tx_3',
@@ -172,9 +180,12 @@ describe('a subscription', () => {
 		// RevenueCat no longer lists it: it ended.
 		fake.customer(ada.id).subscriptions.length = 0
 		await happened(ada.id, 'EXPIRATION', { product_id: 'pro_year' })
-		expect(await Subscriptions.findMany({}, M)).toMatchObject([
-			{ status: 'expired', givesAccess: false },
-		])
+		const [expired] = await Subscriptions.findMany({}, M)
+		expect(expired).toMatchObject({ status: 'expired', givesAccess: false })
+		// Already expired: a later sync leaves the row alone.
+		await new Promise((resolve) => setTimeout(resolve, 5))
+		await revenueCat.sync(ada)
+		expect(await Subscriptions.findMany({}, M)).toStrictEqual([expired])
 	})
 
 	it('keeps what a later sync wrote when an older one writes last', async () => {
@@ -207,6 +218,10 @@ describe('a subscription', () => {
 		await older
 		expect(await Subscriptions.findMany({}, M)).toMatchObject([
 			{ status: 'expired', givesAccess: false },
+		])
+		// Nothing gives access: the hourly scan has no period to wait for.
+		expect(await RevenueCatCustomer.findMany({}, M)).toMatchObject([
+			{ renewsAt: null },
 		])
 	})
 
@@ -271,10 +286,18 @@ describe('a gem pack', () => {
 			quantity: 2,
 			status: 'refunded',
 		})
-		await happened(ada.id, 'CANCELLATION')
+		await happened(ada.id, 'CANCELLATION', {
+			product_id: 'gems_500',
+			transaction_id: `tx_${ada.id}_gems_500`,
+			price: -9.8,
+			price_in_purchased_currency: -7.98,
+			currency: 'GBP',
+			cancel_reason: 'CUSTOMER_SUPPORT',
+		})
 		expect(await gemsOf(ada)).toBe(0)
+		// The refund's negative price leaves the amount paid.
 		expect(await Purchases.findMany({}, M)).toMatchObject([
-			{ refunded: 7_98, status: 'refunded' },
+			{ amount: 7_98, refunded: 7_98, status: 'refunded' },
 		])
 	})
 })
