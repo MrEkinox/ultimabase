@@ -61,6 +61,19 @@ describe('settleCredits', () => {
 		expect(warn).not.toHaveBeenCalled()
 	})
 
+	it('gives no more once taken back, its give row gone by Master', async () => {
+		const { id } = await User.create({ data: { email: 'm@example.com' } }, M)
+		await settle(id, { id: 'pay_m', lost: false })
+		await settle(id, { id: 'pay_m', lost: true })
+		await CreditHistory.deleteMany(
+			{ where: { payment: 'pay_m', reason: 'purchase' } },
+			M,
+		)
+		await settle(id, { id: 'pay_m', lost: true })
+		expect(await amount(id)).toBe(0)
+		expect(await changes('pay_m')).toEqual(['refund -10'])
+	})
+
 	it('takes back down to zero what was spent, and says so', async () => {
 		const { id } = await User.create({ data: { email: 'b@example.com' } }, M)
 		await settle(id, { id: 'pay_2', lost: false })
