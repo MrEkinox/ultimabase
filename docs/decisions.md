@@ -28435,7 +28435,8 @@ that the code shows wrong or impossible.
    unless its `period_type` is `TRIAL`: a store charged it.
 7. The webhook stores with an event the App User IDs it names
    (`app_user_id`, `original_app_user_id`, `aliases`, `transferred_from`,
-   `transferred_to`), anonymous ones left out, and its job syncs each that
+   `transferred_to`, and a redemption's `redeemed_from` and `redeemed_by`),
+   anonymous ones left out, and its job syncs each that
    is a known payer. A transfer moves the subscription and purchase rows
    to the payer RevenueCat now lists; a row RevenueCat no longer lists for
    a payer whose sync reads it is ended (`givesAccess` false,

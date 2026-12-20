@@ -24,6 +24,8 @@ const delivery = z.object({
 		aliases: ids,
 		transferred_from: ids,
 		transferred_to: ids,
+		redeemed_from: ids,
+		redeemed_by: ids,
 	}),
 })
 
@@ -60,6 +62,8 @@ function customersOf(event: z.infer<typeof delivery>['event']): string[] {
 		...(event.aliases ?? []),
 		...(event.transferred_from ?? []),
 		...(event.transferred_to ?? []),
+		...(event.redeemed_from ?? []),
+		...(event.redeemed_by ?? []),
 	]
 	const known = named.filter(
 		(id): id is string =>

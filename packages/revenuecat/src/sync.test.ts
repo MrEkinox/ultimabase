@@ -4,7 +4,7 @@ import { runJobs } from '@ultimabase/testing'
 import { describe, expect, it } from 'vitest'
 import { revenueCat } from './calls.ts'
 import { RevenueCatCustomer, RevenueCatEvent } from './models.ts'
-import { postEvent } from './testing.ts'
+import { postEvent, signature } from './testing.ts'
 import {
 	Balance,
 	CreditHistory,
@@ -358,6 +358,39 @@ describe('the webhook', () => {
 			body: '{}',
 		})
 		expect(forged.status).toBe(401)
+	})
+
+	it('names the payers a redemption names, anonymous ones left out', async () => {
+		const bob = await user('bob@example.com')
+		const redeemed = {
+			id: 'evt_redeemed',
+			type: 'PURCHASE_REDEEMED',
+			redeemed_from: ['$RCAnonymousID:web'],
+			redeemed_by: [bob.id],
+		}
+		const payload = JSON.stringify({ api_version: '1.0', event: redeemed })
+		const secret = fake.webhookSecret
+		expect((await postEvent(test.url, payload, { secret })).status).toBe(200)
+		const [row] = await RevenueCatEvent.findMany({}, M)
+		expect(row?.customers).toBe(JSON.stringify([bob.id]))
+	})
+
+	it('refuses a signature older than five minutes, as a replay', async () => {
+		const payload = JSON.stringify({ event: { id: 'evt_old', type: 'TEST' } })
+		const old = Date.now() - 6 * 60 * 1000
+		const replayed = await fetch(`${test.url}/webhooks/revenuecat`, {
+			method: 'POST',
+			headers: {
+				'x-revenuecat-webhook-signature': signature(
+					payload,
+					fake.webhookSecret,
+					old,
+				),
+			},
+			body: payload,
+		})
+		expect(replayed.status).toBe(401)
+		expect(await RevenueCatEvent.count({}, M)).toBe(0)
 	})
 
 	it('refuses a signed body that is not an event, storing nothing', async () => {
