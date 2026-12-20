@@ -66,9 +66,24 @@ export function totals(
 	return sums
 }
 
-const listOf = (
+/**
+ * The amounts a grant or a spend moves; a bug when one is not a positive
+ * integer, which `defineCredit` makes: a negative spend would add.
+ */
+function listOf(
+	name: string,
 	credits: CreditAmount | readonly CreditAmount[],
-): readonly CreditAmount[] => ('credit' in credits ? [credits] : credits)
+): readonly CreditAmount[] {
+	const list = 'credit' in credits ? [credits] : credits
+	for (const { credit, amount } of list) {
+		if (!Number.isSafeInteger(amount) || amount <= 0) {
+			throw new TypeError(
+				`${name}: ${String(amount)} ${credit} is no positive integer.`,
+			)
+		}
+	}
+	return list
+}
 
 /** The owner's balances of `credits`, their rows locked by the update. */
 async function lockedBalances(
@@ -132,7 +147,7 @@ export async function grantAs(
 	options: { readonly reason: string },
 ): Promise<void> {
 	const ledger = ledgerOf(name)
-	const sums = totals(listOf(credits))
+	const sums = totals(listOf(name, credits))
 	await transaction(async () => {
 		for (const [credit, amount] of sums) {
 			await add(ledger, owner.id, credit, amount)
@@ -154,7 +169,7 @@ export async function spendAs(
 	options: { readonly reason: string },
 ): Promise<void> {
 	const ledger = ledgerOf(name)
-	const sums = totals(listOf(credits))
+	const sums = totals(listOf(name, credits))
 	await transaction(async () => {
 		const rows = ledger.balance.queries
 		const locked = await lockedBalances(rows, owner.id, [...sums.keys()])

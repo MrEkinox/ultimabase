@@ -99,6 +99,23 @@ describe('credits.grant and credits.spend', () => {
 		expect((await moves()).map(({ change }) => change)).toEqual([10, 1, -4])
 	})
 
+	it('refuse an amount defineCredit would not make: a negative spend adds', async () => {
+		await started([User, Balance, CreditHistory])
+		const user = await ada()
+		await credits.grant(user, gems(1), { reason: 'gift' })
+		const raw = (amount: number) => ({ credit: 'gems', amount })
+		await expect(
+			credits.spend(user, raw(-500), { reason: 'boost' }),
+		).rejects.toThrow('credits.spend: -500 gems is no positive integer.')
+		for (const amount of [0, 1.5, -1, Number.NaN]) {
+			await expect(
+				credits.grant(user, [gems(1), raw(amount)], { reason: 'x' }),
+			).rejects.toThrow(TypeError)
+		}
+		expect(await balances(user.id)).toEqual({ gems: 1 })
+		expect(await moves()).toHaveLength(1)
+	})
+
 	it('spend runs in the caller’s transaction, which a later throw rolls back', async () => {
 		await started([User, Balance, CreditHistory])
 		const user = await ada()
