@@ -300,6 +300,22 @@ describe('a gem pack', () => {
 			{ amount: 7_98, refunded: 7_98, status: 'refunded' },
 		])
 	})
+	it('leaves a purchase whose status it does not know as it was', async () => {
+		const ada = await user()
+		const pack = purchase(ada.id, 'gems_500', { status: 'unknown' })
+		fake.customer(ada.id).purchases.push(pack)
+		await revenueCat.sync(ada)
+		expect(await gemsOf(ada)).toBe(0)
+		expect(await Purchases.findMany({}, M)).toStrictEqual([])
+		expect(lines).toStrictEqual([
+			{
+				level: 'warn',
+				message:
+					'A RevenueCat purchase has a status the plugin does not know: it is left as it was.',
+				details: { purchase: pack.id },
+			},
+		])
+	})
 })
 
 describe('what a sync reads', () => {

@@ -71,7 +71,8 @@ export interface Purchase {
 	readonly product_id: string | null
 	readonly purchased_at: number
 	readonly quantity: number
-	readonly status: 'owned' | 'refunded'
+	/** `unknown` for a status RevenueCat adds later. */
+	readonly status: 'owned' | 'refunded' | 'unknown'
 	readonly environment: Environment
 	readonly store: string
 	/** The store's transaction id, which its event names. */
@@ -166,7 +167,8 @@ const purchase: z.ZodType<Purchase> = z.object({
 	product_id: id.nullable(),
 	purchased_at: z.number(),
 	quantity: z.number().int().positive(),
-	status: z.enum(['owned', 'refunded']),
+	// A status RevenueCat adds later is read as unknown.
+	status: z.enum(['owned', 'refunded', 'unknown']).catch('unknown'),
 	environment,
 	store: z.string(),
 	store_purchase_identifier: id,

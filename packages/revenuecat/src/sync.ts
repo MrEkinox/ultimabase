@@ -181,6 +181,14 @@ async function writePurchases(
 	for (const one of state.purchases) {
 		const store = one.storeProduct
 		if (store === null) continue
+		if (one.status === 'unknown') {
+			// Neither paid nor refunded for sure: it gives and takes nothing.
+			running.logger.warn(
+				{ purchase: one.id },
+				'A RevenueCat purchase has a status the plugin does not know: it is left as it was.',
+			)
+			continue
+		}
 		const placed = placeOf(running, store, payer)
 		const transactionId = one.store_purchase_identifier
 		const refunded = one.status === 'refunded'

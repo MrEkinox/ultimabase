@@ -170,6 +170,30 @@ describe('a list', () => {
 		])
 	})
 
+	it('reads a purchase status RevenueCat adds later as unknown', async () => {
+		const { client } = clientOf(() =>
+			page(
+				[
+					{
+						id: 'pur1',
+						customer_id: 'ada',
+						product_id: 'prod1',
+						purchased_at: 0,
+						quantity: 1,
+						status: 'revoked',
+						environment: 'production',
+						store: 'app_store',
+						store_purchase_identifier: 'tx1',
+					},
+				],
+				null,
+			),
+		)
+		expect(await client.purchases('ada')).toMatchObject([
+			{ id: 'pur1', status: 'unknown' },
+		])
+	})
+
 	it('is empty for a customer RevenueCat does not know', async () => {
 		const { client } = clientOf(() => ({ status: 404, body: failure('No.') }))
 		expect(await client.subscriptions('stranger')).toStrictEqual([])
