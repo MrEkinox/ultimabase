@@ -1,9 +1,10 @@
 // A payer's sync (D-460, D-465): an event says whom to read, the job reads
 // RevenueCat back and writes the rows; a payment gives its credits once.
 import { runJobs } from '@ultimabase/testing'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { revenueCat } from './calls.ts'
 import { RevenueCatCustomer, RevenueCatEvent } from './models.ts'
+import { clientOf } from './running.ts'
 import { postEvent, signature } from './testing.ts'
 import {
 	Balance,
@@ -171,6 +172,39 @@ describe('a subscription', () => {
 		// RevenueCat no longer lists it: it ended.
 		fake.customer(ada.id).subscriptions.length = 0
 		await happened(ada.id, 'EXPIRATION', { product_id: 'pro_year' })
+		expect(await Subscriptions.findMany({}, M)).toMatchObject([
+			{ status: 'expired', givesAccess: false },
+		])
+	})
+
+	it('keeps what a later sync wrote when an older one writes last', async () => {
+		const ada = await user()
+		const held = fake.customer(ada.id).subscriptions
+		held.push(subscription(ada.id, 'pro_month'))
+		await revenueCat.sync(ada)
+		// The older sync reads the live subscription, then waits.
+		const client = clientOf('test')
+		const read = client.subscriptions
+		let hasRead = () => {}
+		let release = () => {}
+		const reading = new Promise<void>((resolve) => (hasRead = resolve))
+		const waiting = new Promise<void>((resolve) => (release = resolve))
+		vi.spyOn(client, 'subscriptions').mockImplementationOnce(async (id) => {
+			const answer = await read(id)
+			hasRead()
+			await waiting
+			return answer
+		})
+		const older = revenueCat.sync(ada)
+		await reading
+		// Refunded meanwhile: the later sync reads and writes it first.
+		held[0] = subscription(ada.id, 'pro_month', {
+			status: 'expired',
+			gives_access: false,
+		})
+		await revenueCat.sync(ada)
+		release()
+		await older
 		expect(await Subscriptions.findMany({}, M)).toMatchObject([
 			{ status: 'expired', givesAccess: false },
 		])
