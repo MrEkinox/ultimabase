@@ -136,6 +136,77 @@ describe('a transaction (D-208)', () => {
 	})
 })
 
+describe('a query left running after its write ended (D-477)', () => {
+	let late: Promise<unknown>[] = []
+	let over = Promise.withResolvers<void>()
+	/** Creates an account once the test calls `runLate`. */
+	const startLate = (name: string): void => {
+		late.push(
+			over.promise.then(async () => Account.create({ data: { name } }, M)),
+		)
+	}
+	/** Runs the queries left behind: the write that started them is over. */
+	const runLate = async (): Promise<unknown> => {
+		const started = late
+		over.resolve()
+		late = []
+		over = Promise.withResolvers()
+		return Promise.all(started)
+	}
+	const Order = defineModel({
+		name: 'Order',
+		fields: (f) => ({ item: f.string() }),
+	}).with({ hooks: { beforeCreate: () => startLate('late') } })
+
+	beforeEach(async () => {
+		late = []
+		await app.stop()
+		app = defineApp({
+			database: tracking(),
+			models: [Account, Order],
+			logger: silent,
+		})
+		await app.start()
+	})
+
+	it('is refused after a write of one statement, and begins nothing', async () => {
+		await Order.create({ data: { item: 'pen' } }, M)
+		await expect(runLate()).rejects.toThrow('has ended')
+		// A transaction nobody ends would hold this one forever.
+		await transaction(async () => Account.create({ data: { name: 'a' } }, M))
+		expect(ends).toEqual([{ end: 'commit', busy: 0 }])
+		expect(await read()).toMatchObject([{ name: 'a' }])
+	})
+
+	it('is refused after a transaction, committed or not', async () => {
+		await transaction(async () => startLate('late'))
+		await expect(runLate()).rejects.toThrow('has ended')
+		await transaction(async () => {
+			startLate('late')
+			throw new Error('Undone.')
+		}).catch(() => undefined)
+		await expect(runLate()).rejects.toThrow('has ended')
+		expect(await read()).toEqual([])
+	})
+
+	it('runs when a commit hook starts it', async () => {
+		const Sale = defineModel({
+			name: 'Sale',
+			fields: (f) => ({ item: f.string() }),
+		}).with({ hooks: { afterCreateCommit: () => startLate('later') } })
+		await app.stop()
+		app = defineApp({
+			database: tracking(),
+			models: [Account, Sale],
+			logger: silent,
+		})
+		await app.start()
+		await Sale.create({ data: { item: 'pen' } }, M)
+		await runLate()
+		expect(await read()).toMatchObject([{ name: 'later' }])
+	})
+})
+
 describe('a transaction whose connection is lost (D-36)', () => {
 	it('rejects with the failure, not with the ROLLBACK it refuses', async () => {
 		plan.push('lost')

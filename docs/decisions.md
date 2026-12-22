@@ -13944,6 +13944,8 @@ plugins: [
 
 ## D-208: A transaction ends once its queries settle
 
+Amended by D-477.
+
 Choice: amends D-36.
 
 1. A transaction sends its `ROLLBACK` or its `COMMIT` only once every
@@ -29085,4 +29087,44 @@ const Task = defineModel({
 await Task.update({ where: { id }, data: { closed: true } }, { as: user })
 // before: the task is closed
 // after:  'Task update refused.'
+```
+
+## D-477: A query left running after its write ended is refused
+
+Choice: amends D-208.
+
+1. Once a write or a transaction has ended, a query started in it is refused:
+   "The write or transaction this query belongs to has ended: await each query
+   that a hook or a callback makes."
+2. A `*Commit` hook runs outside the transaction, so what it starts and does
+   not wait for still runs.
+
+Why: D-208 left open what happens to a query that arrives after the end, from
+a hook that starts work without waiting for it. A create of one statement
+opens no transaction (D-99). The late query found none open and began one,
+which nobody ended: the caller was told the row was written, the row was never
+committed, and its connection stayed "idle in transaction" with its locks
+until the pool ran out. In a `transaction` callback the same query failed with
+the driver's "Transaction is already committed".
+
+Rejected:
+
+- Running the late query on its own: after a rollback, it would keep a write
+  that belongs to work undone.
+- Waiting for it: nothing tells the kernel it is coming.
+
+Example, a hook that records who ordered:
+
+```ts
+hooks: {
+	beforeCreate: ({ data }) => {
+		void sendToAudit(data).then(() =>
+			Log.create({ data: { text: 'ordered' } }, { as: master }),
+		)
+	},
+}
+// before: the promise resolves, no Log row exists, a connection is lost
+// after:  the promise rejects: "The write or transaction this query belongs
+//         to has ended: ..."
+// to run it after the write, start it from `afterCreateCommit`
 ```

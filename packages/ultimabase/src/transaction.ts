@@ -10,7 +10,6 @@ import type {
 	Write,
 } from './adapter.ts'
 import { Conflict, RelationViolation } from './adapter.ts'
-import type { Logger } from './app-options.ts'
 import { PublicError } from './errors.ts'
 import { decoded } from './field-codec.ts'
 import { recordCount, recordFind } from './recorder.ts'
@@ -20,7 +19,7 @@ import type { Touched } from './sizes.ts'
 import { bounded, checkSizes, touch } from './sizes.ts'
 import { refused } from './write-target.ts'
 import { readsOver, stopSharing } from './live-shared.ts'
-import { logFailure } from './traced.ts'
+import { committed } from './traced.ts'
 import type { Section } from './section.ts'
 import { stated } from './section.ts'
 
@@ -64,6 +63,8 @@ export type Open = {
 	readonly sections: Set<Section>
 	/** The savepoints its runs took (D-417). */
 	savepoints: number
+	/** Its queries settled: a later one is refused (D-477). */
+	ended: boolean
 }
 
 /** A serializable transaction's attempts before `CONFLICT` (D-183). */
@@ -150,6 +151,11 @@ function storeOf(open: Open, owner: boolean): Store {
 
 /** Runs in the open transaction; a failure rolls all of it back (D-36). */
 async function joined<R>(open: Open, run: () => Promise<R>): Promise<R> {
+	if (open.ended) {
+		throw new Error(
+			'The write or transaction this query belongs to has ended: await each query that a hook or a callback makes.',
+		)
+	}
 	if (open.failure !== undefined) {
 		throw new Error(
 			'A query failed in this transaction, which rolls back: no other query runs in it.',
@@ -194,16 +200,7 @@ export async function held<R>(run: () => Promise<R>): Promise<R> {
 /** Waits for every query in it, those a settled one started included. */
 async function settled(open: Open): Promise<void> {
 	while (open.pending.size > 0) await Promise.allSettled(open.pending)
-}
-
-async function committed(logger: Logger, commits: Commit[]): Promise<void> {
-	for (const commit of commits) {
-		try {
-			await commit()
-		} catch (error) {
-			logFailure(logger, error, 'A commit hook failed; the write is kept.')
-		}
-	}
+	open.ended = true
 }
 
 /** A transaction that failed to begin has nothing to roll back. */
@@ -234,6 +231,7 @@ async function atomic<R>(
 		wrote: new Map(),
 		sections: new Set(),
 		savepoints: 0,
+		ended: false,
 	}
 	let result: R
 	try {
