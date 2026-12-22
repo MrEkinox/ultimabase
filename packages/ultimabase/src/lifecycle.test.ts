@@ -388,6 +388,25 @@ describe('stop', () => {
 		expect(log.slice(-2)).toEqual(['Note.afterCreateCommit', 'database.stop'])
 	})
 
+	it('during a start, stops the application once it has started (D-497)', async () => {
+		const starting = app.start()
+		await Promise.all([app.stop(), app.stop()])
+		await starting
+		expect(log.filter((line) => line === 'database.stop')).toHaveLength(1)
+		await expect(Note.count({}, M)).rejects.toThrow(stopped.message)
+		expect(listeners()).toBe(0)
+	})
+
+	it('during a start that fails, leaves the error to the start', async () => {
+		failing.add('search.start')
+		const starting = app.start()
+		await Promise.all([
+			expect(starting).rejects.toThrow('search.start failed.'),
+			expect(app.stop()).resolves.toBeUndefined(),
+		])
+		expect(log.filter((line) => line === 'database.stop')).toHaveLength(1)
+	})
+
 	it('runs once when called twice, and not before start', async () => {
 		await app.stop()
 		await app.start()

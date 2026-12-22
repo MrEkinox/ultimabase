@@ -3080,7 +3080,7 @@ await User.delete({ where: { id } }, { as: caller })
 
 ## D-91: `start` and `stop` at run time
 
-Amended by D-204 and D-395.
+Amended by D-204, D-395, D-497.
 
 Choice: eight details of D-58 and D-59 at run time.
 
@@ -4100,7 +4100,7 @@ await Ticket.update({ where: { id }, data: { label: 'x' } }, { as: master })
 
 ## D-105: `ultimabase.config.ts`, the `ultimabase` commands and a schema snapshot
 
-Amended by D-171, D-232, D-280, D-307, D-347, D-356, D-445 and D-446.
+Amended by D-171, D-232, D-280, D-307, D-347, D-356, D-445, D-446, D-496.
 
 Choice: amends D-26, D-73 and D-98 point 1.
 
@@ -13341,6 +13341,8 @@ Rejected:
   to two hours, twice as long as today.
 
 ## D-201: `ultimabase generate` writes the plugins' generated files
+
+Amended by D-496.
 
 Choice: amends D-191 points 1, 2 and 6.
 
@@ -27204,6 +27206,8 @@ Rejected:
 
 ## D-445: `migrate check` says, without a database, whether the migrations lead to the models
 
+Amended by D-496.
+
 Choice: amends D-105.
 
 1. `npx ultimabase migrate check` reads `migrations/` and the models, and
@@ -29810,4 +29814,67 @@ email: f.string({ optional: true, uniqe: true })
 // After: the same line stops at import
 // User.email: f.string takes no uniqe, only search, list, size, unique, …
 email: f.string({ optional: true, unique: true })
+```
+
+## D-496: A command refuses another command's option, and a snapshot its last migration did not write
+
+Choice: amends D-105 and D-201 (the options), D-445 (the snapshot).
+
+1. `--check` belongs to `generate`, `--force` to `sync` and `reset`. Any
+   other command given one stops before it loads the config:
+   ``'migrate deploy' takes no --check. Run `npx ultimabase --help`.``
+2. `migrate check`, `migrate status` and `migrate deploy` refuse a last
+   migration written for the models beside a `schema.json` that is not
+   theirs. `reset` refuses it too, before it drops anything.
+3. Both refuse in a patch version: the first never did what it said, the
+   second broke the next migration (D-397).
+
+Why: `migrate deploy --check` reads as a dry run, and it deployed. A merge
+finished halfway, with the base branch's `schema.json` and the branch's own
+file, passed every check; the next `migrate create` then started from the old
+snapshot and wrote the same column again, which production refused with
+`column "a" of relation "locker" already exists`.
+
+Rejected:
+
+- Making `migrate deploy --check` a dry run: `migrate status` is one.
+- Writing `schema.json` again from the models: a deploy writes no file, and
+  the pending file may be the wrong one of the two.
+
+Example:
+
+```sh
+# Before: applies the migrations
+npx ultimabase migrate deploy --check
+# Applied 20261222100000_size.sql.
+
+# After: exit 1, nothing applied
+npx ultimabase migrate deploy --check
+# 'migrate deploy' takes no --check. Run `npx ultimabase --help`.
+```
+
+## D-497: `stop` during a `start` waits for it, then stops
+
+Choice: amends D-91 point 7.
+
+`app.stop()` called while `app.start()` runs waits for the start to end, then
+stops what it started. The `start` resolves as usual, or rejects with its own
+error, and `stop` then has nothing left to do. Before any `start`, `stop`
+still does nothing. A plugin's `start` must not await `app.stop()`: each would
+wait for the other.
+
+Why: `stop` returned at once, having stopped nothing, and the application ran
+on: a script or a test that gives up during a slow start kept its port, its
+database connections and its jobs, and its process never ended.
+
+Rejected: cutting the start short, which every plugin's `start` would have to
+support; a `stop` that throws, which leaves the caller to wait and call again.
+
+Example:
+
+```ts
+const starting = app.start()
+await app.stop()
+await starting
+// Before: the application runs. After: it is stopped.
 ```

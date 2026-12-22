@@ -185,7 +185,7 @@ export function lifecycle(options: LifecycleOptions): Lifecycle {
 	const { database } = options
 	let started: Started | undefined
 	let stopping: Promise<void> | undefined
-	let starting = false
+	let starting: Promise<void> | undefined
 
 	const shutDown = async ({ app, plugins, onSigterm }: Started) => {
 		process.off('SIGTERM', onSigterm)
@@ -201,6 +201,9 @@ export function lifecycle(options: LifecycleOptions): Lifecycle {
 	}
 
 	const stop = async (): Promise<void> => {
+		// What a start under way opens is closed once it is open (D-497); the
+		// error of one that fails goes to its caller.
+		if (starting !== undefined) await starting.catch(() => undefined)
 		if (stopping !== undefined) return stopping
 		if (started === undefined) return
 		stopping = shutDown(started).finally(() => {
@@ -210,19 +213,17 @@ export function lifecycle(options: LifecycleOptions): Lifecycle {
 	}
 
 	const start = async (): Promise<void> => {
-		if (started !== undefined || starting) {
+		if (started !== undefined || starting !== undefined) {
 			throw new Error('The application is running.')
 		}
 		if (stopping !== undefined) {
 			throw new Error('The application is stopping: await `stop` first.')
 		}
 		// Set before the first await: a second start meanwhile is refused.
-		starting = true
-		try {
-			await launch()
-		} finally {
-			starting = false
-		}
+		starting = launch().finally(() => {
+			starting = undefined
+		})
+		return starting
 	}
 
 	const launch = async (): Promise<void> => {

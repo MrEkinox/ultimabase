@@ -159,6 +159,14 @@ async function run(args: readonly string[], io: Io): Promise<number> {
 		io.err(usage)
 		return 1
 	}
+	const unused =
+		(values.check && command !== 'generate' && '--check') ||
+		(values.force && command !== 'sync' && command !== 'reset' && '--force')
+	if (unused !== false) {
+		throw new Refused(
+			`'${positionals.join(' ')}' takes no ${unused}. Run \`npx ultimabase --help\`.`,
+		)
+	}
 	const path = configPath(io.cwd, values.config)
 	// The `.env` and `.env.local` beside the config, for the development
 	// commands (D-171, D-363).

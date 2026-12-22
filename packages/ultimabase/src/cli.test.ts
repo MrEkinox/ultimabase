@@ -122,6 +122,19 @@ describe('the command line', () => {
 		])
 	})
 
+	it("refuses another command's option before it loads the config (D-496)", async () => {
+		expect(await run('migrate', 'deploy', '--check')).toBe(1)
+		expect(await run('sync', '--check')).toBe(1)
+		expect(await run('migrate', 'deploy', '--force')).toBe(1)
+		expect(await run('generate', '--force')).toBe(1)
+		expect(err).toStrictEqual([
+			"'migrate deploy' takes no --check. Run `npx ultimabase --help`.",
+			"'sync' takes no --check. Run `npx ultimabase --help`.",
+			"'migrate deploy' takes no --force. Run `npx ultimabase --help`.",
+			"'generate' takes no --force. Run `npx ultimabase --help`.",
+		])
+	})
+
 	it('prints the message alone of an error with a code (D-105)', async () => {
 		await writeFile(
 			join(dir, 'down.mjs'),
@@ -484,12 +497,14 @@ describe('migrate deploy', () => {
 	it('leaves a database that newer code migrated, and refuses a file older code adds', async () => {
 		const file = await config('rollback', { Locker: ['label'] })
 		await run('migrate', 'create', 'init', '--config', file)
+		const before = await read('schema.json')
 		const grown = await config('rollback', { Locker: ['label', 'kind'] })
 		await run('migrate', 'create', 'add_kind', '--config', grown)
 		await run('migrate', 'deploy', '--config', grown)
 		const [, kind = ''] = await migrations()
 		// The code rolls back to before add_kind.
 		await rm(join(dir, 'migrations', kind))
+		await writeFile(join(dir, 'migrations', 'schema.json'), before)
 		const ahead = `The database is ahead of the models: ${kind} was applied after them.`
 		out = []
 		expect(await run('migrate', 'deploy', '--config', file)).toBe(0)
@@ -681,6 +696,23 @@ describe('migrate check', () => {
 		await writeFile(join(dir, 'migrations', 'schema.json'), merged)
 		expect(await run('migrate', 'check', '--config', second)).toBe(1)
 		expect(err[2]).toMatch(/^migrations\/schema.json holds the models, and /)
+	})
+
+	it('refuses the last file with the schema.json of another, as deploy and reset do (D-496)', async () => {
+		const state = fakeState('stale')
+		const first = await config('stale', { Locker: ['label'] })
+		await run('migrate', 'create', 'init', '--config', first)
+		const base = await read('schema.json')
+		const second = await config('stale', { Locker: ['label', 'size'] })
+		await run('migrate', 'create', 'size', '--config', second)
+		await writeFile(join(dir, 'migrations', 'schema.json'), base)
+		const last = (await migrations()).findLast((file) => file.endsWith('.sql'))
+		const refusal = `${last} leads to the models, and migrations/schema.json does not: a merge kept one without the other. If the file is pending, delete it, then run \`npx ultimabase migrate create <name>\` again; otherwise restore the schema.json committed with it.`
+		expect(await run('migrate', 'check', '--config', second)).toBe(1)
+		expect(await run('migrate', 'deploy', '--config', second)).toBe(1)
+		expect(await run('reset', '--config', second)).toBe(1)
+		expect(err).toStrictEqual([refusal, refusal, refusal])
+		expect(state.stored).toBeUndefined()
 	})
 })
 
