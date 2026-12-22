@@ -4,6 +4,7 @@
 // `*Commit` hooks once it commits (D-71, D-88). The row a write decides from
 // is locked; a write that loads none answers from the rows it changed (D-99,
 // D-104).
+import { append } from './append.ts'
 import type { Access } from './access.ts'
 import { recordOf } from './access.ts'
 import type { Check, Filter, Lock, Nested, Row } from './adapter.ts'
@@ -79,12 +80,12 @@ async function written(
 	const { model, scope } = context
 	const writing = writingOf(scope, store, events, checks)
 	// The rows it creates, after the row written, before the rows it moves.
-	events.push(...steps.events)
+	append(events, steps.events)
 	await steps.check(writing)
 	const changes = await steps.changes(writing)
 	const ruled = rowChecks(scope.access, changes)
 	const within = await withinChecks(context.models, store, changes, events)
-	checks.push(...ruled.before, ...within)
+	append(checks, [...ruled.before, ...within])
 	const read = { model: model.name, ...at.read, where: at.where }
 	const again = rereads(events)
 	// A hook gets the row as stored: the write returns it (D-423).
@@ -351,7 +352,7 @@ export async function remove(
 		// write returns it as its delete removed it (D-102, D-104, D-342).
 		const check: Check = { model: model.name, where, count: 1, lock: 'delete' }
 		const checks: Checked[] = [{ check, message: missing(model.name) }]
-		checks.push(...reach.checks, ...rowChecks(scope.access).before)
+		append(checks, [...reach.checks, ...rowChecks(scope.access).before])
 		const rows = await guarded(
 			store.last({
 				checks: checks.map((each) => each.check),

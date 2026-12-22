@@ -107,7 +107,7 @@ export const sizeOf = (entry: Entry, asked: unknown): number =>
 		: entry.take
 
 /** A list's `where`, its dates read; `null` is absent, as in GraphQL. */
-export const filterOf = (
+const filterOf = (
 	api: Api,
 	entry: Entry,
 	where: unknown,

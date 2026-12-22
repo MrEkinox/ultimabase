@@ -1,6 +1,7 @@
 // `createMany` (D-135): what a `create` runs, on each row of `data`, all or
 // nothing; the rows go in one write (D-99). `createManyAndReturn` returns
 // them in `data`'s order, each as `create` does (D-149).
+import { append } from './append.ts'
 import type { Change } from './adapter.ts'
 import { InvalidQuery } from './errors.ts'
 import type { Event } from './hooks.ts'
@@ -100,7 +101,7 @@ async function created(
 	}
 	// A check per row would put thousands of counts in one statement.
 	await connects.check(writing)
-	for (const plan of plans) changes.push(...(await plan.changes(writing)))
+	for (const plan of plans) append(changes, await plan.changes(writing))
 	const read = at && { model: model.name, ...at.read, where: byIds(ids) }
 	// An `after*` hook may change the rows: they are read once it ran (D-88).
 	const again = rereads(events)

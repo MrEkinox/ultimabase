@@ -1,6 +1,7 @@
 // Access rules at run time (D-10, D-44, D-86): each model's read filter, the
 // fields a caller may not filter on or see, and the rules a write runs.
 // Master skips them all (D-48): its queries get no `Access`.
+import { append } from './append.ts'
 import {
 	fieldValue,
 	recordOf,
@@ -324,7 +325,7 @@ export class Access {
 			if (probing) return false
 			throw denied({ ...refusal, field }, this.caller, this.logger)
 		}
-		this.written.push(...rows)
+		append(this.written, rows)
 		return true
 	}
 

@@ -424,6 +424,14 @@ describe('a oneOf over REST', () => {
 
 	it('describes the writes of one kind', async () => {
 		const nested = await schemaOf('CommentTargetCreateNestedInput')
+		expect(await schemaOf('CommentTargetConnectInput')).toMatchObject({
+			properties: { post: { $ref: '#/components/schemas/ConnectInput' } },
+		})
+		expect(await schemaOf('ConnectInput')).toMatchObject({
+			properties: { id: { type: 'string' } },
+			required: ['id'],
+			additionalProperties: false,
+		})
 		expect(propertiesOf(nested)).toStrictEqual([
 			'connect',
 			'connectOrCreate',

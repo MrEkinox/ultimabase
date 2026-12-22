@@ -2,6 +2,7 @@
 // selects, all or nothing; one write when nothing needs the rows (D-99).
 // `updateManyAndReturn` returns them in `id` order, each as `update` does
 // (D-149).
+import { append } from './append.ts'
 import { recordOf } from './access.ts'
 import type { Change, Filter, Order, Row } from './adapter.ts'
 import { InvalidQuery } from './errors.ts'
@@ -190,7 +191,7 @@ async function lockedRows(
 			store,
 			group.operations,
 		)
-		events.push(...plan.events)
+		append(events, plan.events)
 		await plan.check(writing)
 		const ids = group.items.map((item) => item.row.id)
 		const one = ids.length === 1

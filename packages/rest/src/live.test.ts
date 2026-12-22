@@ -1126,8 +1126,11 @@ describe('the live reads', () => {
 	it('nest at most maxDepth levels, and reach live models only', async () => {
 		const api = await started({ rest: { maxDepth: 1 } })
 		const include = qs({ include: { project: true } })
-		const deep = await answered(`${api}/tasks${include}`)
-		expect(JSON.stringify(deep.body)).toContain('nested 2 levels deep')
+		for (const path of ['tasks', 'tasks/x']) {
+			const deep = await answered(`${api}/${path}${include}`)
+			expect(deep.status).toBe(400)
+			expect(JSON.stringify(deep.body)).toContain('nested 2 levels deep')
+		}
 		const reached = await answered(`${api}/tasks${include}`, asMaster)
 		expect(reached.status).toBe(400)
 		expect(JSON.stringify(reached.body)).toContain('Project')

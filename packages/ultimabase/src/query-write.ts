@@ -3,6 +3,7 @@
 // and the rows its relation writes create, update and delete (D-128, D-138).
 // The caller's data was checked before the hooks (write-data.ts): what fails
 // here is a hook's or a default's value (D-88).
+import { append } from './append.ts'
 import { recordOf } from './access.ts'
 import type { Filter, Row } from './adapter.ts'
 import { InvalidQuery } from './errors.ts'
@@ -141,7 +142,7 @@ async function one(
 	)
 	const at = [...context.at, field.name, write.kind]
 	if (write.kind === 'update') {
-		context.after.push(...(await changed(context, field, write, at, skips)))
+		append(context.after, await changed(context, field, write, at, skips))
 		return
 	}
 	if (write.kind === 'delete') {
@@ -182,7 +183,7 @@ async function one(
 		const made = await created(context, field, write.data, write.at, skips)
 		target = made.id
 		// The row that stores the key is written after the row it points to.
-		;(field.stored ? context.before : context.after).push(...made.steps)
+		append(field.stored ? context.before : context.after, made.steps)
 	}
 	if (field.stored) {
 		if (target === undefined && !field.optional) {
@@ -237,12 +238,12 @@ async function many(
 	for (const { data, at } of write.create) {
 		const child = await created(context, field, data, at, skips)
 		made.push(child.id)
-		context.after.push(...child.steps)
+		append(context.after, child.steps)
 	}
 	linking(context, field, write, made, skips)
 	for (const [index, update] of write.update.entries()) {
 		const at = [...context.at, field.name, 'update', index, 'data']
-		context.after.push(...(await changed(context, field, update, at, skips)))
+		append(context.after, await changed(context, field, update, at, skips))
 	}
 }
 
@@ -375,7 +376,7 @@ export async function createPlan(
 	id: string = uuidv7(),
 ): Promise<{ readonly id: string; readonly plan: Plan }> {
 	const context = contextOf(scope, model, id, sent, reads)
-	context.plan.steps.push(...(await inserted(context, draft)))
+	append(context.plan.steps, await inserted(context, draft))
 	return { id: context.id, plan: context.plan }
 }
 
@@ -393,6 +394,6 @@ export async function updatePlan(
 	const context = contextOf(scope, model, id, sent, reads)
 	const where = typeof by === 'string' ? byId(by) : by
 	const steps = await updateSteps(context, draft, operations, where)
-	context.plan.steps.push(...steps)
+	append(context.plan.steps, steps)
 	return context.plan
 }

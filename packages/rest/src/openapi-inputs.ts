@@ -135,6 +135,10 @@ export function scalarOf(doc: Doc, entry: Entry, field: Scalar): Schema {
 	return ruled || (field.optional && !field.list) ? orNull(value) : value
 }
 
+/** `ConnectInput { id }`: what a relation write links a row by. */
+const connectOf = (doc: Doc): Schema =>
+	doc.components.ref('ConnectInput', () => objectOf({ id }, ['id']))
+
 /**
  * `PostWhereUniqueInput`, as REST takes it: the fields of one unique set,
  * `{ id }` or `{ author, slug }`, a relation by its target's id.
@@ -204,7 +208,9 @@ function relationInput(doc: Doc, field: Relation, creating: boolean): Schema {
 		const unique = uniqueOf(doc, field.target)
 		const { visible } = entryOf(doc.api, field.target)
 		const updating = !creating && visible
-		const fields: { [key: string]: Schema } = { connect: listed(unique) }
+		const fields: { [key: string]: Schema } = {
+			connect: listed(connectOf(doc)),
+		}
 		if (visible) {
 			fields['connectOrCreate'] = listed(orCreateOf(doc, field))
 			fields['create'] = listed(dataOf(doc, field.target, true, back))
@@ -213,11 +219,11 @@ function relationInput(doc: Doc, field: Relation, creating: boolean): Schema {
 			fields['delete'] = many ? listed(unique) : { type: 'boolean' }
 		}
 		if (!creating && shape !== 'OneRequired') {
-			fields['disconnect'] = many ? listed(unique) : { type: 'boolean' }
+			fields['disconnect'] = many ? listed(connectOf(doc)) : { type: 'boolean' }
 		}
 		// A filtered relation takes no `set` (D-151).
 		if (!creating && many && field.filtered !== true) {
-			fields['set'] = listed(unique)
+			fields['set'] = listed(connectOf(doc))
 		}
 		if (updating) {
 			const data = dataOf(doc, field.target, false, back)
@@ -270,7 +276,7 @@ export function dataOf(
 		for (const oneOf of oneOfsOf(entry.model)) {
 			if (oneOf.name === without) continue
 			fields[oneOf.name] = oneOfInput(doc, model, oneOf, creating, {
-				connect: (field) => uniqueOf(doc, field.target),
+				connect: () => connectOf(doc),
 				connectOrCreate: (field) =>
 					visible(field) ? orCreateOf(doc, field) : undefined,
 				create: (field) =>

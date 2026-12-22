@@ -6,7 +6,13 @@ import type { Routes } from '@ultimabase/http'
 import { clientOf, validate } from '@ultimabase/http'
 import type { Node } from '@ultimabase/http/internal'
 import { isNode, jsonSchemaOf, rowOf, run } from '@ultimabase/http/internal'
-import type { Caller, Client, ExposedFunction, ExposedOutput } from 'ultimabase'
+import type {
+	Caller,
+	Client,
+	ExposedFunction,
+	ExposedOutput,
+	Row,
+} from 'ultimabase'
 import { Refused } from 'ultimabase'
 import type { Api, Entry } from './entries.ts'
 import { checkName, entryOf } from './entries.ts'
@@ -73,6 +79,8 @@ type Reading = {
 	readonly api: Api
 	readonly pending: Pending
 	readonly paging: ReadonlyMap<string, Paging>
+	/** The pages to read once the rest of the answer is known to be right. */
+	readonly pages: (() => Promise<void>)[]
 }
 
 /** A row as a model's output returns it, the virtuals `run` left out read after. */
@@ -94,23 +102,27 @@ function rowOut(reading: Reading, model: string, value: unknown): unknown {
 }
 
 /**
- * A value as GraphQL returns a function's output, a model's row its scalars,
- * a page read as `path`'s parameters ask (D-182).
+ * A value as GraphQL returns a function's output, a model's row its scalars.
+ * A page is given to `put` once read as `path`'s parameters ask (D-182): it
+ * is the one part that waits, and never sits under a list.
  */
-async function outputOf(
+function outputOf(
 	reading: Reading,
 	output: ExposedOutput,
 	value: unknown,
 	where: string,
 	path: string,
-): Promise<unknown> {
+	put: (page: unknown) => void,
+): unknown {
 	if (output.kind === 'schema') return value ?? null
 	if (output.kind === 'page') {
 		const paging = reading.paging.get(path)
 		if (paging === undefined) throw new TypeError(`${where} was not paged.`)
-		return readPage(output.name, value, paging, (row) =>
-			rowOut(reading, output.name, row),
-		)
+		const node = (row: Row) => rowOut(reading, output.name, row)
+		reading.pages.push(async () => {
+			put(await readPage(output.name, value, paging, node))
+		})
+		return null
 	}
 	if (value === null || value === undefined) {
 		if (output.form === 'nullable') return null
@@ -119,24 +131,20 @@ async function outputOf(
 	if (output.form === 'list') {
 		const items: readonly unknown[] = Array.isArray(value) ? value : []
 		const item = { ...output, form: 'one' } as const
-		return Promise.all(
-			items.map(async (each) => outputOf(reading, item, each, where, path)),
-		)
+		return items.map((each) => outputOf(reading, item, each, where, path, put))
 	}
 	if (output.kind === 'model') return rowOut(reading, output.name, value)
 	const given: Node = isNode(value) ? value : {}
 	const { type } = output
-	const fields = [...type.fields].map(async ([name, field]) => [
-		name,
-		await outputOf(
-			reading,
-			field,
-			given[name],
-			`${type.name}.${name}`,
-			path === '' ? name : `${path}.${name}`,
-		),
-	])
-	return Object.fromEntries(await Promise.all(fields))
+	const answer: Copy = {}
+	for (const [name, field] of type.fields) {
+		const at = `${type.name}.${name}`
+		const under = path === '' ? name : `${path}.${name}`
+		answer[name] = outputOf(reading, field, given[name], at, under, (page) => {
+			answer[name] = page
+		})
+	}
+	return answer
 }
 
 /** The default virtuals of a function's rows, read by id as the caller (D-151). */
@@ -213,8 +221,11 @@ export function functionRoutes(
 					`${fn.name} returned undefined; make its output .nullable() and return null.`,
 				)
 			}
-			const reading = { api, pending: new Map(), paging }
-			const answered = await outputOf(reading, output, value, fn.name, '')
+			const reading: Reading = { api, pending: new Map(), paging, pages: [] }
+			let answered = outputOf(reading, output, value, fn.name, '', (page) => {
+				answered = page
+			})
+			await Promise.all(reading.pages.map(async (page) => page()))
 			await withVirtuals(reading.pending, as)
 			return answered
 		}
