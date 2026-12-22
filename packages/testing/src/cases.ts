@@ -54,6 +54,20 @@ export function cases(create: () => Adapter): void {
 			])
 		})
 
+		it('finds the texts of a long list, a missing one in neither', async () => {
+			const mode = 'insensitive'
+			const others = Array.from({ length: 30 }, (_, at) => `nope ${at}`)
+			const list = [...others, 'ENGINES', 'émile', 'engines', 'compiler_']
+			expect(await texts({ text: { in: list, mode } })).toEqual([
+				'Engines',
+				'Émile',
+			])
+			expect(await texts({ text: { notIn: list, mode } })).toEqual([
+				'Analysis',
+				'Compilers',
+			])
+		})
+
 		it('folds letters beyond ASCII', async () => {
 			const mode = 'insensitive'
 			expect(await texts({ text: { startsWith: 'é', mode } })).toEqual([

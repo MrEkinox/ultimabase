@@ -32,7 +32,7 @@ function computed(
 	return aggregated(each.operation, column, kind, within)
 }
 
-/** The aggregate as jsonb keeps it; a sum and an average as float8. */
+/** The aggregate as jsonb keeps it. */
 function value(
 	kind: Kind | undefined,
 	asked: Aggregate,
@@ -41,12 +41,8 @@ function value(
 ): Sql {
 	const result = computed(asked, column, kind, within)
 	const { operation, field } = asked
-	if (field === undefined || operation === 'count') return result
-	if (kind === 'decimal' && operation !== 'avg') return shown(kind, result)
-	if (operation === 'sum' || operation === 'avg') {
-		return sql`cast(${result} as float8)`
-	}
-	return shown(kind, result)
+	const bare = operation === 'count' || operation === 'avg'
+	return field === undefined || bare ? result : shown(kind, result)
 }
 
 /** The kind of a key's value: its field's, on the model `through` reaches. */

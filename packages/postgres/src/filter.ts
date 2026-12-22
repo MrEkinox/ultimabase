@@ -258,15 +258,24 @@ export class Filters {
 			table.uniques.some(
 				(unique) => unique.lower === true && unique.fields.includes(name),
 			)
-		return this.compare(column, kind, condition, lowered)
+		const trigrams = table.model.indexes.some(
+			(index) => index.contains && index.fields.includes(name),
+		)
+		const index = lowered ? 'lower' : trigrams ? 'trigrams' : undefined
+		return this.compare(column, kind, condition, index)
 	}
 
 	/**
 	 * A value of `kind`, a column or an aggregate (D-149), meets `condition`;
-	 * a `lowered` column's insensitive equality reads its case-insensitive
-	 * key's index (D-170).
+	 * an insensitive equality reads the column's `index`, a case-insensitive
+	 * key's (D-170) or a `contains` index's.
 	 */
-	compare(column: Sql, kind: Kind, condition: Condition, lowered = false): Sql {
+	compare(
+		column: Sql,
+		kind: Kind,
+		condition: Condition,
+		index?: 'lower' | 'trigrams',
+	): Sql {
 		if (condition.path !== undefined) return jsonPath(column, condition)
 		// An id matches and compares as its string, as in `memory()`.
 		const cast = kind === 'id' ? sql`cast(${column} as text)` : column
@@ -287,7 +296,7 @@ export class Filters {
 					const equal =
 						operand === null
 							? sql`${column} is null`
-							: lowered && insensitive
+							: index === 'lower' && insensitive
 								? sql`lower(${collated}) = lower(cast(${operand} as text))`
 								: insensitive
 									? sql`${text} ilike ${pattern(operand, '', '')}`
@@ -298,7 +307,7 @@ export class Filters {
 				case 'in':
 				case 'notIn': {
 					const found = insensitive
-						? this.like(text, operand)
+						? this.like(text, operand, index)
 						: this.member(column, kind, operand)
 					parts.push(operator === 'in' ? found : sql`(not ${found})`)
 					break
@@ -364,11 +373,25 @@ export class Filters {
 		return sql`${column} = any(${array(kind, items)})`
 	}
 
-	/** `in` ignoring case: one `ilike` of any item (D-140, D-325). */
-	private like(text: Sql, operand: unknown): Sql {
+	/**
+	 * `in` ignoring case (D-488): each row is lowered once, whatever the
+	 * list's length, where an `ilike` runs for each item. Only a trigram
+	 * index makes those cheaper, for a short list.
+	 */
+	private like(
+		text: Sql,
+		operand: unknown,
+		index: 'lower' | 'trigrams' | undefined,
+	): Sql {
 		const list: readonly unknown[] = Array.isArray(operand) ? operand : []
 		if (list.length === 0) return sql`false`
-		const patterns = list.map((item) => pattern(item, '', ''))
-		return sql`${text} ilike any(cast(${patterns} as text[]))`
+		if (index === 'trigrams' && list.length <= 20) {
+			const patterns = list.map((item) => pattern(item, '', ''))
+			return sql`${text} ilike any(cast(${patterns} as text[]))`
+		}
+		const items = sql`select lower("v") from unnest(cast(${list} as text[])) as "v"`
+		return index === 'lower'
+			? sql`lower(${text}) = any(array(${items}))`
+			: sql`lower(${text}) in (${items})`
 	}
 }

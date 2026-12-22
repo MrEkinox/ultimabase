@@ -7862,7 +7862,7 @@ import { isRow, issueOf } from 'ultimabase/internal'
 
 ## D-140: Case-insensitive string filters
 
-Amended by D-170.
+Amended by D-170, D-488.
 
 Choice: amends D-20, which left them to a search plugin.
 
@@ -11096,6 +11096,8 @@ if (email.kind === 'passwordChanged') {
 ```
 
 ## D-170: Case-insensitive unique keys
+
+Amended by D-488.
 
 Choice: amends D-52 and D-140.
 
@@ -20142,6 +20144,8 @@ Rejected:
   Events defines for it.
 
 ## D-325: A list of values is one parameter
+
+Amended by D-488.
 
 Choice: amends D-140 and D-264 point 3. `postgres()` sends the values of an
 `in` or a `notIn` as one array parameter, `column = any($1)`, and those of an
@@ -29523,3 +29527,34 @@ Rejected:
   configures its plugin first.
 - One lock for both payers of a transfer: a sync does not know the other
   payer before it reads the row.
+
+## D-488: An insensitive `in` lowers each row once
+
+Choice: internal; amends D-140 points 2 and 3, D-170 points 4 and 6, and D-325.
+
+1. On PostgreSQL, an insensitive `in` or `notIn` compiles to
+   `lower(column) in (select lower(v) from unnest($1) …)`: one parameter still,
+   and a hash of the items that each row is looked up in.
+2. On a field with a case-insensitive key, it is
+   `lower(column) = any(array(…))`, which that key's index serves inside an
+   `OR` too; the form of point 1 reads the whole table there.
+3. On a field with a `contains` index, a list of 20 items or fewer keeps D-325's
+   `ilike any`, which the trigrams serve. A longer one reads the table.
+4. `lower()` folds as `ilike` does, so no result changes on PostgreSQL. Two
+   letters fold differently in `memory()`, by `toLowerCase()`: `İ`, which it
+   turns into two characters, and `Σ` at the end of a word, which it turns into
+   `ς`. PostgreSQL's answer for them depends on its locale. The documentation of
+   `memory()` says so; neither adapter imitates the other.
+
+Why: `ilike any` runs a match for each item on each row, and an anonymous
+request chooses the list. 200 names over 20,000 rows took 5.7 s, and take 20 ms;
+one name took 32 ms, and takes 19 ms. With a trigram index, each item costs one
+read of the index: the two forms cross at 20 items, on 20,000 rows as on
+300,000 (280 ms and 258 ms there; 2,732 ms and 257 ms with 200 items).
+
+Rejected:
+
+- `= any(array(…))` everywhere: PostgreSQL compares the items one by one there,
+  125 ms with 200 items instead of 20 ms.
+- A limit on the list's length: the maintainer's to choose, and no longer
+  needed for this cost.

@@ -175,6 +175,25 @@ export function groups(create: () => Adapter): void {
 			])
 		})
 
+		it('compares a sum and an average as the numbers a group shows', async () => {
+			const by = ['stage'] as const
+			const over = { units: { _sum: { gt: 4.5 } } }
+			expect(await stages(Deal.groupBy({ by, having: over }, M))).toEqual(['a'])
+			const under = { units: { _sum: { lt: 1e30 } } }
+			expect(await stages(Deal.groupBy({ by, having: under }, M))).toEqual([
+				'a',
+				'b',
+				'c',
+			])
+			await Deal.createMany(
+				{ data: ['1', '5'].map((amount) => ({ stage: 'c', amount })) },
+				M,
+			)
+			// The mean of 10, 1 and 5, which a decimal cannot write.
+			const same = { amount: { _avg: 16 / 3 } }
+			expect(await stages(Deal.groupBy({ by, having: same }, M))).toEqual(['c'])
+		})
+
 		it('gives no groups without rows', async () => {
 			const where = { region: 'w' }
 			expect(
