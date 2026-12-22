@@ -10,6 +10,7 @@ import type {
 	Write,
 } from './adapter.ts'
 import { Conflict, RelationViolation } from './adapter.ts'
+import { aside } from './aside.ts'
 import { PublicError } from './errors.ts'
 import { decoded } from './field-codec.ts'
 import { recordCount, recordFind } from './recorder.ts'
@@ -185,7 +186,8 @@ async function tracked<R>(open: Open, running: Promise<R>): Promise<R> {
  * rolls back (D-400).
  */
 export async function apart<R>(run: () => Promise<R>): Promise<R> {
-	return opened.exit(run)
+	if (opened.getStore() === undefined) return run()
+	return opened.exit(async () => aside.run(true, run))
 }
 
 /**

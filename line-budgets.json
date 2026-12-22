@@ -1,5 +1,5 @@
 {
-	"ultimabase": 24887,
+	"ultimabase": 24960,
 	"testing": 6842,
 	"soft-delete": 150,
 	"maintenance": 281,
@@ -7,7 +7,7 @@
 	"http": 2157,
 	"graphql": 6063,
 	"auth": 1160,
-	"password": 2347,
+	"password": 2490,
 	"roles": 373,
 	"acl": 353,
 	"rest": 4077,

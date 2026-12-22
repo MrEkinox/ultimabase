@@ -5444,7 +5444,8 @@ curl localhost:3000/graphql -H 'authorization: Bearer expired…' -d '…'
 
 ## D-113: `passwordPlugin()`, linked accounts, plugin functions and `viewer`
 
-Amended by D-115, D-125, D-160, D-161, D-162, D-198, D-209, D-212 and D-354.
+Amended by D-115, D-125, D-160, D-161, D-162, D-198, D-209, D-212, D-354 and
+D-483.
 
 Choice: completes D-33, D-56, D-109 and D-112, and amends D-56, D-109 and
 D-112.
@@ -5830,7 +5831,7 @@ before.
 
 ## D-117: Password reset and email verification
 
-Amended by D-162, D-212, D-357 and D-368.
+Amended by D-162, D-212, D-357, D-368 and D-483.
 
 Choice: completes D-113 point 12 and D-115.
 
@@ -10505,6 +10506,8 @@ api: ({ plugins }) => {
 
 ## D-161: Checking the current password
 
+Amended by D-483.
+
 Choice: completes D-113 and amends D-113 and D-114.
 
 1. `User.checkPassword({ id, password }, { as, client })` checks the user's
@@ -14160,6 +14163,8 @@ await User.delete({ where: { id } }, { as: master })
 ```
 
 ## D-212: A new password ends the links and sessions of the old one
+
+Amended by D-483.
 
 Choice: amends D-113 point 11 and D-117 point 5.
 
@@ -19551,6 +19556,8 @@ Rejected:
 
 ## D-305: A `memory()` write changes the rows in place
 
+Amended by D-484.
+
 Choice: a write outside a transaction changes the stored rows and links in
 place, and records how to put each change back. If the write fails, it puts
 them back in reverse order; the first removal from a table or a link set
@@ -21602,6 +21609,8 @@ await remind.enqueue({ at: new Date(), note: undefined })
 ```
 
 ## D-353: password after its audit
+
+Amended by D-483.
 
 Choice: amends D-115, D-162 and D-209.
 
@@ -24617,6 +24626,8 @@ Rejected: counting each request from its first byte, which Node does not
 tell; waiting for every open connection, which D-395 already rejected.
 
 ## D-400: An upload is written apart from the open transaction
+
+Amended by D-484.
 
 Choice: amends D-152; nothing changes in a developer's code.
 
@@ -29338,4 +29349,74 @@ Example:
 logo: file({ accept: ['image/svg+xml'] })
 // before: <?xml version="1.0"?><svg …> is refused: application/xml is not accepted.
 // after:  it is stored as image/svg+xml, and served as a download
+```
+
+## D-483: What a password check counts and ends while something else happens
+
+Choice: amends D-113, D-117, D-161, D-212 and D-353.
+
+1. A failed password and a requested email are counted apart from the
+   transaction the caller opened, as an upload is (D-400): they stay when it
+   rolls back. On PostgreSQL the count takes a second connection.
+2. `changePassword` and `requestEmailChange` check the current password, then
+   act. If another password was set in between, they refuse with
+   `Wrong password.`, and no email-change link asked with the old password
+   stays.
+3. `resetPassword` uses its link up in the transaction that stores the new
+   password. If that write fails, the link still works. A link sent to an
+   email the account has left is used up all the same.
+4. A link verifies the email it was sent to: an account whose email changed
+   while the link was opened is not marked verified, and the link is refused.
+5. A sign-in, and an email to a user, no longer run the user's default
+   virtuals to read the row given to `onSignIn` and `sendEmail`, as
+   `caller.user` does not (D-357).
+
+Why: `User.checkPassword` in a `transaction` that rolled back left no trace, so
+the limit of 10 failures never came. A thief who knew the old password could
+overwrite the owner's reset, or keep a link that takes the account's email. A
+lost connection during a reset cost the user its link, and an hour's wait after
+three. A slow or failing virtual slowed or broke every sign-in.
+
+Rejected: refusing a check inside a transaction, which breaks code that works.
+Locking the password's row while its check runs: a hash or a breach check takes
+up to seconds.
+
+Example:
+
+```ts
+await transaction(async () => {
+	await User.checkPassword({ id, password: guess }, { as: master })
+	await Order.update({ where, data }, { as: master })
+})
+// before: a wrong guess rolls its own count back; any number of guesses
+// after:  the 11th in 15 minutes is refused with TOO_MANY_ATTEMPTS
+```
+
+## D-484: On `memory()`, what is sent apart does not wait
+
+Choice: amends D-305 and D-400.
+
+`memory()` holds one write lock while a transaction is open. A write or a
+transaction that `apart` sends from inside it no longer waits for that lock. It
+writes in the store at once, and in the open transaction's own copies, which
+become the store when it commits. As on PostgreSQL, the open transaction sees
+it, and it stays when that one rolls back. Every other write still waits.
+
+Why: the transaction waited for the write, and the write for the transaction.
+`files.upload` in a transaction that had already sent a query never answered on
+`memory()`, in a test or under `ultimabase dev`; D-483 would have added
+`User.checkPassword` to it.
+
+Rejected: running it in the open transaction on `memory()`: a test would see an
+upload or a failed password roll back, and PostgreSQL would keep it.
+
+Example, in a test on `memory()`:
+
+```ts
+await transaction(async () => {
+	await Post.create({ data: { title: 'Hello' } }, { as: master })
+	await files.upload(png, { for: 'Post.cover', name: 'a.png' })
+})
+// before: never ends
+// after:  the file is stored, and the transaction commits
 ```
