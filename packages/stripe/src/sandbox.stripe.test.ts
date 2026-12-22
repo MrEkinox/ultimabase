@@ -646,7 +646,6 @@ describe('the currencies of a price at Stripe (D-471)', () => {
 		const before = await sold()
 		expect(before.amounts).toStrictEqual({ eur: 4_90, gbp: 4_50 })
 		const wider = {
-			secret,
 			currency: 'eur',
 			products: [
 				pro,
@@ -654,7 +653,7 @@ describe('the currencies of a price at Stripe (D-471)', () => {
 			],
 			portal,
 		}
-		await applyStripeCatalog(wider)
+		await applyStripeCatalog({ secret, ...wider })
 		await sandbox.expectCatalog(wider)
 		// The price that was sold, with the pounds it had.
 		expect(await sold()).toStrictEqual({
