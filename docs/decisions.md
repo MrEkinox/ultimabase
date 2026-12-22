@@ -9493,7 +9493,7 @@ api: ({ plugins }) => plugins.http.mount(uploads, { bodyLimit: false })
 
 Amended by D-163, D-166, D-178, D-186, D-187, D-195, D-196, D-223, D-226,
 D-229, D-230, D-252, D-254, D-266, D-271, D-272, D-273, D-310,
-D-311, D-312, D-315, D-317, D-332, D-442 and D-444.
+D-311, D-312, D-315, D-317, D-332, D-442, D-444 and D-472.
 
 Choice: completes D-25; amends D-106 (WebSocket upgrades), D-107 (the
 `Subscription` type), D-109 (live functions) and D-129 (live reads over
@@ -28791,3 +28791,41 @@ query {
 	}
 }
 ```
+
+## D-472: `useLiveSubscription` returns `previousData`
+
+Choice: amends D-154 point 6.
+
+1. The hook's result holds `previousData`, the last `data` received,
+   `undefined` before the first rows. New variables, another document, an
+   error that ends the subscription and `skipToken` empty `data`, and leave
+   `previousData`. It lasts as long as the component.
+2. While `data` holds rows, `previousData` is the same value. `useQuery`
+   gives the value before it there; `data ?? previousData` reads the same
+   with both.
+3. It is no state of the hook: a message still renders the component once.
+
+```tsx
+// Before: every application keeps the rows by hand.
+const { data } = useLiveSubscription(LivePostsDocument, { variables })
+const [previousData, setPreviousData] = useState(data)
+if (data && data !== previousData) setPreviousData(data)
+const posts = (data ?? previousData)?.posts
+// After
+const { data, previousData } = useLiveSubscription(LivePostsDocument, {
+	variables,
+})
+const posts = (data ?? previousData)?.posts
+```
+
+Why: a live list whose search changes had no rows until the new ones
+arrived, so the page jumped, where `useQuery` has `previousData` for it.
+An application that moved its lists to live subscriptions wrote it by hand
+(#479).
+
+Rejected:
+
+- Keeping the last rows in `data`: a list that wants its skeleton at each
+  change could not tell them from the new ones.
+- The value before the current one, exactly as `useQuery`: on a live list
+  it is the list one message late, which no component shows.

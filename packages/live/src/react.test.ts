@@ -40,6 +40,22 @@ const tasks = gql`
 		}
 	}
 `
+const searched = gql`
+	subscription ($first: Int, $title: String) {
+		tasks(
+			first: $first
+			where: { title: { startsWith: $title } }
+			orderBy: [{ rank: asc }]
+		) {
+			edges {
+				node {
+					id
+					title
+				}
+			}
+		}
+	}
+`
 const fixed = gql`
 	subscription {
 		tasks(first: 1) {
@@ -168,6 +184,51 @@ describe('useLiveSubscription', () => {
 		await view.until(showing('a', 'b'))
 	})
 
+	it('keeps the last rows in previousData while those of new variables load (#479)', async () => {
+		const control: { search?: (title: string) => void } = {}
+		const view = await rendered(() => {
+			const [title, setTitle] = useState('a')
+			control.search = setTitle
+			return useLiveSubscription(searched, { variables: { first: 2, title } })
+		})
+		const first = await view.until(showing('a'))
+		expect(view.results[0]).toMatchObject({ previousData: undefined })
+		expect(first.previousData).toBe(first.data)
+		const before = view.results.length
+		control.search?.('b')
+		const found = await view.until(showing('b'))
+		expect(found.previousData).toBe(found.data)
+		const meanwhile = view.results
+			.slice(before)
+			.filter(({ data }) => data === undefined)
+		expect(meanwhile.length).toBeGreaterThan(0)
+		for (const { previousData } of meanwhile) {
+			expect(previousData).toBe(first.data)
+		}
+	})
+
+	it('keeps the last rows in previousData on skipToken, however often it renders', async () => {
+		const control: { stop?: () => void; again?: () => void } = {}
+		const view = await rendered(() => {
+			const [stopped, setStopped] = useState(false)
+			const [, setTurn] = useState(0)
+			control.stop = () => setStopped(true)
+			control.again = () => setTurn((turn) => turn + 1)
+			return useLiveSubscription(
+				tasks,
+				stopped ? skipToken : { variables: { first: 2 } },
+			)
+		})
+		const first = await view.until(showing('a', 'b'))
+		control.stop?.()
+		await view.until(({ data }) => data === undefined)
+		const renders = view.results.length
+		control.again?.()
+		const idle = await view.until(() => view.results.length > renders)
+		expect(idle.data).toBeUndefined()
+		expect(idle.previousData).toBe(first.data)
+	})
+
 	it('passes the link’s refusal of a list whose first is no variable', async () => {
 		const view = await rendered(() => useLiveSubscription(fixed))
 		const shown = await view.until(({ data }) => data !== undefined)
@@ -273,6 +334,8 @@ describe('useLiveSubscription', () => {
 			({ error, fetchingMore }) => error !== undefined && !fetchingMore,
 		)
 		expect(failed.error?.message).toBe('The socket closed.')
+		expect(failed.data).toBeUndefined()
+		expect(failed.previousData).toBe(first.data)
 		expect(failures).toEqual([failed.error])
 	})
 

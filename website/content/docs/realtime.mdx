@@ -151,7 +151,7 @@ The subscription is Apollo's own document:
 `useLiveSubscription`, from `@ultimabase/live/react`, takes the options of
 Apollo's `useSubscription`, or its `skipToken` while the variables are not
 known, and returns its result plus `fetchMore`, which adds rows to the list on
-the same socket, and `fetchingMore`, true while it runs:
+the same socket, `fetchingMore`, true while it runs, and `previousData`:
 
 <include cwd meta='title="src/TaskList.tsx"'>
 	../examples/realtime/src/TaskList.tsx#list
@@ -165,6 +165,10 @@ the same socket, and `fetchingMore`, true while it runs:
 - A call during a growth is ignored.
 - A growth that fails goes to `error` and `onError`, and the list goes on as
   it was.
+- When the variables change, as in a search, `data` is `undefined` until the new
+  rows arrive. `previousData` is the last `data` received: a list that shows
+  `data ?? previousData` keeps its rows meanwhile. It also keeps them when the
+  subscription fails, or waits on `skipToken`.
 
 ## Over Server-Sent Events
 
@@ -526,7 +530,7 @@ A listener that throws is logged; the others still run.
 | `liveFetch(url, { headers })`                            | `{ subscribe(listener, failed), fetchMore({ first }) }`; `subscribe` returns what stops it. |
 | `LiveError`                                              | A failed live read: `code`, `message`, and the server's `details` if any.                   |
 | `ultimabaseLive()`, from `./apollo`                      | The Apollo link, before the WebSocket link.                                                 |
-| `useLiveSubscription(document, options)`, from `./react` | `useSubscription`'s result, plus `fetchMore` and `fetchingMore`.                            |
+| `useLiveSubscription(document, options)`, from `./react` | `useSubscription`'s result, plus `fetchMore`, `fetchingMore` and `previousData`.            |
 
 Apollo 4 with `graphql` and `rxjs`, and React 18 or 19, are optional peer
 dependencies.
