@@ -2,6 +2,7 @@
 // React's hook to a live subscription (D-154): a running server's list
 // rendered, grown on the same socket and kept live; refused before it runs.
 import { ApolloClient, ApolloLink, InMemoryCache, gql } from '@apollo/client'
+import { ErrorLink } from '@apollo/client/link/error'
 import { GraphQLWsLink } from '@apollo/client/link/subscriptions'
 import { ApolloProvider, skipToken } from '@apollo/client/react'
 import type { Client } from 'graphql-ws'
@@ -10,9 +11,10 @@ import { Window } from 'happy-dom'
 import { createElement, useState } from 'react'
 import type { Root } from 'react-dom/client'
 import { createRoot } from 'react-dom/client'
-import { throwError } from 'rxjs'
+import { NEVER, of, throwError } from 'rxjs'
 import { afterEach, describe, expect, it } from 'vitest'
 import { ultimabaseLive } from './apollo.ts'
+import { LiveError } from './error.ts'
 import type { LiveSubscriptionResult } from './react.ts'
 import { useLiveSubscription } from './react.ts'
 import type { Running } from './test/server.ts'
@@ -81,7 +83,7 @@ type Rendered = {
 /** Renders `use`, a hook call, under a client of a running server as Ada. */
 async function rendered(
 	use: () => LiveSubscriptionResult<unknown>,
-	...between: readonly ApolloLink[]
+	links: { readonly above?: ApolloLink; readonly between?: ApolloLink } = {},
 ): Promise<Rendered> {
 	running = await started()
 	let opened = 0
@@ -99,8 +101,9 @@ async function rendered(
 	const cache = new InMemoryCache()
 	const client = new ApolloClient({
 		link: ApolloLink.from([
+			...(links.above ? [links.above] : []),
 			ultimabaseLive(),
-			...between,
+			...(links.between ? [links.between] : []),
 			new GraphQLWsLink(socket),
 		]),
 		cache,
@@ -297,6 +300,81 @@ describe('useLiveSubscription', () => {
 		expect(failures).toHaveLength(1)
 	})
 
+	it('tells the links above of a refused growth, and onError once', async () => {
+		const failures: unknown[] = []
+		const linked: unknown[] = []
+		const errors = new ErrorLink(({ error, operation }) => {
+			linked.push([operation.operationType, error.message])
+		})
+		const view = await rendered(
+			() =>
+				useLiveSubscription(tasks, {
+					variables: { first: 1 },
+					onError: (error) => failures.push(error),
+				}),
+			{ above: errors },
+		)
+		const first = await view.until(showing('a'))
+		const shown = view.results.length
+		await first.fetchMore({ first: 1000 })
+		const refused = await view.until(({ error }) => error !== undefined)
+		const message = 'A connection follows at most 1000 rows.'
+		expect(linked).toEqual([['subscription', message]])
+		expect(failures).toEqual([expect.any(LiveError)])
+		expect(refused.error).toBe(failures[0])
+		// The rows never blink, and stay live.
+		await Task.create({ data: { title: 'z', rank: 0, owner: 'ada' } }, M)
+		await view.until(showing('z'))
+		const since = view.results.slice(shown)
+		expect(since.filter(({ data }) => data === undefined)).toEqual([])
+		expect(linked).toHaveLength(1)
+	})
+
+	it('goes on loading when a growth is refused before the first rows', async () => {
+		let reads = 0
+		const refusing = new ApolloLink(() => {
+			reads += 1
+			return reads === 2
+				? of({ errors: [{ message: 'A connection follows at most 1 row.' }] })
+				: NEVER
+		})
+		const view = await rendered(
+			() => useLiveSubscription(tasks, { variables: { first: 1 } }),
+			{ between: refusing },
+		)
+		await expect.poll(() => reads).toBe(1)
+		const first = await view.until(() => true)
+		await first.fetchMore({ first: 1 })
+		const refused = await view.until(({ error }) => error !== undefined)
+		expect(refused.loading).toBe(true)
+		expect(refused.error).toBeInstanceOf(LiveError)
+		expect(refused.data).toBeUndefined()
+		expect(reads).toBe(3)
+	})
+
+	it('tells of a message’s own errors as Apollo does', async () => {
+		const failures: unknown[] = []
+		const partial = new ApolloLink(() =>
+			of({
+				data: { tasks: { edges: [] } },
+				errors: [{ message: 'A field failed.' }],
+				extensions: { live: { revision: 1 } },
+			}),
+		)
+		const view = await rendered(
+			() =>
+				useLiveSubscription(tasks, {
+					variables: { first: 1 },
+					onError: (error) => failures.push(error),
+				}),
+			{ between: partial },
+		)
+		const failed = await view.until(({ error }) => error !== undefined)
+		expect(failed.error?.message).toBe('A field failed.')
+		expect(failed.data).toBeUndefined()
+		expect(failures).toEqual([failed.error])
+	})
+
 	it('forgets a growth’s failure once the subscription restarts', async () => {
 		const view = await rendered(() =>
 			useLiveSubscription(tasks, { variables: { first: 1 } }),
@@ -326,7 +404,7 @@ describe('useLiveSubscription', () => {
 					variables: { first: 1 },
 					onError: (error) => failures.push(error),
 				}),
-			closing,
+			{ between: closing },
 		)
 		const first = await view.until(showing('a'))
 		await first.fetchMore()

@@ -165,6 +165,9 @@ the same socket, `fetchingMore`, true while it runs, and `previousData`:
 - A call during a growth is ignored.
 - A growth that fails goes to `error` and `onError`, and the list goes on as
   it was.
+- An Apollo link above `ultimabaseLive()`, such as an `ErrorLink`, sees every
+  failure of a live read, a refused growth included. An application whose link
+  shows the errors needs no `onError` for them.
 - When the variables change, as in a search, `data` is `undefined` until the new
   rows arrive. `previousData` is the last `data` received: a list that shows
   `data ?? previousData` keeps its rows meanwhile. It also keeps them when the

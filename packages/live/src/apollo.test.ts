@@ -9,6 +9,7 @@ import { Observable } from 'rxjs'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { LiveControl } from './apollo.ts'
 import { ultimabaseLive } from './apollo.ts'
+import { LiveError } from './error.ts'
 import type { Running } from './test/server.ts'
 import { M, Task, started } from './test/server.ts'
 
@@ -50,6 +51,7 @@ async function connected(): Promise<{
 type Seen = {
 	readonly at: (count: number) => Promise<unknown>
 	readonly results: unknown[]
+	readonly errors: unknown[]
 	readonly failed: () => Promise<unknown>
 }
 
@@ -86,6 +88,7 @@ function seen(
 			return results[count - 1]
 		},
 		results,
+		errors,
 		failed: async () => {
 			await until(() => errors.length > 0)
 			return errors[0]
@@ -408,12 +411,71 @@ describe('ultimabaseLive out of step', () => {
 		await watched.at(1)
 		await live.fetchMore?.({ first: 1 })
 		expect(await watched.at(3)).toEqual({ all: [{ id: 'c' }] })
+		// Nobody asked for that read.
+		expect(watched.errors).toEqual([])
 		expect(sent.map(({ variables }) => variables)).toEqual([
 			{ take: 1 },
 			{ take: 2 },
 			{ take: 2 },
 			{ take: 1 },
 		])
+	})
+
+	it('sends the rows up with a growth refused out of step', async () => {
+		const { client } = answering(
+			[rows(1, ['a'], 't')],
+			[changes(4)],
+			[{ errors: [{ message: 'A connection follows at most 1 row.' }] }],
+			[rows(1, ['c'], 'u')],
+		)
+		const live: LiveControl = {}
+		const told: unknown[] = []
+		const subscription = client
+			.subscribe({
+				...unstored,
+				errorPolicy: 'all',
+				variables: { take: 1 },
+				context: { live },
+			})
+			.subscribe(({ data, error }) => told.push([data, error?.message]))
+		stops.push(() => {
+			subscription.unsubscribe()
+		})
+		await expect.poll(() => told).toHaveLength(1)
+		await expect(live.fetchMore?.({ first: 1 })).rejects.toThrow('at most 1')
+		expect(told).toEqual([
+			[{ all: [{ id: 'a' }] }, undefined],
+			[{ all: [{ id: 'a' }] }, 'A connection follows at most 1 row.'],
+			[{ all: [{ id: 'c' }] }, undefined],
+		])
+	})
+
+	it('reads nothing more once a link above leaves on a refused growth', async () => {
+		const { client, sent } = answering(
+			[rows(1, ['a'], 't')],
+			[{ errors: [{ message: 'A connection follows at most 1 row.' }] }],
+		)
+		const live: LiveControl = {}
+		const told: unknown[] = []
+		const watched = client.subscribe({
+			...unstored,
+			errorPolicy: 'all',
+			variables: { take: 1 },
+			context: { live },
+		})
+		const subscription = watched.subscribe(({ data, error }) => {
+			told.push([data, error?.message])
+			if (error !== undefined) subscription.unsubscribe()
+		})
+		await expect.poll(() => told).toHaveLength(1)
+		await expect(live.fetchMore?.({ first: 1 })).rejects.toBeInstanceOf(
+			LiveError,
+		)
+		expect(told).toEqual([
+			[{ all: [{ id: 'a' }] }, undefined],
+			[{ all: [{ id: 'a' }] }, 'A connection follows at most 1 row.'],
+		])
+		expect(sent).toHaveLength(2)
 	})
 
 	it('settles a grow once it completes, then grows only its variable', async () => {

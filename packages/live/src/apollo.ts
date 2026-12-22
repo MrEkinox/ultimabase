@@ -69,6 +69,9 @@ function refusalOf(result: ApolloLink.Result): LiveError | undefined {
 	return liveErrorOf({ ...error.extensions, message: error.message }, fallback)
 }
 
+/** Marks the result that takes a refused growth up the links (D-473). */
+const refusedGrowth = { live: { refused: true } }
+
 /** How long what gone rows left waits: collecting walks the cache (D-254). */
 const collectAfter = 1000
 const collecting = new WeakSet<ApolloCache>()
@@ -157,11 +160,21 @@ function followed(
 			const refused = undo && refusalOf(result)
 			if (undo !== undefined && refused !== undefined) {
 				undo()
+				const told = waiting.length > 0
 				settle(refused)
 				// The refused read ends by itself, perhaps in this same tick: left now,
 				// `graphql-ws` lets go of the socket twice, and closes it under the next.
 				inner = undefined
-				return open()
+				// The links above see it as any failure, the rows with it (D-473). One
+				// of them may leave the read on it.
+				if (told) {
+					observer.next({
+						...result,
+						data: data ?? null,
+						extensions: refusedGrowth,
+					})
+				}
+				return closed ? undefined : open()
 			}
 			const live: unknown = result.extensions?.['live']
 			const whole: unknown = 'data' in result ? result.data : undefined
@@ -192,7 +205,8 @@ function followed(
 			// Out of step: read the list again; refused, grown past what a new read
 			// may ask, at its first size (D-252).
 			if (data === undefined || next === undefined || !isRecord(list)) {
-				data = undefined
+				// No change follows this revision; a refusal still sends the rows.
+				revision = Number.NaN
 				token = undefined
 				if (grows !== undefined) {
 					undo = () => {
