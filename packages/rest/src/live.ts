@@ -22,8 +22,9 @@ import { paramsOf } from './params.ts'
 import type { Live, Sink, Write } from './streams.ts'
 import { streamed } from './streams.ts'
 
-/** Whether `request` asks for a stream of events. */
+/** Whether `request` asks for a stream of events; a `HEAD` reads no body. */
 export const wantsEvents = (request: Request): boolean =>
+	request.method !== 'HEAD' &&
 	(request.headers.get('accept') ?? '').includes('text/event-stream')
 
 /** The engine, unless `entry`'s model is not live. */

@@ -317,6 +317,8 @@ async function resumed(
 		park(live, stream, handle, keep)
 		throw error
 	}
+	// Its caller changed while it grew: this request opens a list of its own.
+	if (stream.viewer.closed) return undefined
 	keep.first = list.first
 	// What its client last saw: short of what was written to it, as when the
 	// server wrote to a connection already cut, it gets the window whole (D-324).
@@ -346,6 +348,11 @@ export async function streamed(
 		if (taken !== undefined) return taken
 	}
 	const viewer = await live.realtime.connect(detached(request))
+	// Its client left meanwhile, with no token to resume a kept list by: a 499.
+	if (request.signal.aborted) {
+		viewer.close()
+		throw request.signal.reason
+	}
 	const stream: Stream = {
 		viewer,
 		relay: relayOf(),

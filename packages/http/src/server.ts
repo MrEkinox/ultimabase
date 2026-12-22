@@ -194,7 +194,9 @@ export function serverOf(
 			answer instanceof Response &&
 			answer.headers.get('content-type')?.startsWith('text/event-stream') ===
 				true &&
-			env.outgoing instanceof ServerResponse
+			env.outgoing instanceof ServerResponse &&
+			// Its client left meanwhile: its `close` came already.
+			!env.outgoing.destroyed
 		) {
 			held(server, env.outgoing)
 		}
