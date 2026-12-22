@@ -21474,7 +21474,7 @@ restPlugin() // NODE_ENV=production
 
 ## D-351: files after its audit
 
-Amended by D-482.
+Amended by D-482, D-501.
 
 Choice: amends D-152 point 5.
 
@@ -29347,6 +29347,8 @@ Example, on a development server:
 
 ## D-482: A file the storage refuses, and the types a file's bytes do not say
 
+Amended by D-501.
+
 Choice: amends D-351 point 4 and D-152 point 5.
 
 1. A deletion the storage refuses no longer ends the sweep: its row stays, the
@@ -29975,3 +29977,36 @@ await revenueCat.portal({ payer: ada })
 // Before: NOT_SUBSCRIBED (409)
 // After: 'https://pay.rev.cat/manage/...', where Ada changes the card
 ```
+
+## D-501: files deletes from the storage in the background
+
+Choice: amends D-351 point 4 and D-482.
+
+1. A write that replaces or deletes files marks their blobs `released` in
+   its transaction, as before, and answers once committed. Their objects are
+   deleted from the storage after it, without the caller waiting.
+2. One such purge runs at a time in a process. What commits release while it
+   runs is purged together next, so many deletes make few reads and never
+   more than 16 deletions at once.
+3. `app.stop()` waits for it, as for the sweep. A refused deletion is logged
+   and left to the next sweep, as before; so is what a crash cuts short.
+
+Why: the caller waited for the storage although nothing it receives depends
+on it, and each write of a batch ran a purge of its own: 200 posts deleted
+one after the other, with a storage that answers in 20 ms, took 4.4 s, and
+0.15 s in the background. A slow or unreachable bucket slowed every delete.
+
+Rejected: a job of `@ultimabase/jobs`, a dependency for what the sweep
+already recovers; leaving it all to the sweep, which keeps a private file
+readable by its signed link for up to an hour.
+
+Example:
+
+```ts
+await Post.delete({ where: { id } }, { as: ada })
+// Before: resolved once S3 had deleted the cover and its variants
+// After: resolved at the commit; S3 deletes them right after
+```
+
+A test that reads the storage right after such a write waits for the
+deletion, as with `vi.waitFor`.

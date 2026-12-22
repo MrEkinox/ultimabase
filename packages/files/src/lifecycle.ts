@@ -260,6 +260,25 @@ async function purge(where: NonNullable<BlobWhere>): Promise<void> {
 	}
 }
 
+// What commits released and the purge under way has not taken yet (D-501).
+const waiting: NonNullable<BlobWhere>[] = []
+let purging: Promise<void> | undefined
+
+/** Purges what `where` names, once the write has answered. */
+function purgeLater(where: NonNullable<BlobWhere>): void {
+	waiting.push(where)
+	purging ??= (async () => {
+		await Promise.resolve()
+		while (waiting.length > 0) {
+			await purge({ OR: waiting.splice(0, pageSize) })
+		}
+		purging = undefined
+	})()
+}
+
+/** Ends with the purge under way, which the stop waits for. */
+export const purged = async (): Promise<void> => purging
+
 /** `afterUpdateCommit`: the objects of the files the row lost, deleted. */
 export async function deleteLost(
 	facts: Facts & { readonly previous: object },
@@ -270,12 +289,12 @@ export async function deleteLost(
 		return idsOf(previous, field).filter((id) => !now.includes(id))
 	})
 	if (lost.length === 0) return
-	await purge({ OR: [{ id: { in: lost } }, { variantOf: { in: lost } }] })
+	purgeLater({ OR: [{ id: { in: lost } }, { variantOf: { in: lost } }] })
 }
 
 /** `afterDeleteCommit`: the objects of a deleted row's files, deleted. */
 export async function deleteHeld({ name, record }: Facts): Promise<void> {
-	if (holdsFiles(name, record)) await purge(heldBy(name, record))
+	if (holdsFiles(name, record)) purgeLater(heldBy(name, record))
 }
 
 /**

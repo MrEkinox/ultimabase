@@ -35,8 +35,9 @@ The full example, with its tests: [`examples/files`](https://github.com/MrEkinox
 | choose S3, a directory or memory      | [`s3()`, `diskFiles()`, `memoryFiles()`](#storage)   |
 
 A client uploads a file first, then writes its id in a row, as any other
-value. A replaced or deleted file leaves the storage after the commit, so no
-object is left without a row.
+value. A replaced or deleted file leaves the storage in the background, right
+after the commit: the write does not wait for it, and no object is left
+without a row.
 
 ## Add a file field
 

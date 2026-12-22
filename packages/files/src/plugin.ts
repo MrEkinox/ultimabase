@@ -21,6 +21,7 @@ import {
 	check,
 	deleteHeld,
 	deleteLost,
+	purged,
 	release,
 	resolve,
 	sweep,
@@ -147,6 +148,7 @@ const definition = definePlugin<Files>({
 		clearInterval(timer)
 		timer = undefined
 		await sweeping
+		await purged()
 		useRunning(undefined)
 	},
 })

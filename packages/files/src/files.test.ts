@@ -3,7 +3,7 @@ import { httpPlugin } from '@ultimabase/http'
 import type { Adapter, Transaction } from 'ultimabase'
 import { allow, defineApp, definePlugin, memory, transaction } from 'ultimabase'
 import { files, filesPlugin, memoryFiles } from './index.ts'
-import { sweep } from './lifecycle.ts'
+import { purged, sweep } from './lifecycle.ts'
 import { FilesBlob } from './model.ts'
 import {
 	alice,
@@ -639,6 +639,7 @@ describe('a write', () => {
 			{ where: { id: post.id }, data: { cover: second } },
 			{ as: alice },
 		)
+		await purged()
 		const rows = await blobs()
 		expect(rows.map(({ name }) => name)).toStrictEqual(['second.png', 'thumb'])
 		expect(storage.objects.size).toBe(2)
@@ -651,6 +652,7 @@ describe('a write', () => {
 			{ where: { id: post.id }, data: { cover: null } },
 			{ as: alice },
 		)
+		await purged()
 		expect(await blobs()).toStrictEqual([])
 		expect(storage.objects.size).toBe(0)
 	})
@@ -688,8 +690,51 @@ describe('a write', () => {
 			{ where: { id: post.id }, select: { id: true } },
 			{ as: alice },
 		)
+		await purged()
 		expect(await blobs()).toStrictEqual([])
 		expect(storage.objects.size).toBe(0)
+	})
+
+	it('answers before the storage deletes, a few deletions at a time, which the stop waits for (D-501)', async () => {
+		const storage = memoryFiles()
+		const { app, warnings } = await start({ storage })
+		const posts = await Promise.all(
+			['a', 'b', 'c'].map(async (name) => {
+				const { id } = await attachment(name)
+				const data = { title: name, attachments: [id] }
+				return Post.create({ data }, { as: alice })
+			}),
+		)
+		const freed = Promise.withResolvers<undefined>()
+		const remove = storage.delete.bind(storage)
+		const deleting = vi.spyOn(storage, 'delete')
+		deleting.mockImplementation(async (key) => {
+			await freed.promise
+			await remove(key)
+		})
+		const [first, ...others] = posts
+		await Post.delete({ where: { id: first?.id ?? '' } }, { as: alice })
+		await vi.waitFor(() => expect(deleting).toHaveBeenCalledOnce())
+		const reading = vi.spyOn(FilesBlob, 'findMany')
+		for (const { id } of others) {
+			await Post.delete({ where: { id } }, { as: alice })
+		}
+		// The purge under way is not over: the two others wait for it.
+		expect(deleting).toHaveBeenCalledOnce()
+		let stopped = false
+		const stopping = (async () => {
+			await app.stop()
+			stopped = true
+		})()
+		await new Promise((resolve) => setTimeout(resolve, 10))
+		expect(stopped).toBe(false)
+		freed.resolve(undefined)
+		await stopping
+		running = undefined
+		expect(storage.objects.size).toBe(0)
+		// One read for both.
+		expect(reading).toHaveBeenCalledOnce()
+		expect(warnings).toStrictEqual([])
 	})
 
 	it('reads no blob when a deleted row holds no file (D-351)', async () => {
@@ -776,6 +821,7 @@ describe('a list', () => {
 			{ as: alice },
 		)
 		expect(ids(removed)).toStrictEqual([a?.id, c?.id])
+		await purged()
 		expect(storage.objects.size).toBe(2)
 		const set = await Post.update(
 			{ where, data: { attachments: { set: [c?.id ?? ''] } } },
@@ -787,6 +833,7 @@ describe('a list', () => {
 			{ as: alice },
 		)
 		expect(ids(reordered)).toStrictEqual([c?.id])
+		await purged()
 		expect((await blobs()).map(({ name }) => name)).toStrictEqual(['c'])
 		expect(storage.objects.size).toBe(1)
 	})
