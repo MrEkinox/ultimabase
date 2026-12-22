@@ -1,7 +1,6 @@
 // @ultimabase/revenuecat/testing (D-463): a RevenueCat project in memory.
 // Its secret key reaches it wherever a real key reaches RevenueCat, so a
 // test runs the application's own calls, and no test reaches RevenueCat.
-import { createHmac } from 'node:crypto'
 import type {
 	CustomerEvent,
 	Entitlement,
@@ -11,6 +10,8 @@ import type {
 } from './api.ts'
 import type { Answer, Call } from './client.ts'
 import { addFake } from './client.ts'
+import type { FakeStore } from './fake-store.ts'
+import { fakeStore } from './fake-store.ts'
 
 export type {
 	CustomerEvent,
@@ -21,8 +22,13 @@ export type {
 	Subscription,
 } from './api.ts'
 export type { Answer, Call } from './client.ts'
+export type { FakeSale, FakeStore } from './fake-store.ts'
+export { postEvent, signature } from './post-events.ts'
 
-/** A customer of the fake project; a test writes its records itself. */
+/**
+ * A customer of the fake project: `buy` and the calls after it write its
+ * records, and a test may write its own.
+ */
 export interface FakeCustomer {
 	readonly subscriptions: Subscription[]
 	readonly purchases: Purchase[]
@@ -31,7 +37,7 @@ export interface FakeCustomer {
 }
 
 /** A RevenueCat project in memory. */
-export interface FakeRevenueCat {
+export interface FakeRevenueCat extends FakeStore {
 	readonly projectId: string
 	/** Its secret key: hand it to `revenueCatPlugin`'s keys. */
 	readonly secret: string
@@ -221,10 +227,19 @@ export function fakeRevenueCat(): FakeRevenueCat {
 		calls.push(call)
 		return failures.shift() ?? answer(call)
 	})
+	const webhookSecret = `whsec_fake_${suffix}`
+	const store = fakeStore({
+		products,
+		entitlements,
+		customers,
+		customer,
+		webhookSecret,
+	})
 	return {
+		...store,
 		projectId: `proj${suffix}`,
 		secret,
-		webhookSecret: `whsec_fake_${suffix}`,
+		webhookSecret,
 		products,
 		entitlements,
 		customers,
@@ -234,31 +249,3 @@ export function fakeRevenueCat(): FakeRevenueCat {
 		close,
 	}
 }
-
-/** The signature header RevenueCat sends with `payload` (D-457 point 4). */
-export function signature(
-	payload: string,
-	secret: string,
-	at: number = Date.now(),
-): string {
-	const t = String(Math.floor(at / 1000))
-	const v1 = createHmac('sha256', secret)
-		.update(`${t}.${payload}`)
-		.digest('hex')
-	return `t=${t},v1=${v1}`
-}
-
-/** Posts `payload` to the plugin's webhook at `url`, signed. */
-export const postEvent = async (
-	url: string,
-	payload: string,
-	options: { readonly secret: string; readonly path?: string | undefined },
-): Promise<Response> =>
-	fetch(`${url}${options.path ?? '/webhooks/revenuecat'}`, {
-		method: 'POST',
-		headers: {
-			'content-type': 'application/json',
-			'x-revenuecat-webhook-signature': signature(payload, options.secret),
-		},
-		body: payload,
-	})

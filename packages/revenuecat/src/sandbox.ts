@@ -11,7 +11,7 @@ import { revenueCat } from './client.ts'
 import { ownKeys } from './keys.ts'
 import type { Product } from './product.ts'
 import { placeIds } from './product.ts'
-import { postEvent } from './testing.ts'
+import { postNew } from './post-events.ts'
 
 /** What `revenueCatSandbox` takes. */
 export interface RevenueCatSandboxOptions {
@@ -104,23 +104,8 @@ export function revenueCatSandbox(
 			for (const customer of customers) {
 				for (const environment of environments) {
 					const events = await client.events(customer, environment, null)
-					for (const { id, type, body } of events.toReversed()) {
-						if (posted.has(id)) continue
-						const payload = JSON.stringify({
-							api_version: '1.0',
-							event: { ...body, id, type },
-						})
-						const answer = await postEvent(url, payload, {
-							secret: webhook,
-							path,
-						})
-						if (!answer.ok) {
-							throw new Error(
-								`The webhook answered ${String(answer.status)} to ${type}.`,
-							)
-						}
-						posted.add(id)
-					}
+					const signed = { secret: webhook, path }
+					await postNew(events.toReversed(), posted, url, signed)
 				}
 			}
 			await runJobs()

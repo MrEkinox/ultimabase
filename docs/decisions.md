@@ -28603,3 +28603,55 @@ await revenueCat.grantEntitlement({ payer, entitlement: 'pro', until: in1h })
 // Before (point 4): no error, and no access from the grant
 // After:            it throws, so the application knows
 ```
+
+## D-469: `fakeRevenueCat` buys, renews, cancels, refunds and expires
+
+Choice: the fake project does what a payer and a store do, as `fakeStripe`
+does with `pay`, `renew` and `refund`.
+
+1. `buy(payer, product, options)` buys the project's product whose store id
+   is `product`, and returns the id of the subscription or the purchase.
+   An id the project does not hold throws. `options`: `amount`, in the
+   currency's smallest unit, 9.99 by default; `currency`, `'USD'`;
+   `entitlements`, none by default, each one the project holds; `store`,
+   `'app_store'`; `environment`, `'production'`; `trial`, which charges
+   nothing; `until`, the period's end, 30 days from now; `quantity`, for a
+   purchase.
+2. `renew(id)` pays the next period, as long as the first, a trial's end
+   included, into the product a scheduled change names. `cancel(id)` stops
+   the renewal and keeps the access until the period's end. `expire(id)`
+   ends the subscription now. `refund(id)` refunds the latest payment of a
+   subscription, and its access, or a purchase. An unknown id throws, and
+   so does the refund of a trial, which paid nothing.
+3. Each writes the record and its event together, with one transaction id.
+   `deliver(url, path)` posts the events not posted yet, signed, those a
+   test wrote itself included, and throws when the webhook refuses one. It
+   runs no job, as `fakeStripe`'s.
+4. The records stay open: `customer(id)` gives the arrays, for a state
+   these calls do not make, as a billing retry or a transfer.
+
+Why: a test wrote a subscription's 15 fields, then the event that must
+agree with them, then its envelope. An event under another transaction id
+than the record's gives a row without its amount, and nothing says why.
+
+Rejected:
+
+- Every entitlement of the project by default: a test would pass with an
+  access the store's product does not give.
+- Adding an unknown product to the project: a typing mistake would sell.
+- Running the jobs in `deliver`: `fakeStripe`'s does not, and a test may
+  check what the webhook alone does.
+
+Example:
+
+```ts
+// Before
+project.customer(ada.id).subscriptions.push({ id, product_id /* 13 more */ })
+project.customer(ada.id).events.push({ id, type: 'INITIAL_PURCHASE', body })
+await postEvent(test.url, envelope, { secret: project.webhookSecret })
+
+// After
+const sub = project.buy(ada, 'pro_month', { amount: 9_99, currency: 'GBP' })
+await project.deliver(test.url)
+project.renew(sub)
+```

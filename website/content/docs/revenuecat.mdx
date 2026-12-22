@@ -412,20 +412,51 @@ The application gets its keys.
 </include>
 
 A test sets the project up as its dashboard is: `products`, with the
-stores' ids, and `entitlements`. `customer(id)` holds what RevenueCat
-holds of a payer: `subscriptions`, `purchases` and `events`.
+stores' ids, and `entitlements`.
 
 <include cwd meta='title="src/app.test.ts"'>
 	../examples/revenuecat/src/app.test.ts#project
 </include>
 
-`postEvent` posts an event's body to the webhook, signed with the secret
-it is given, at `/webhooks/revenuecat` or its `path`; `runJobs` runs the
-jobs.
+`buy` does what a payer does in a store, and returns the id of the
+subscription or of the purchase. `deliver` posts RevenueCat's events to the
+webhook, each once, signed; `runJobs` runs their jobs.
 
 <include cwd meta='title="src/app.test.ts"'>
 	../examples/revenuecat/src/app.test.ts#event
 </include>
+
+`buy` charges 9.99 US dollars in the App Store, for 30 days, unless it is
+told otherwise:
+
+| Option         | What it sets                                            |
+| -------------- | ------------------------------------------------------- |
+| `amount`       | The price, in the currency's smallest unit.             |
+| `currency`     | The payer's currency.                                   |
+| `entitlements` | The entitlements a subscription gives; none by default. |
+| `store`        | `'app_store'`, `'play_store'`, `'rc_billing'`…          |
+| `environment`  | `'production'` or `'sandbox'`.                          |
+| `trial`        | A free trial: it pays nothing until `renew`.            |
+| `until`        | The end of a subscription's period, a `Date`.           |
+| `quantity`     | How many a purchase buys.                               |
+
+Then the subscription lives as in a store:
+
+| Call         | What happens                                                                |
+| ------------ | --------------------------------------------------------------------------- |
+| `renew(id)`  | The next period is paid; after a trial, the first one.                      |
+| `cancel(id)` | It no longer renews, and gives access until its period's end.               |
+| `expire(id)` | It ends now.                                                                |
+| `refund(id)` | Its latest payment is refunded and its access ends; a purchase is refunded. |
+
+<include cwd meta='title="src/app.test.ts"'>
+	../examples/revenuecat/src/app.test.ts#renew
+</include>
+
+For any other state, as a billing retry, `customer(id)` holds what
+RevenueCat holds of a payer, which a test may change: `subscriptions`,
+`purchases` and `events`. `postEvent` posts a body of the test's own to the
+webhook, signed with the secret it is given.
 
 <include cwd meta='title="src/app.test.ts"'>
 	../examples/revenuecat/src/app.test.ts#signature

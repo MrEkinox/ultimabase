@@ -9,7 +9,7 @@ export interface Paid {
 }
 
 /** The digits after the point of `currency`, or null for one Intl lacks. */
-function digitsOf(currency: string): number | null {
+export function digitsOf(currency: string): number | null {
 	try {
 		const format = new Intl.NumberFormat('en', { style: 'currency', currency })
 		return format.resolvedOptions().maximumFractionDigits ?? null

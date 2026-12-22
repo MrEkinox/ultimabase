@@ -54,6 +54,10 @@ const notCodes = new Set([
 	'CUSTOMER_SUPPORT',
 	'TRIAL',
 	'REFUND_REVERSED',
+	'EXPIRATION',
+	'NON_RENEWING_PURCHASE',
+	'NORMAL',
+	'UNSUBSCRIBE',
 ])
 
 // The kernel's query errors, which every transport sends as BAD_USER_INPUT.

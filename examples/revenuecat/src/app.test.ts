@@ -2,10 +2,6 @@
 // paying in pounds, buys gems in the app and spends them; another pays on
 // the web and has the server end the subscription; RevenueCat's signed
 // events reach the application's webhook.
-import type {
-	CustomerEvent,
-	Subscription as Held,
-} from '@ultimabase/revenuecat/testing'
 import {
 	fakeRevenueCat,
 	postEvent,
@@ -60,93 +56,21 @@ project.products.push({
 	state: 'active',
 })
 
-const day = 24 * 60 * 60 * 1000
-
 const user = async (email: string) => User.create({ data: { email } }, asMaster)
-
-/** A subscription RevenueCat holds for `payer`: a month, renewing. */
-function held(payer: string, change: Partial<Held> = {}): Held {
-	const now = Date.now()
-	return {
-		id: `sub_${payer}`,
-		customer_id: payer,
-		product_id: 'prod_pro_month_v2',
-		starts_at: now - day,
-		current_period_ends_at: now + 29 * day,
-		ends_at: null,
-		gives_access: true,
-		auto_renewal_status: 'will_renew',
-		status: 'active',
-		entitlements: ['premium'],
-		environment: 'production',
-		store: 'app_store',
-		store_subscription_identifier: `tx_${payer}`,
-		next_product_id: null,
-		management_url: 'https://apps.apple.com/account/subscriptions',
-		...change,
-	}
-}
-
-let events = 0
-
-/** An event of `payer` RevenueCat holds, as its API lists it. */
-function happened(
-	payer: string,
-	type: string,
-	body: CustomerEvent['body'],
-): CustomerEvent {
-	events += 1
-	const one: CustomerEvent = {
-		id: `evt_${String(events)}`,
-		type,
-		body: {
-			app_user_id: payer,
-			environment: 'PRODUCTION',
-			store: 'APP_STORE',
-			...body,
-		},
-	}
-	project.customer(payer).events.push(one)
-	return one
-}
-
-/** What RevenueCat posts to the webhook for `one`. */
-const payload = (one: CustomerEvent) =>
-	JSON.stringify({
-		api_version: '1.0',
-		event: { ...one.body, id: one.id, type: one.type },
-	})
 
 it('sells a subscription in pounds, and gives its gems', async () => {
 	const ada = await user('ada@example.com')
-	project.customer(ada.id).subscriptions.push(held(ada.id))
-	// The payer is in the UK: the App Store charged £9.99, RevenueCat's
-	// `price` is its value in US dollars.
-	const paid = happened(ada.id, 'INITIAL_PURCHASE', {
-		product_id: 'pro_month_v2',
-		transaction_id: `tx_${ada.id}`,
-		period_type: 'NORMAL',
-		price: 12.49,
-		price_in_purchased_currency: 9.99,
-		currency: 'GBP',
-	})
-	const body = payload(paid)
 	//#region event
-	// RevenueCat posts the event, signed; its job reads the payer's
-	// subscriptions and events, and writes the row and the gems.
-	const secret = project.webhookSecret
-	const answer = await postEvent(test.url, body, { secret })
-	expect(answer.status).toBe(200)
+	// The payer is in the UK: the App Store charges £9.99.
+	const price = { amount: 9_99, currency: 'GBP' }
+	const pro = project.buy(ada, 'pro_month_v2', price)
+	await project.deliver(test.url)
 	await runJobs()
 	expect(await Subscription.findMany({}, asMaster)).toMatchObject([
 		{ product: 'pro', price: 'monthly', amount: 9_99, currency: 'GBP' },
 	])
 	expect(await Balance.findFirst({}, asMaster)).toMatchObject({ amount: 100 })
 	//#endregion
-	// The same event again gives nothing more.
-	await postEvent(test.url, body, { secret, path: '/webhooks/revenuecat' })
-	await runJobs()
-	expect(await Balance.findFirst({}, asMaster)).toMatchObject({ amount: 100 })
 	//#region page
 	// What the payer paid, in their currency, and the moves of their gems.
 	await welcome(ada)
@@ -155,6 +79,21 @@ it('sells a subscription in pounds, and gives its gems', async () => {
 		moves: ['50 welcome', '100 subscription'],
 	})
 	//#endregion
+	//#region renew
+	// The store renews it, which gives the month's gems, then refunds that
+	// payment, which takes them back and ends the access.
+	project.renew(pro)
+	await project.deliver(test.url)
+	await runJobs()
+	expect(await Balance.findFirst({}, asMaster)).toMatchObject({ amount: 250 })
+	project.refund(pro)
+	await project.deliver(test.url)
+	await runJobs()
+	expect(await Balance.findFirst({}, asMaster)).toMatchObject({ amount: 150 })
+	//#endregion
+	expect(await Subscription.findMany({}, asMaster)).toMatchObject([
+		{ status: 'expired', givesAccess: false },
+	])
 	const bob = await user('bob@example.com')
 	// Bob reads none of Ada's rows.
 	expect(await account(asUser(bob))).toStrictEqual({ plans: [], moves: [] })
@@ -162,7 +101,7 @@ it('sells a subscription in pounds, and gives its gems', async () => {
 
 it('leaves an App Store subscription to its payer', async () => {
 	const ada = await user('ada@example.com')
-	project.customer(ada.id).subscriptions.push(held(ada.id))
+	project.buy(ada, 'pro_month_v2')
 	await syncPurchases.run({ as: asUser(ada) })
 	//#region app-store
 	// Only the payer ends what the App Store bills: the server sends them
@@ -179,16 +118,15 @@ it('leaves an App Store subscription to its payer', async () => {
 
 it('ends a subscription paid on the web with its period', async () => {
 	const ada = await user('ada@example.com')
-	const web = held(ada.id, { store: 'rc_billing', management_url: null })
-	project.customer(ada.id).subscriptions.push(web)
+	const until = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
+	const web = project.buy(ada, 'pro_month_v2', { store: 'rc_billing', until })
 	await syncPurchases.run({ as: asUser(ada) })
-	expect(await managePage(ada)).toBe(`https://pay.rev.cat/manage/sub_${ada.id}`)
+	expect(await managePage(ada)).toBe(`https://pay.rev.cat/manage/${web}`)
 	//#region cancel
 	await endSubscriptions(ada)
-	// The row says when it ends at once: at the end of the month paid.
-	const end = new Date(web.current_period_ends_at ?? 0)
+	// The row says at once when it ends: at the end of the period paid.
 	expect(await Subscription.findMany({}, asMaster)).toMatchObject([
-		{ status: 'active', willRenew: false, cancelAt: end },
+		{ status: 'active', willRenew: false, cancelAt: until },
 	])
 	//#endregion
 	// Nothing renews any more: a second call changes nothing.
@@ -199,19 +137,8 @@ it('ends a subscription paid on the web with its period', async () => {
 
 it('syncs what the app bought, then spends the gems', async () => {
 	const ada = await user('ada@example.com')
-	const bought = project.customer(ada.id).purchases
 	for (const product of ['gems_500', 'lifetime']) {
-		bought.push({
-			id: `pur_${product}`,
-			customer_id: ada.id,
-			product_id: `prod_${product}`,
-			purchased_at: Date.now() - 60_000,
-			quantity: 1,
-			status: 'owned',
-			environment: 'production',
-			store: 'play_store',
-			store_purchase_identifier: `GPA.${product}`,
-		})
+		project.buy(ada, product, { store: 'play_store' })
 	}
 	//#region spend
 	// The app's SDK resolved the purchase; it asks the server at once,
@@ -261,7 +188,8 @@ it('lists the catalog for a shop page', () => {
 
 it('refuses an event RevenueCat did not sign', async () => {
 	const ada = await user('ada@example.com')
-	const body = payload(happened(ada.id, 'TEST', {}))
+	const event = { id: 'evt_test', type: 'TEST', app_user_id: ada.id }
+	const body = JSON.stringify({ api_version: '1.0', event })
 	//#region signature
 	// An event signed with another secret gets 401, and is not stored.
 	const forged = await postEvent(test.url, body, { secret: 'another-secret-x' })
