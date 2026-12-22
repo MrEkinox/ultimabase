@@ -284,7 +284,8 @@ its data: give Locker.title dbName: 'label'.` That `dbName` keeps the old
 - Several added fields may be the removed one: the refusal lists them,
   `give one of Locker.title, Locker.code dbName: 'label'.`, and a migration
   file lists one `rename column` line for each. Replace the drop, and the
-  line adding the field you keep, with the right one.
+  line adding the field you keep, with the right one. When the field also
+  became optional or required, a second line follows: keep both.
 - An added field that two removed ones may be is named for neither.
 - A removed table that looks renamed, a model's or a join's, gets the same
   hint in a migration file, one statement per line: it renames the table,

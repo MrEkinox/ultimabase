@@ -338,6 +338,25 @@ describe('migrate create', () => {
 		)
 	})
 
+	// Regression: what followed the line break ran as SQL.
+	it('keeps a message with a line break on its comment line (D-490)', async () => {
+		fakeState('broken').says = {
+			loses: "removing 'a\nb' fails",
+			tries: "adding 'c\r\nd' fails",
+			note: "The rows hold 'e\nf'",
+		}
+		const file = await config('broken', { Locker: ['label'] })
+		expect(await run('migrate', 'create', 'init', '--config', file)).toBe(0)
+		const [name = ''] = await migrations()
+		expect((await read(name)).split('\n').slice(2)).toStrictEqual([
+			"-- removing 'a b' fails.",
+			"-- adding 'c d' fails.",
+			'create Locker;',
+			"-- The rows hold 'e f'.",
+			'',
+		])
+	})
+
 	it('refuses a schema.json a merge left conflicted', async () => {
 		const file = await config('conflicted', { Locker: ['label'] })
 		expect(await run('migrate', 'create', 'init', '--config', file)).toBe(0)

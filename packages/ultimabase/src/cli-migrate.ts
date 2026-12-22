@@ -116,6 +116,10 @@ function hint(rename: Statement['rename']): string[] {
 	]
 }
 
+/** A message as one comment: an enum's value may hold a line break. */
+const comment = (text: string): string =>
+	`-- ${text.replaceAll(/[\r\n]+/g, ' ')}.`
+
 function body(
 	hash: string,
 	statements: readonly Statement[],
@@ -123,11 +127,11 @@ function body(
 ): string {
 	const blocks = statements.map(({ sql, loses, tries, rename, note }) =>
 		[
-			...(loses === undefined ? [] : [`-- ${loses}.`]),
-			...(tries === undefined ? [] : [`-- ${tries}.`]),
+			...(loses === undefined ? [] : [comment(loses)]),
+			...(tries === undefined ? [] : [comment(tries)]),
 			...hint(rename),
 			`${sql};`,
-			...(note === undefined ? [] : [`-- ${note}.`]),
+			...(note === undefined ? [] : [comment(note)]),
 		].join('\n'),
 	)
 	const parts = blocks.length > 0 ? blocks : [none]

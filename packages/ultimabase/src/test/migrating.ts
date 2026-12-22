@@ -19,6 +19,8 @@ export type FakeState = {
 	locked?: boolean
 	/** The host of a database on another machine. */
 	remote?: string
+	/** What each planned statement says, in place of its own messages. */
+	says?: Pick<Statement, 'loses' | 'tries' | 'note'>
 	/** The rows each insert, update or delete of a deployed file changes. */
 	rows?: number
 }
@@ -143,7 +145,11 @@ export function migrating(state: FakeState = fakeState()): Adapter {
 		...memory(),
 		migrations: {
 			snapshot,
-			plan: (from, schema) => plan(from, snapshot(schema)),
+			plan: (from, schema) =>
+				plan(from, snapshot(schema)).map((statement) => ({
+					...statement,
+					...state.says,
+				})),
 			stored: async () => state.stored,
 			apply: async (run, counted) => {
 				state.runs.push(run)

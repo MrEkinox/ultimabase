@@ -10,12 +10,13 @@ import type {
 import { sql } from 'kysely'
 import { setTimeout as pause } from 'node:timers/promises'
 import { parse } from 'pg-connection-string'
-import type { Counted, Migration, Run, Stored } from 'ultimabase'
+import type { Counted, Migration, Run } from 'ultimabase'
 import { isLocalHost, MigrationFailed, Refused } from 'ultimabase'
 import type { Answer } from './counted.ts'
 import { counting, countsOf } from './counted.ts'
 import { id } from './plan-parts.ts'
 import { parseSnapshot } from './snapshot-parse.ts'
+import { store } from './stored.ts'
 
 /** The tables UltimaBase keeps its own records in. */
 export const tables: readonly string[] = [
@@ -47,11 +48,17 @@ const tryEvery = 100
  */
 async function acquired(
 	db: QueryExecutorProvider,
-	attempt: RawBuilder<{ got: boolean }>,
+	attempt: RawBuilder<{ got: boolean | null }>,
 ): Promise<void> {
 	const got = async () => {
 		const { rows } = await attempt.execute(db)
-		return rows.some((row) => row.got)
+		// A null lock key: the connection finds no schema.
+		if (rows.some((row) => row.got === null)) {
+			throw new Refused(
+				'The connection finds no schema to hold the tables: create the one its search_path names, and grant its role usage on it.',
+			)
+		}
+		return rows.some((row) => row.got === true)
 	}
 	while (!(await got())) await pause(tryEvery)
 }
@@ -76,62 +83,6 @@ async function locked(
 		for (const statement of bookkeeping) await statement.execute(trx)
 		await run(trx)
 	})
-}
-
-async function store(
-	trx: Transaction<object>,
-	to: unknown,
-	by: Stored['by'],
-): Promise<void> {
-	await sql`insert into ultimabase_schema (id, snapshot, written_by, written_at)
-		values (1, ${JSON.stringify(to)}::jsonb, ${by}, now())
-		on conflict (id) do update set snapshot = excluded.snapshot,
-		written_by = excluded.written_by, written_at = excluded.written_at`.execute(trx)
-}
-
-const isApplied = (value: unknown): value is Stored['applied'] =>
-	Array.isArray(value) &&
-	value.every(
-		(item: unknown) =>
-			typeof item === 'object' &&
-			item !== null &&
-			'name' in item &&
-			typeof item.name === 'string' &&
-			'checksum' in item &&
-			typeof item.checksum === 'string' &&
-			(!('schema' in item) || typeof item.schema === 'string'),
-	)
-
-/**
- * The stored snapshot and the applied files, in one query. A deploy that
- * stopped before it stored its snapshot leaves files and no snapshot.
- */
-export async function stored(db: Kysely<object>): Promise<Stored | undefined> {
-	try {
-		const { rows } = await sql<{
-			snapshot: unknown
-			written_by: unknown
-			applied: unknown
-		}>`select
-			(select snapshot from ultimabase_schema) as snapshot,
-			(select written_by from ultimabase_schema) as written_by,
-			(select coalesce(json_agg(json_strip_nulls(json_build_object('name', name, 'checksum', checksum, 'schema', schema_hash)) order by name), '[]')
-				from ultimabase_migrations) as applied`.execute(db)
-		const [row] = rows
-		const { snapshot, written_by: by, applied } = row ?? {}
-		if (!isApplied(applied)) throw new Error('ultimabase_migrations is broken.')
-		if (snapshot === null && applied.length === 0) return undefined
-		return {
-			snapshot: snapshot ?? undefined,
-			by: by === 'sync' ? 'sync' : 'deploy',
-			applied,
-		}
-	} catch (error) {
-		if (error instanceof Error && 'code' in error && error.code === '42P01') {
-			return undefined
-		}
-		throw error
-	}
 }
 
 /** Refuses tables that no snapshot describes (D-105). */
@@ -293,10 +244,15 @@ async function outside(
 			await done(session, file)
 			return answers
 		} finally {
-			await sql`select pg_advisory_unlock(hashtext(current_schema()))`.execute(
-				session,
-			)
-			if (free) await sql`reset statement_timeout`.execute(session)
+			// A lost connection freed the lock, and must not hide the file's error.
+			await sql`select pg_advisory_unlock(hashtext(current_schema()))`
+				.execute(session)
+				.catch(() => undefined)
+			if (free) {
+				await sql`reset statement_timeout`
+					.execute(session)
+					.catch(() => undefined)
+			}
 		}
 	})
 }

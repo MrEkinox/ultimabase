@@ -15742,7 +15742,7 @@ interface Password extends PluginTypes {
 
 ## D-232: A rename hint lists every added column alike, never one twice
 
-Amended by D-251.
+Amended by D-251, D-490.
 
 Choice: amends D-105.
 
@@ -29589,3 +29589,55 @@ Rejected:
 
 - Catching the underflow and writing 0: the statement has failed by then,
   and its transaction with it.
+
+## D-490: What a migration gets wrong at its edges
+
+Choice: internal; amends D-232 point 5. The files `migrate create` writes
+change in the cases below; no developer's code changes.
+
+1. A column's rename hint also carries its nullability: when the field became
+   optional, or required, a second line drops, or sets, `not null`. The hint
+   compared the types alone and replaced the only line that said it, so
+   following it left a database no command reported as different.
+2. A connection that finds no schema, for a `search_path` that names none or a
+   role without its usage, is refused at once. PostgreSQL gives no lock for a
+   schema without a name, and a sync or a deploy waited for one forever.
+3. PostgreSQL converts no `uuid` to or from a number, a boolean, a date, a
+   JSON value or a list: the column loses its values as D-105 says, where the
+   statement always failed.
+4. A plan reads the tables, the columns and the defaults of a snapshot as its
+   own keys only: a model named `Constructor`, or a field `constructor`, found
+   what every JavaScript object inherits and got no table, or no column.
+5. An index over columns that are all kept, in a table where no kept column
+   changes type, is created before the columns change. `create index` lets the
+   table be read; adding a column holds every read until the transaction ends,
+   which then included the build of each index.
+6. A partial unique key is dropped and created again when a column its
+   condition names changes type, even when the condition's text stays the same.
+7. A type change that can end two rows with one value of a unique key says that
+   it may fail: an instant made a date, or a required column whose values are
+   replaced by one default.
+8. A connection lost during a file outside a transaction names the file, whose
+   effects may have to be undone; the release of the lock no longer throws in
+   its place.
+9. A message in a migration file stays on its comment's line, whatever an
+   enum's value holds.
+
+Why: over 1,000,000 rows, one optional field and two indexes added together
+held a read for up to 1,540 ms, and for 12 ms with the indexes first. The
+migration itself takes 3 to 16 % longer.
+
+Rejected:
+
+- Hinting only between columns of one nullability: a field made optional while
+  it is renamed would lose its data with no hint.
+- Every index first: one over an added column needs it, and a change of type
+  would build the others twice.
+
+Example, a required `label` that became an optional `title`:
+
+```sql
+-- a rename? replace this drop and the line adding Locker.title with:
+--   alter table "locker" rename column "label" to "title";
+--   alter table "locker" alter column "title" drop not null;
+```

@@ -42,24 +42,45 @@ const lowersOf = (table: TableSnapshot | undefined): Named<string[]> =>
 		]),
 	)
 
+/**
+ * A conditional key as its index reads it, and the columns its condition names
+ * with their types: it holds their type's equality, so a new type needs a new
+ * index even when the text stays the same (D-490).
+ */
+type Conditional = { readonly indexed: string; readonly types: string[] }
+
+const typesIn = (table: TableSnapshot | undefined, where = ''): string[] =>
+	Object.entries(table?.columns ?? {})
+		.flatMap(([column, { type }]) =>
+			where.includes(id(column)) ? [`${column} ${type}`] : [],
+		)
+		// The stored snapshot's keys come back in another order.
+		.toSorted()
+
 /** A partial key's indexed columns and predicate, as its index reads them (D-215). */
-const partialsOf = (table: TableSnapshot | undefined): Named<string> =>
+const partialsOf = (table: TableSnapshot | undefined): Named<Conditional> =>
 	Object.fromEntries(
 		Object.entries(table?.partialUniques ?? {}).map(
 			([key, { columns, where, lower }]) => [
 				key,
-				`(${lower ? lowered(table, columns).join(', ') : list(columns)}) where ${where}`,
+				{
+					indexed: `(${lower ? lowered(table, columns).join(', ') : list(columns)}) where ${where}`,
+					types: typesIn(table, where),
+				},
 			],
 		),
 	)
 
 /** A key's indexed columns, whose missing values are equal (D-450). */
-const equalsOf = (table: TableSnapshot | undefined): Named<string> =>
+const equalsOf = (table: TableSnapshot | undefined): Named<Conditional> =>
 	Object.fromEntries(
 		Object.entries(table?.equalUniques ?? {}).map(
 			([key, { columns, where, lower }]) => [
 				key,
-				`(${lower ? lowered(table, columns).join(', ') : list(columns)}) nulls not distinct${where === undefined ? '' : ` where ${where}`}`,
+				{
+					indexed: `(${lower ? lowered(table, columns).join(', ') : list(columns)}) nulls not distinct${where === undefined ? '' : ` where ${where}`}`,
+					types: typesIn(table, where),
+				},
 			],
 		),
 	)
@@ -128,12 +149,19 @@ export function addIndexes(
 	was: TableSnapshot | undefined,
 	table: TableSnapshot,
 	emit: Emit,
+	early: Emit,
 ): void {
+	const kept = (column: string) =>
+		was?.columns[column]?.type === table.columns[column]?.type
+	const rewritten = Object.keys(was?.columns ?? {}).some(
+		(column) => table.columns[column] !== undefined && !kept(column),
+	)
 	for (const [key, { columns, gin }] of added(
 		indexesOf(was),
 		indexesOf(table),
 	)) {
-		emit(
+		const put = !rewritten && columns.every(kept) ? early : emit
+		put(
 			`create index ${id(key)} on ${id(name)}${gin ? ' using gin' : ''} (${list(columns)})`,
 			`indexed ${fields(table, columns)}`,
 		)
@@ -156,7 +184,7 @@ export function addIndexes(
 					},
 		)
 	}
-	for (const [key, indexed] of added(partialsOf(was), partialsOf(table))) {
+	for (const [key, { indexed }] of added(partialsOf(was), partialsOf(table))) {
 		const columns = table.partialUniques?.[key]?.columns ?? []
 		emit(
 			`create unique index ${id(key)} on ${id(name)} ${indexed}`,
@@ -168,7 +196,7 @@ export function addIndexes(
 					},
 		)
 	}
-	for (const [key, indexed] of added(equalsOf(was), equalsOf(table))) {
+	for (const [key, { indexed }] of added(equalsOf(was), equalsOf(table))) {
 		const columns = table.equalUniques?.[key]?.columns ?? []
 		emit(
 			`create unique index ${id(key)} on ${id(name)} ${indexed}`,
