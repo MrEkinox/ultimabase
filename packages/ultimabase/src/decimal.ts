@@ -10,8 +10,13 @@ export const decimalShape: RegExp = new RegExp(decimalPattern)
 type Exact = { readonly units: bigint; readonly scale: number }
 
 function exact(value: string): Exact {
-	const [whole = '', fraction = ''] = value.split('.')
-	return { units: BigInt(`${whole}${fraction}`), scale: fraction.length }
+	const point = value.indexOf('.')
+	return point === -1
+		? { units: BigInt(value), scale: 0 }
+		: {
+				units: BigInt(value.slice(0, point) + value.slice(point + 1)),
+				scale: value.length - point - 1,
+			}
 }
 
 /** `value`'s units at `to` digits after the point; a cut digit is a 0. */

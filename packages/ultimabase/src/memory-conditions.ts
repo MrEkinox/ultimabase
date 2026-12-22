@@ -72,7 +72,9 @@ export function scalar(
 	const known = stored !== null
 	const insensitive = condition.mode === 'insensitive'
 	const value = insensitive ? lower(stored) : stored
-	for (const [operator, raw] of Object.entries(condition)) {
+	let operator: keyof Condition
+	for (operator in condition) {
+		const raw: unknown = condition[operator]
 		if (raw === undefined || operator === 'mode') continue
 		if (operator === 'in' || operator === 'notIn') {
 			const found = among(value, raw, insensitive)

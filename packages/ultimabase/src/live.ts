@@ -119,9 +119,7 @@ export function inMemory(model: string, filter: Filter | undefined): boolean {
 		if (value === undefined) return true
 		if (isFilters(value)) return value.every((part) => inMemory(model, part))
 		// A search ranks as each database does (D-148).
-		if (value.search !== undefined || value.removedBy !== undefined) {
-			return false
-		}
+		if (value.search !== undefined) return false
 		const field = fields.get(key)
 		if (field === undefined || field.kind === 'scalar') return true
 		return field.kind === 'one' && field.stored && byKey(value)

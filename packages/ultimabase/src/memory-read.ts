@@ -176,6 +176,9 @@ export class Reader {
 			const { value, sorted } = tallied(this, model, row, name, counted)
 			return scalar(value, compare, sorted)
 		}
+		if (this.keys && field.kind === 'one' && field.stored) {
+			return this.toOne(field, row[name], condition)
+		}
 		const rows = this.related(model, field, row)
 		const test = (filter: Filter): Truth[] =>
 			rows.map((other) => this.matches(field.target, other, filter))
@@ -211,6 +214,23 @@ export class Reader {
 			truths.push(typeof key === 'string' && removed.has(key))
 		}
 		return and(truths)
+	}
+
+	/** `is` and `isNot` on a stored key, without lists. */
+	private toOne(
+		field: SchemaField & { kind: 'one' },
+		key: unknown,
+		{ is, isNot }: Condition,
+	): Truth {
+		const id = isObject(key) ? key['id'] : key
+		const holds = (filter: Filter | null): boolean =>
+			filter === null
+				? typeof id !== 'string'
+				: typeof id === 'string' &&
+					this.matches(field.target, { id }, filter) === true
+		return (
+			(is === undefined || holds(is)) && (isNot === undefined || !holds(isNot))
+		)
 	}
 
 	/** The row `through` reaches from `row`, and its model, if one (D-134). */
