@@ -1,7 +1,7 @@
 // `s3()` against SeaweedFS from `compose.yaml` (D-152), which checks every
 // signature: a public file read by its stable URL, a private one by its
 // presigned URL only, a streamed body, and no object left behind.
-import { afterEach, beforeAll, expect, it } from 'vitest'
+import { afterEach, beforeAll, expect, it, vi } from 'vitest'
 import { files, s3 } from './index.ts'
 import { presign } from './sigv4.ts'
 import { alice, M, png, Post, started, text } from './test/app.ts'
@@ -52,6 +52,12 @@ async function read(url: string) {
 	}
 }
 
+/** A write deletes its files after its answer (D-501). */
+const emptied = () =>
+	vi.waitFor(async () =>
+		expect(await files.check()).toStrictEqual({ objects: [], rows: [] }),
+	)
+
 it('serves a public file and its variant by their stable URLs', async () => {
 	await start()
 	const { id } = await files.upload(png, {
@@ -75,8 +81,8 @@ it('serves a public file and its variant by their stable URLs', async () => {
 	expect(thumb).toMatchObject({ status: 200, type: 'image/webp' })
 	expect(thumb.body).toStrictEqual(png.slice(0, 16))
 	await Post.delete({ where: { id: post.id } }, M)
-	expect((await read(url)).status).toBe(404)
-	expect(await files.check()).toStrictEqual({ objects: [], rows: [] })
+	await vi.waitFor(async () => expect((await read(url)).status).toBe(404))
+	await emptied()
 })
 
 it('serves a private file by its presigned URL only, as a download', async () => {
@@ -127,9 +133,9 @@ it('streams a large body, and deletes the file a write replaced', async () => {
 		{ where: { id: post.id }, data: { doc: second.id } },
 		{ as: alice },
 	)
-	expect((await read(url)).status).toBe(404)
+	await vi.waitFor(async () => expect((await read(url)).status).toBe(404))
 	await Post.delete({ where: { id: post.id } }, M)
-	expect(await files.check()).toStrictEqual({ objects: [], rows: [] })
+	await emptied()
 })
 
 it('copies a file within the bucket, or through the server to a field that reads it (D-416)', async () => {
@@ -166,5 +172,5 @@ it('copies a file within the bucket, or through the server to a field that reads
 		body: png,
 	})
 	await Post.delete({ where: { id: post.id } }, M)
-	expect(await files.check()).toStrictEqual({ objects: [], rows: [] })
+	await emptied()
 })
