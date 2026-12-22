@@ -40,6 +40,8 @@ const Stage = defineModel({
 		}),
 		summary: f.virtual(() => Summary),
 		quiet: f.virtual(z.string(), { needs: ['name'], lazy: true }),
+		album: f.virtual(() => Album),
+		partial: f.virtual(() => Cover),
 	}),
 }).with({
 	access: allow.public,
@@ -65,6 +67,22 @@ const Stage = defineModel({
 		},
 		summary: { run: () => ({ count: 2 }) },
 		quiet: { run: ({ record }) => record.name },
+		album: {
+			run: async () => {
+				const [image, ...others] = await Image.findMany(
+					{ orderBy: { url: 'asc' }, include: { stage: true } },
+					M,
+				)
+				return { title: 'all', cover: { image: image ?? null, others } }
+			},
+		},
+		partial: {
+			run: async () => {
+				const images = await Image.findMany({}, M)
+				for (const image of images) Reflect.deleteProperty(image, 'id')
+				return { image: null, others: images }
+			},
+		},
 	},
 })
 
@@ -73,9 +91,21 @@ const Image = defineModel({
 	use: [rest()],
 	fields: (f) => ({
 		url: f.string(),
+		key: f.string({ default: 'k3y' }).with({ access: { read: allow.private } }),
 		stage: f.one(() => Stage, { optional: true }),
 	}),
 }).with({ access: allow.public })
+
+/** A type that holds a model's rows, alone and listed, in another type. */
+const Cover = defineType({
+	name: 'Cover',
+	fields: { image: Image.nullable(), others: [Image] },
+})
+
+const Album = defineType({
+	name: 'Album',
+	fields: { title: z.string(), cover: Cover },
+})
 
 const firstStage = defineFunction({
 	name: 'firstStage',
@@ -190,6 +220,34 @@ describe('a virtual over REST', () => {
 			},
 			{ name: 'two', thumb: 'two@200', summary: { count: 2 }, maps: [] },
 		])
+	})
+
+	it('sends no private field of a model’s rows a type holds', async () => {
+		const { url } = await serving()
+		const select = { album: true }
+		const sent = await call(url, 'GET', `/api/stages${qs({ take: 1, select })}`)
+		const keys = ['id', 'createdAt', 'updatedAt', 'url']
+		const cover = at(sent.body, 0, 'album', 'cover')
+		expect(Object.keys(at(cover, 'image') ?? {})).toStrictEqual(keys)
+		expect(Object.keys(at(cover, 'others', 1) ?? {})).toStrictEqual(keys)
+		expect(at(cover, 'others', 1, 'url')).toBe('c')
+		expect(at(sent.body, 0, 'album', 'title')).toBe('all')
+		await Image.deleteMany({ where: {} }, M)
+		const none = await call(url, 'GET', `/api/stages${qs({ take: 1, select })}`)
+		expect(none.body).toStrictEqual([
+			{ album: { title: 'all', cover: { image: null, others: [] } } },
+		])
+	})
+
+	it('refuses a model’s row without its id in a type', async () => {
+		const { url, lines } = await serving()
+		const select = { partial: true }
+		const sent = await call(url, 'GET', `/api/stages${qs({ take: 1, select })}`)
+		expect(sent.status).toBe(500)
+		const [error] = lines.filter(({ level }) => level === 'error')
+		expect(at(error, 'first', 'err', 'message')).toBe(
+			'A Image was returned without its id.',
+		)
 	})
 
 	it('adds itself to the default row in include', async () => {
