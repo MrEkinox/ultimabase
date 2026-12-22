@@ -231,13 +231,14 @@ export async function prepared(
 	for (const [name, value] of Object.entries(draft)) {
 		const field = model.fields.get(name)
 		if (field?.kind !== 'scalar' || value === null) continue
-		const { codec } = field
+		const { codec, options } = field
 		// A plugin field's schema takes the value or its JSON (D-122).
 		const issue = codec === undefined ? issueOf(value, field) : undefined
 		if (issue !== undefined) {
 			issues.push({ path: [name], message: issue })
 			continue
 		}
+		if (codec === undefined && options['validate'] === undefined) continue
 		const result =
 			codec === undefined
 				? await validated(model, field, value)

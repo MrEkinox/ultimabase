@@ -3,25 +3,22 @@
 
 let lastTime = 0
 let counter = 0
+let stamp = ''
 
 export function uuidv7(): string {
-	let time = Date.now()
+	const time = Math.max(Date.now(), lastTime + (counter === 0xfff ? 1 : 0))
 	if (time > lastTime) {
 		lastTime = time
 		counter = 0
+		const digits = time.toString(16).padStart(12, '0')
+		stamp = `${digits.slice(0, 8)}-${digits.slice(8)}`
 	} else {
 		counter += 1
-		if (counter > 0xfff) {
-			lastTime += 1
-			counter = 0
-		}
-		time = lastTime
 	}
-	const stamp = time.toString(16).padStart(12, '0')
 	const count = counter.toString(16).padStart(3, '0')
 	// A v4's last 62 bits are random as a v7's are, and Node draws them from a
 	// block of entropy it keeps, where 16 bytes of our own each cost a native call.
-	return `${stamp.slice(0, 8)}-${stamp.slice(8)}-7${count}${crypto.randomUUID().slice(18)}`
+	return `${stamp}-7${count}${crypto.randomUUID().slice(18)}`
 }
 
 const made = new WeakMap<object, string>()

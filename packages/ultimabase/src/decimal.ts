@@ -55,8 +55,13 @@ export function decimalIssue(
 }
 
 /** `value`, which fits, at `scale`: `'012.5'` is `'12.50'`. */
-export const normalized = (value: string, scale: number): string =>
-	decimalOf(scaled(exact(value), scale), scale)
+export function normalized(value: string, scale: number): string {
+	// Without a sign or a leading zero, a value at its scale is as stored.
+	const point = value.length - scale - 1
+	return scale > 0 && value[point] === '.' && /^[1-9]/.test(value)
+		? value
+		: decimalOf(scaled(exact(value), scale), scale)
+}
 
 /** A value that fits `field`, as stored: a decimal at its scale. */
 export const storedValue = (value: unknown, field: Digited): unknown =>

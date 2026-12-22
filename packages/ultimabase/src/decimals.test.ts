@@ -93,6 +93,19 @@ describe('a decimal field', () => {
 		expect(fits.total).toBe('-9999.99')
 	})
 
+	it.each([
+		['12', '12.00'],
+		['12.5', '12.50'],
+		['12.50', '12.50'],
+		['012.50', '12.50'],
+		['0.50', '0.50'],
+		['-0.00', '0.00'],
+		['12.500', '12.50'],
+	])('stores %s as %s', async (sent, stored) => {
+		const row = await Invoice.create({ data: { total: sent } }, M)
+		expect(row.total).toBe(stored)
+	})
+
 	it('refuses a very long value at once', async () => {
 		const value = `0.${'0'.repeat(60_000)}1`
 		const sent = performance.now()
