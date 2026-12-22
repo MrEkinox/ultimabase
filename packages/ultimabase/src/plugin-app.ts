@@ -91,18 +91,18 @@ export type Installed = {
 	}
 }
 
-/** The models as the plugin `name` reads them, with its `.with` key. */
-function exposed(name: string, resolved: Resolved): readonly ExposedModel[] {
+/** What every plugin reads the same of a model. */
+type Shared = Omit<ExposedModel, 'with' | 'used'>
+
+/** The application's models as every plugin reads them, built once. */
+function shared(resolved: Resolved): readonly (readonly [ModelInfo, Shared])[] {
 	const own = [...resolved.byValue].filter(
 		([, info]) => info.owner === undefined,
 	)
 	return own.map(([value, info]) => {
-		const rules = info.definition.rules
 		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a model value holds its queries; transports pass client arguments, which the kernel checks (D-20).
 		const queries = value as ModelQueries
-		const key: unknown =
-			rules === undefined ? undefined : Reflect.get(rules, name)
-		return Object.freeze({
+		const facts: Shared = {
 			schema: schemaOf(resolved, info.name),
 			description: info.definition.description,
 			descriptions: texts(info, 'description'),
@@ -124,8 +124,6 @@ function exposed(name: string, resolved: Resolved): readonly ExposedModel[] {
 					default: virtual.default,
 				}),
 			),
-			with: key,
-			used: info.plugins.some((use) => use.code.name === name),
 			user: info.users,
 			queries,
 			upsert: async (args, options) =>
@@ -136,9 +134,23 @@ function exposed(name: string, resolved: Resolved): readonly ExposedModel[] {
 				},
 			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a `defineModel` value, keyed by it.
 			model: value as ModelShape,
-		})
+		}
+		return [info, facts]
 	})
 }
+
+/** The models as the plugin `name` reads them, with its `.with` key. */
+const exposed = (
+	name: string,
+	models: ReturnType<typeof shared>,
+): readonly ExposedModel[] =>
+	models.map(([info, facts]) => {
+		const { rules } = info.definition
+		const key: unknown =
+			rules === undefined ? undefined : Reflect.get(rules, name)
+		const used = info.plugins.some((use) => use.code.name === name)
+		return Object.freeze({ ...facts, with: key, used })
+	})
 
 /** The fields `create` needs, as its type says (D-53): a list is `[]`. */
 function required(info: ModelInfo): readonly string[] {
@@ -240,6 +252,7 @@ export function withContexts(
 	resolved: Resolved,
 	appFunctions: readonly unknown[],
 ): { readonly plugins: readonly Installed[]; readonly functions: Functions } {
+	const models = shared(resolved)
 	const bases = apiOrder.map(({ code, options }) => ({
 		code,
 		base: {
@@ -251,7 +264,7 @@ export function withContexts(
 			dependents: apiOrder
 				.filter((other) => other.code.requires.includes(code.name))
 				.map((other) => other.code.name),
-			models: exposed(code.name, resolved),
+			models: exposed(code.name, models),
 		},
 	}))
 	const sources: FunctionSource[] = [

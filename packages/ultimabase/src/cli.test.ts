@@ -188,6 +188,28 @@ describe('the command line', () => {
 })
 
 describe('migrate create', () => {
+	it('names a file after the last one, whatever the clock says', async () => {
+		const path = await config('create', { Locker: ['label'] })
+		const at = async (now: string, name: string): Promise<void> => {
+			const code = await main(['migrate', 'create', name, '--config', path], {
+				...io(),
+				now: () => new Date(now),
+			})
+			expect(code).toBe(0)
+		}
+		await at('2026-12-31T23:59:59Z', 'first')
+		await at('2026-12-31T23:59:59Z', 'same_second')
+		await at('2026-12-31T20:00:00Z', 'clock_behind')
+		await at('2027-01-02T00:00:00Z', 'later')
+		expect(await migrations()).toStrictEqual([
+			'20261231235959_first.sql',
+			'20270101000000_same_second.sql',
+			'20270101000001_clock_behind.sql',
+			'20270102000000_later.sql',
+			'schema.json',
+		])
+	})
+
 	it('writes the first migration and the snapshot, a file for SQL while no model changes, then the changes', async () => {
 		const first = await config('create', { Locker: ['label'] })
 		expect(await run('migrate', 'create', 'init', '--config', first)).toBe(0)

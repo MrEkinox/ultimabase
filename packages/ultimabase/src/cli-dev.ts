@@ -20,6 +20,8 @@ export async function unattended(
 		server.close()
 		let text = ''
 		socket.setEncoding('utf8')
+		// A start killed as it reports: the watcher runs on.
+		socket.on('error', () => undefined)
 		socket.on('data', (chunk: string) => {
 			text += chunk
 		})

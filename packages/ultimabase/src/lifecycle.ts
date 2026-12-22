@@ -213,6 +213,9 @@ export function lifecycle(options: LifecycleOptions): Lifecycle {
 		if (started !== undefined || starting) {
 			throw new Error('The application is running.')
 		}
+		if (stopping !== undefined) {
+			throw new Error('The application is stopping: await `stop` first.')
+		}
 		// Set before the first await: a second start meanwhile is refused.
 		starting = true
 		try {
@@ -251,7 +254,10 @@ export function lifecycle(options: LifecycleOptions): Lifecycle {
 		} catch (error) {
 			await stopped(ran)
 			unregister(app)
-			await database.stop()
+			// Its own failure must not hide why the start failed.
+			await database.stop().catch((failed: unknown) => {
+				logFailure(logger, failed, 'The database failed to stop.')
+			})
 			throw error
 		}
 		const onSigterm = () => {

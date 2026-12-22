@@ -301,6 +301,56 @@ describe('start', () => {
 		expect(log).toEqual(['database.stop'])
 	})
 
+	it('says why it failed, though its database fails to stop too', async () => {
+		failing.add('search.start')
+		const broken = defineApp({
+			database: {
+				...memory(),
+				stop: async () => {
+					throw new Error('Not stopped.')
+				},
+			},
+			models: [Note],
+			plugins: [cache.plugin({ size: 1 }), search.plugin()],
+			logger: recorder(),
+		})
+		await expect(broken.start()).rejects.toThrow('search.start failed.')
+		expect(entries).toContainEqual(
+			expect.objectContaining({
+				level: 'error',
+				message: 'The database failed to stop.',
+			}),
+		)
+	})
+
+	it('is refused while its database stops', async () => {
+		const closing = Promise.withResolvers<void>()
+		const closed = Promise.withResolvers<void>()
+		const database = memory()
+		const slow = defineApp({
+			database: {
+				...database,
+				stop: async () => {
+					closing.resolve()
+					await closed.promise
+					await database.stop()
+				},
+			},
+			models: [Note],
+			logger: recorder(),
+		})
+		await slow.start()
+		const stopping = slow.stop()
+		await closing.promise
+		await expect(slow.start()).rejects.toThrow(
+			'The application is stopping: await `stop` first.',
+		)
+		closed.resolve()
+		await stopping
+		await slow.start()
+		await slow.stop()
+	})
+
 	it('refuses a second start while the first runs', async () => {
 		const [first, second] = await Promise.allSettled([app.start(), app.start()])
 		expect(first.status).toBe('fulfilled')
