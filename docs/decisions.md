@@ -23351,7 +23351,7 @@ defineProduct({
 
 ## D-377: Credits are granted, given by subscriptions, and kept in a history the application reads
 
-Amended by D-467 and D-486.
+Amended by D-467, D-486, D-504.
 
 Choice: amends D-372 point 2, D-373 point 2 and D-374 points 4 and 5.
 
@@ -30069,4 +30069,37 @@ await User.delete({ where: { id } }, { as: ada }) // softDelete()
 await User.restore({ where: { id } }, { as: master })
 // Before: the customer was deleted, the subscription canceled
 // After: both are still there, and synced within the hour
+```
+
+## D-504: A Stripe invoice read after its period ended is logged
+
+Choice: completes D-377 point 4.
+
+1. An invoice paid since the customer's last sync, whose period has ended
+   when the plugin first reads it, still gives no credits, and logs the
+   error `A Stripe invoice was read after the period it paid ended: its
+payer gets no credits for it.`, with `invoice`, `customer` and `payer`.
+2. It is logged once, by the first sync that reads it. An invoice paid
+   before the last sync logs nothing: its product did not give credits then
+   (D-377 point 4). Neither does one that is refunded, or whose credits the
+   history holds.
+
+Why: the rule that keeps a `gives` added later from paying the past also
+skips a payment whose sync came too late: events and hourly jobs stopped for
+a whole period, or a payer in the trash meanwhile (D-503). The payer paid,
+got nothing, and nothing said so.
+
+Rejected: giving them now: it changes when credits are given, and an
+application may have made up for them already; it can call `stripe.grant`
+from the log. Logging every ended period without credits, which would
+repeat at each sync, for 400 days, for each product that began to give.
+
+Example:
+
+```ts
+// A week's subscription, paid while the server was down for eight days
+// Before: no credits, no log
+// After: no credits, and
+// ERROR A Stripe invoice was read after the period it paid ended: ...
+await stripe.grant(payer, gems(100), { reason: 'late-invoice' })
 ```

@@ -152,7 +152,8 @@ export function fakeBilling(
 		const { product, price, quantity, amount, customerId } = subscription
 		const periods = [{ product, price, quantity, end }]
 		const refunds = { refunded: 0, disputeLost: false }
-		invoices.set(id, { id, customerId, periods, amount, ...refunds })
+		const paidAt = new Date()
+		invoices.set(id, { id, customerId, periods, paidAt, amount, ...refunds })
 		send('invoice.paid', id, 'invoice')
 		return id
 	}

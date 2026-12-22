@@ -10,7 +10,7 @@ import {
 } from '@ultimabase/credits/internal'
 import { runningOf } from './running.ts'
 
-export { totals } from '@ultimabase/credits/internal'
+export { movesOf, totals } from '@ultimabase/credits/internal'
 
 type Owner = { readonly id: string }
 type Amounts = CreditAmount | readonly CreditAmount[]

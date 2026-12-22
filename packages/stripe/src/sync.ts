@@ -10,7 +10,7 @@ import type {
 	StripeSubscription,
 } from './billing-gateway.ts'
 import { liveStatuses } from './billing-gateway.ts'
-import { lost, settleCredits, totals } from './credits.ts'
+import { lost, movesOf, settleCredits, totals } from './credits.ts'
 import type { Customer } from './customer.ts'
 import { forget, ownModel } from './customer.ts'
 import { duplicateJob, duplicatesOf } from './duplicates.ts'
@@ -160,14 +160,27 @@ async function writeInvoice(
 	row: Customer,
 	invoice: StripeInvoice,
 	readAt: Date,
+	lastReadAt: Date,
 ): Promise<void> {
 	const sums = new Map<string, number>()
+	let ended = false
 	for (const { product: key, price, quantity, end } of invoice.periods) {
 		const product = key === null ? undefined : running.products.get(key)
-		if (end <= readAt || price === null || !product || !('prices' in product)) {
-			continue
+		if (price === null || !product || !('prices' in product)) continue
+		const gives = product.prices[price]?.gives ?? []
+		if (end > readAt) totals(gives, quantity, sums)
+		else ended ||= gives.length > 0
+	}
+	// Paid since the last sync, so no `gives` added later: a sync came late.
+	if (ended && invoice.paidAt > lastReadAt && !lost(invoice)) {
+		const { id, customerId: customer } = invoice
+		// By a clock behind Stripe's, the last sync may have given them.
+		if ((await movesOf([id])).get(id)?.given.size === 0) {
+			running.logger.error(
+				{ invoice: id, customer, payer: row.payer },
+				'A Stripe invoice was read after the period it paid ended: its payer gets no credits for it.',
+			)
 		}
-		totals(product.prices[price]?.gives ?? [], quantity, sums)
 	}
 	if (sums.size === 0 && !lost(invoice)) return
 	await settleCredits(row.payer, invoice, sums, 'subscription')
@@ -204,6 +217,7 @@ async function write(
 	row: Customer,
 	state: CustomerState,
 	readAt: Date,
+	lastReadAt: Date,
 ) {
 	if (state.deleted) {
 		await forget(row)
@@ -220,7 +234,7 @@ async function write(
 	}
 	if (ownModel(running.balance, row) !== undefined) {
 		for (const invoice of state.invoices) {
-			await writeInvoice(running, row, invoice, readAt)
+			await writeInvoice(running, row, invoice, readAt, lastReadAt)
 		}
 	}
 	// Enqueued with the write: a sync that writes nothing read older.
@@ -275,7 +289,8 @@ export async function syncCustomer(id: string): Promise<void> {
 			{ where: { id, stripeId, syncWritten: { lt: number } }, data },
 			M,
 		)
-		if (row !== undefined) await write(running, row, state, readAt)
+		const lastReadAt = begun.syncedAt ?? begun.createdAt
+		if (row !== undefined) await write(running, row, state, readAt, lastReadAt)
 	})
 	// Outside the lock, as any call to Stripe (D-380).
 	for (const one of state.subscriptions) {

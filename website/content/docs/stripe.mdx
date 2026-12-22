@@ -399,6 +399,10 @@ A payment adds what its product gives to the payer's balances, once:
   nothing until the next renewal. A period that ended before the plugin
   read its invoice gives nothing: a `gives` added to a live price gives
   from the next renewal.
+- An invoice paid since the payer's last sync, but read after its period
+  ended, gives nothing either, and logs the error `A Stripe invoice was read
+after the period it paid ended: its payer gets no credits for it.`, with the
+  invoice and the payer: give them with `stripe.grant`.
 
 `stripe.grant` adds credits without a payment, and `stripe.spend` takes
 them, each in the caller's transaction when there is one.

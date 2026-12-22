@@ -221,7 +221,7 @@ describe('a subscription', () => {
 		fake.renew(id)
 		await delivered()
 		expect(await gemsOf(ada)).toBe(100)
-		// A period paid 40 days ago, read now, as when gives came later.
+		// A period paid 40 days ago, first read now.
 		const bob = await User.create({ data: { email: 'bob@example.com' } }, M)
 		vi.useFakeTimers({ toFake: ['Date'], now: Date.now() - 40 * day })
 		const url = await stripe.checkout({
@@ -230,11 +230,46 @@ describe('a subscription', () => {
 			...urls,
 			price: 'monthly',
 		})
+		vi.setSystemTime(Date.now() + 60_000)
 		fake.pay(url)
 		vi.useRealTimers()
+		lines.length = 0
 		await stripe.syncCheckout(url.split('/').at(-1) ?? '', bob)
 		await delivered()
 		expect(await gemsOf(bob)).toBeUndefined()
+		// Said once, at the first sync, for what a grant can give back (D-504).
+		expect(lines).toMatchObject([
+			{
+				level: 'error',
+				message:
+					'A Stripe invoice was read after the period it paid ended: its payer gets no credits for it.',
+				details: { invoice: lastInvoice(), payer: bob.id },
+			},
+		])
+	})
+
+	it('says nothing of an ended period it gave, knew, or saw refunded', async () => {
+		const { ada, id } = await subscribed({})
+		const invoice = fake.invoices.get(lastInvoice())
+		if (invoice === undefined) throw new Error('No invoice was paid.')
+		const add = (changes: Partial<typeof invoice>) => {
+			const one = { ...invoice, ...changes }
+			fake.invoices.set(one.id, one)
+		}
+		const now = Date.now()
+		// Given by the last sync, though Stripe's clock runs ahead.
+		add({ paidAt: new Date(now + 5_000) })
+		// Paid before the last sync, as when `gives` came later.
+		add({ id: 'in_known', paidAt: new Date(now - day) })
+		const refunded = invoice.amount
+		add({ id: 'in_refunded', paidAt: new Date(now + day), refunded })
+		lines.length = 0
+		vi.useFakeTimers({ toFake: ['Date'], now: now + 40 * day })
+		fake.update(id, {})
+		await delivered()
+		vi.useRealTimers()
+		expect(await gemsOf(ada)).toBe(100)
+		expect(lines).toStrictEqual([])
 	})
 
 	it('takes back a refunded or lost period’s gems, even after it ended', async () => {

@@ -78,6 +78,7 @@ export interface StripeInvoice {
 		/** When the period it bills ends. */
 		readonly end: Date
 	})[]
+	readonly paidAt: Date
 	readonly amount: number
 	readonly refunded: number
 	readonly disputeLost: boolean
