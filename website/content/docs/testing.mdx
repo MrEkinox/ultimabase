@@ -110,8 +110,13 @@ database: on `postgres()`, in a schema of the test file's own, named
 - No other table is read or written.
 
 A test on PostgreSQL checks what `memory()` cannot: raw SQL, a constraint,
-the real column types. It is slower: keep most tests on `memory()`, and
-name these `*.postgres.test.ts` to run them apart.
+the real column types, and
+[what two requests do at once](/docs/next/transactions#locks-and-concurrency).
+`memory()` runs one transaction at a time, so an update lost between two of
+them, or a deadlock, shows only on PostgreSQL.
+
+It is slower: keep most tests on `memory()`, and name these
+`*.postgres.test.ts` to run them apart.
 
 ## Lost changes
 

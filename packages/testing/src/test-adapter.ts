@@ -28,6 +28,7 @@ import { oneOfs } from './one-ofs.ts'
 import { oneViews } from './one-views.ts'
 import { partialUniqueCases } from './partial-unique-cases.ts'
 import { projection } from './projection.ts'
+import { pages } from './pages.ts'
 import { reads } from './reads.ts'
 import { relationFilters } from './relation-filters.ts'
 import { roundTrips } from './round-trips.ts'
@@ -55,6 +56,7 @@ export function testAdapter(
 ): void {
 	describe(`the ${name} adapter`, () => {
 		reads(create)
+		pages(create)
 		cases(create)
 		writes(create)
 		uniqueCases(create)

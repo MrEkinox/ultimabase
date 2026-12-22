@@ -66,6 +66,7 @@ export function timed(adapter: Adapter, options: TimedOptions = {}): Timed {
 			(write) => `write ${modelsOf(write)}`,
 			async (write) => tx.write(write),
 		),
+		...(tx.savepoint && { savepoint: tx.savepoint.bind(tx) }),
 		commit: trip(
 			() => 'commit',
 			async () => tx.commit(),

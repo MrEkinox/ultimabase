@@ -190,6 +190,34 @@ export function feeds(create: () => Adapter): void {
 			])
 		})
 
+		it('reports no link removed that was not there', async () => {
+			const card = await Card.create({ data: { title: 'a' } }, M)
+			const tag = await Tag.create({ data: { label: 'red' } }, M)
+			await settled()
+			const tags = { disconnect: [{ id: tag.id }] }
+			await Card.update({ where: { id: card.id }, data: { tags } }, M)
+			expect((await settled()).map((change) => 'field' in change)).toEqual([
+				false,
+			])
+		})
+
+		it('lists no pairs past a thousand', async () => {
+			const card = await Card.create({ data: { title: 'a' } }, M)
+			const data = Array.from({ length: 1001 }, () => ({ label: 'red' }))
+			const connect = (await Tag.createManyAndReturn({ data }, M)).map(
+				({ id }) => ({ id }),
+			)
+			await settled()
+			const tags = { connect }
+			await Card.update({ where: { id: card.id }, data: { tags } }, M)
+			expect(await settled()).toContainEqual({
+				kind: 'link',
+				model: 'Card',
+				field: 'tags',
+				rows: undefined,
+			})
+		})
+
 		it('reports nothing of a rollback, a failed write or an empty update', async () => {
 			await Card.create({ data: { title: 'a' } }, M)
 			await settled()
