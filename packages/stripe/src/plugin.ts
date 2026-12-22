@@ -26,11 +26,12 @@ import { checkEnums } from './enums.ts'
 import { stripeClient } from './gateway.ts'
 import { closeJob, stripeJobs } from './jobs.ts'
 import { checkSecret, isLive, ownKeys } from './keys.ts'
-import type { Kind } from './kinds.ts'
+import type { Declared, Kind } from './kinds.ts'
 import { billingModels, buildingKind } from './kinds.ts'
 import { catalogFunctions } from './catalog-query.ts'
 import { M, StripeCustomer, StripeEvent, StripeScan } from './models.ts'
 import type { PortalOptions } from './portal.ts'
+import type { Amount } from './amounts.ts'
 import type { Product } from './product.ts'
 import { profileChanged } from './profile.ts'
 import type { Billing, Running } from './running.ts'
@@ -44,11 +45,11 @@ export interface StripeOptions {
 	/** `undefined`: the application starts, and payments are unavailable. */
 	readonly keys:
 		{ readonly secret: string; readonly webhook: string } | undefined
-	/** Every price's currency, in lowercase: `eur`. */
+	/** The default currency, in lowercase: a number is an amount in `eur`. */
 	readonly currency: string
 	/** `'inclusive'`, by default, when the amounts include the taxes. */
 	readonly taxBehavior?: 'inclusive' | 'exclusive'
-	readonly products: readonly Product[]
+	readonly products: readonly Product<Amount>[]
 	readonly portal: PortalOptions
 	/**
 	 * What Stripe shows of a payer, from its row: type the parameter with the
@@ -75,6 +76,8 @@ export interface Stripe extends PluginTypes {
 		| 'ALREADY_SUBSCRIBED'
 		| 'NOT_SUBSCRIBED'
 		| 'NOT_ENOUGH_CREDITS'
+		| 'CURRENCY_NOT_SOLD'
+		| 'CURRENCY_MISMATCH'
 }
 
 const entry = 'stripePlugin'
@@ -120,7 +123,7 @@ function billingOf(
 		const found = findLedger(models, kind)
 		return found === undefined
 			? undefined
-			: billingFrom(found.model, found.owner, {})
+			: billingFrom(found.model, found.owner)
 	}
 	const own = models.flatMap((model) => {
 		const declared = billingModels.get(model.queries)
@@ -150,24 +153,25 @@ function billingOf(
 			`${payer.schema.name} pays at Stripe: add stripePayer() to its use.`,
 		)
 	}
-	return billingFrom(first.model, payer, first.declared.enums)
+	return billingFrom(first.model, payer, first.declared)
 }
 
 const billingFrom = (
 	model: ExposedModel,
 	payer: ExposedModel,
-	enums: Billing['enums'],
+	declared?: Declared,
 ): Billing => ({
 	name: model.schema.name,
 	queries: rowsOf(model.queries),
 	payer: { name: payer.schema.name, queries: rowsOf(payer.queries) },
-	enums,
+	enums: declared?.enums ?? {},
+	ownCurrency: declared?.ownCurrency() ?? false,
 })
 
 type Models = Pick<Running, 'subscription' | 'purchase' | 'balance' | 'history'>
 
 /** Whether a product gives credits, by its price or with each of its prices. */
-const givesCredits = (product: Product): boolean =>
+const givesCredits = (product: Product<Amount>): boolean =>
 	'prices' in product
 		? Object.values(product.prices).some(({ gives = [] }) => gives.length > 0)
 		: product.gives.length > 0
@@ -176,7 +180,10 @@ const givesCredits = (product: Product): boolean =>
  * Refuses a product no model records, and credits without their history
  * (D-372 point 5, D-374 point 1, D-377 point 2).
  */
-function checkModels(products: readonly Product[], models: Models): void {
+function checkModels(
+	products: readonly Product<Amount>[],
+	models: Models,
+): void {
 	const { subscription, purchase, balance, history } = models
 	for (const other of [purchase, history]) {
 		if (other && balance && other.payer.name !== balance.payer.name) {

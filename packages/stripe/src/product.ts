@@ -3,15 +3,19 @@
 // The catalog writes it to Stripe; the product's key never changes.
 import { Refused } from 'ultimabase'
 import type { CreditAmount } from '@ultimabase/credits'
+import { type Amount, checkAmount, checkAmounts } from './amounts.ts'
 import { checkKey, ownKeys, whereOf } from './keys.ts'
 
 /** How often a recurring price bills. */
 export type Every = 'day' | 'week' | 'month' | 'year'
 
 /** A subscription's price, billed every `everyCount` (1 by default) `every`. */
-export interface RecurringPrice {
-	/** In the currency's smallest unit: `9_90` is 9.90 €. */
-	readonly amount: number
+export interface RecurringPrice<A extends Amount = number> {
+	/**
+	 * In the currency's smallest unit: `9_90` is 9.90 €. One per currency when
+	 * it is sold in several: `{ eur: 9_90, gbp: 8_90 }` (D-471).
+	 */
+	readonly amount: A
 	readonly every: Every
 	readonly everyCount?: number
 	/** The credits each paid period gives (D-377 point 4). */
@@ -21,15 +25,16 @@ export interface RecurringPrice {
 }
 
 /** A one-time product's price. */
-export interface OneTimePrice {
-	/** In the currency's smallest unit. */
-	readonly amount: number
+export interface OneTimePrice<A extends Amount = number> {
+	/** In the currency's smallest unit, or one per currency (D-471). */
+	readonly amount: A
 }
 
 /** A subscription, with its recurring prices by name. */
 export interface SubscriptionProduct<
 	K extends string = string,
 	P extends string = string,
+	A extends Amount = number,
 > {
 	/** The product's name in the application, never changed. */
 	readonly key: K
@@ -37,20 +42,29 @@ export interface SubscriptionProduct<
 	readonly name: string
 	/** Its Stripe Tax code, `txcd_…`. */
 	readonly taxCode?: string
-	readonly prices: { readonly [N in P]: RecurringPrice }
+	readonly prices: { readonly [N in P]: RecurringPrice<A> }
 }
 
 /** A product paid once, and the credits it gives. */
-export interface OneTimeProduct<K extends string = string> {
+export interface OneTimeProduct<
+	K extends string = string,
+	A extends Amount = number,
+> {
 	readonly key: K
 	readonly name: string
 	readonly taxCode?: string
-	readonly price: OneTimePrice
+	readonly price: OneTimePrice<A>
 	readonly gives: readonly CreditAmount[]
 }
 
-/** A product of the catalog. */
-export type Product = SubscriptionProduct | OneTimeProduct
+/** A product of the catalog; `Product<Amount>` is one in any currencies. */
+export type Product<A extends Amount = number> =
+	SubscriptionProduct<string, string, A> | OneTimeProduct<string, A>
+
+/** The type an amount is read as: a `number`, or one per currency written. */
+export type Written<A extends Amount> = A extends number
+	? number
+	: { readonly [C in keyof A]: number }
 
 /** Stripe bills at most every three years. */
 const longest: Readonly<Record<Every, number>> = {
@@ -61,19 +75,10 @@ const longest: Readonly<Record<Every, number>> = {
 }
 const productKeys = ['key', 'name', 'taxCode', 'prices', 'price', 'gives']
 
-/** Refuses an amount that is not a positive integer. */
-function checkAmount(where: string, amount: unknown): void {
-	if (!Number.isSafeInteger(amount) || Number(amount) <= 0) {
-		throw new Refused(
-			`${where}: the amount ${String(amount)} is not a positive integer, in the currency's smallest unit.`,
-		)
-	}
-}
-
 /** Refuses a recurring price Stripe would refuse; returns its interval. */
 function checkRecurring(where: string, price: unknown): string {
 	ownKeys(where, price, ['amount', 'every', 'everyCount', 'gives', 'trialDays'])
-	checkAmount(where, Reflect.get(price, 'amount'))
+	checkAmounts(where, Reflect.get(price, 'amount'))
 	const trial: unknown = Reflect.get(price, 'trialDays') ?? 1
 	if (
 		!Number.isSafeInteger(trial) ||
@@ -152,28 +157,32 @@ function checkGives(where: string, gives: unknown): void {
 export function defineProduct<
 	const K extends string,
 	const P extends string,
+	const A extends Amount = number,
 >(definition: {
 	readonly key: K
 	readonly name: string
 	readonly taxCode?: string
-	readonly prices: { readonly [N in P]: RecurringPrice }
-}): SubscriptionProduct<K, P>
+	readonly prices: { readonly [N in P]: RecurringPrice<A> }
+}): SubscriptionProduct<K, P, Written<A>>
 /** A product paid once, and the credits it gives (D-372). */
-export function defineProduct<const K extends string>(definition: {
+export function defineProduct<
+	const K extends string,
+	const A extends Amount = number,
+>(definition: {
 	readonly key: K
 	readonly name: string
 	readonly taxCode?: string
-	readonly price: OneTimePrice
+	readonly price: OneTimePrice<A>
 	readonly gives?: readonly CreditAmount[]
-}): OneTimeProduct<K>
+}): OneTimeProduct<K, Written<A>>
 export function defineProduct(definition: {
 	readonly key: string
 	readonly name: string
 	readonly taxCode?: string
-	readonly prices?: Readonly<Record<string, RecurringPrice>>
-	readonly price?: OneTimePrice
+	readonly prices?: Readonly<Record<string, RecurringPrice<Amount>>>
+	readonly price?: OneTimePrice<Amount>
 	readonly gives?: readonly CreditAmount[]
-}): Product {
+}): Product<Amount> {
 	ownKeys('defineProduct', definition, productKeys)
 	checkKey('defineProduct', definition.key)
 	const where = whereOf('defineProduct', definition)
@@ -200,7 +209,7 @@ export function defineProduct(definition: {
 		return Object.freeze({ key, name, ...tax, prices: { ...prices } })
 	}
 	ownKeys(where, price, ['amount'])
-	checkAmount(where, price.amount)
+	checkAmounts(where, price.amount)
 	const gives = definition.gives ?? []
 	checkGives(where, gives)
 	return Object.freeze({

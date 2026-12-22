@@ -110,15 +110,19 @@ export const pro = defineProduct({
 	// A new account sells through Managed Payments, which needs a tax code.
 	taxCode: 'txcd_10103000',
 	prices: {
-		monthly: { amount: 9_90, every: 'month', gives: [gems(100)] },
-		yearly: { amount: 99_00, every: 'year' },
+		monthly: {
+			amount: { eur: 9_90, gbp: 8_90 },
+			every: 'month',
+			gives: [gems(100)],
+		},
+		yearly: { amount: { eur: 99_00, gbp: 89_00 }, every: 'year' },
 	},
 })
 export const gemPack = defineProduct({
 	key: `${run}_gems`,
 	name: `500 gems (${run})`,
 	taxCode: 'txcd_10000000',
-	price: { amount: 4_90 },
+	price: { amount: { eur: 4_90, gbp: 4_50 } },
 	gives: [gems(500)],
 })
 export const products = [pro, gemPack]

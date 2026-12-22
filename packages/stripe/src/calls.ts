@@ -15,6 +15,12 @@ import {
 	renewed,
 } from './customer.ts'
 import { M, StripeCustomer } from './models.ts'
+import type { Amount } from './amounts.ts'
+import {
+	checkoutCurrency,
+	checkSold,
+	severalCurrencies,
+} from './checkout-currency.ts'
 import type { Product, SubscriptionProduct } from './product.ts'
 import type { Billing, Row, Running } from './running.ts'
 import { runningOf, stripeOf } from './running.ts'
@@ -27,10 +33,13 @@ import { cancelAtPeriodEnd } from './cancel.ts'
 
 type Payer = { readonly id: string }
 /** A product's price names: `'monthly' | 'yearly'`. */
-type PriceOf<P> = P extends SubscriptionProduct<string, infer N> ? N : never
+type PriceOf<P> =
+	P extends SubscriptionProduct<string, infer N, Amount> ? N : never
+/** A subscription product, its amounts in one currency or several. */
+type Subscribable = SubscriptionProduct<string, string, Amount>
 
 /** What `stripe.checkout` takes (D-373 point 7). */
-export interface CheckoutArgs<P extends Product = Product> {
+export interface CheckoutArgs<P extends Product<Amount> = Product<Amount>> {
 	/** The payer's row, as `{ id }`. */
 	readonly payer: Payer
 	readonly product: P
@@ -47,6 +56,11 @@ export interface CheckoutArgs<P extends Product = Product> {
 	 */
 	readonly terms?: boolean | { readonly acceptance: string | Texts }
 	readonly promotionCodes?: boolean
+	/**
+	 * The page's currency, as `gbp`; Stripe picks the payer's own by default. A
+	 * product not sold in it is paid in the default one (D-471).
+	 */
+	readonly currency?: string
 	/** Where Stripe sends the payer back; `{CHECKOUT_SESSION_ID}` is replaced. */
 	readonly successUrl: string
 	readonly cancelUrl: string
@@ -57,7 +71,7 @@ export interface CheckoutArgs<P extends Product = Product> {
  * What `stripe.portal` takes (D-373 point 8, D-394): `open` names the page
  * the portal opens on, its home without one.
  */
-export type PortalArgs<P extends SubscriptionProduct = SubscriptionProduct> = {
+export type PortalArgs<P extends Subscribable = Subscribable> = {
 	readonly payer: Payer
 	/** The portal option's `returnUrl` by default. */
 	readonly returnUrl?: string
@@ -82,28 +96,40 @@ export type PortalArgs<P extends SubscriptionProduct = SubscriptionProduct> = {
 )
 
 /** The catalog's product, or a bug: a product the plugin was not given. */
-function catalogued(running: Running, product: Product): Product {
+function catalogued(
+	running: Running,
+	product: Product<Amount>,
+): Product<Amount> {
 	if (running.products.get(product.key) === product) return product
 	throw new Error(`${product.key} is not in stripePlugin's products.`)
 }
 
-/** The price's lookup key (D-372 point 3). */
-function lookupKey(product: Product, price: string | undefined): string {
-	if (!('prices' in product)) return product.key
+/** The price's lookup key (D-372 point 3), and its amount. */
+function priceOf(
+	product: Product<Amount>,
+	price: string | undefined,
+): { readonly key: string; readonly amount: Amount } {
+	if (!('prices' in product)) {
+		return { key: product.key, amount: product.price.amount }
+	}
 	const names = Object.keys(product.prices)
 	const [only] = names
 	const name = price ?? (names.length === 1 ? only : undefined)
-	if (name === undefined || !names.includes(name)) {
+	const found =
+		name !== undefined && names.includes(name)
+			? product.prices[name]
+			: undefined
+	if (name === undefined || found === undefined) {
 		throw new TypeError(`${product.key}'s price is one of ${names.join(', ')}.`)
 	}
-	return `${product.key}.${name}`
+	return { key: `${product.key}.${name}`, amount: found.amount }
 }
 
 /** The trial a price declares, if the payer never subscribed (D-391). */
 async function firstTrial(
 	model: Billing,
 	payer: Payer,
-	product: Product,
+	product: Product<Amount>,
 	key: string,
 ): Promise<number> {
 	const name = key.slice(product.key.length + 1)
@@ -115,7 +141,7 @@ async function firstTrial(
 }
 
 /** The model naming the payers of a product: who the customer is for. */
-function billingOf(running: Running, product: Product): Billing {
+function billingOf(running: Running, product: Product<Amount>): Billing {
 	const billing =
 		'prices' in product
 			? running.subscription
@@ -193,13 +219,14 @@ function termsOf(
 }
 
 /** Opens a Checkout for the payer and returns its URL. */
-export async function checkout<const P extends Product>(
+export async function checkout<const P extends Product<Amount>>(
 	args: CheckoutArgs<P>,
 ): Promise<string> {
 	const running = runningOf('stripe.checkout')
 	stripeOf('stripe.checkout')
 	const product = catalogued(running, args.product)
-	const key = lookupKey(product, args.price)
+	const { key, amount } = priceOf(product, args.price)
+	checkSold(running.catalog, args.currency)
 	checkPositive('quantity', args.quantity)
 	if (args.trialDays !== 0) checkPositive('trialDays', args.trialDays)
 	const terms = termsOf(args.terms)
@@ -212,16 +239,19 @@ export async function checkout<const P extends Product>(
 			await gateway.expireCheckouts(customerId)
 			const trial =
 				args.trialDays ?? (await firstTrial(model, args.payer, product, key))
-			if (subscribing && running.oneSubscription) {
-				const { subscriptions } = await gateway.readCustomer(customerId, {
-					payments: false,
-				})
-				if (subscriptions.some(({ status }) => liveStatuses.includes(status))) {
-					throw new PublicError(
-						'ALREADY_SUBSCRIBED',
-						'The payer already has a subscription.',
-					)
-				}
+			const { oneSubscription, catalog: sold } = running
+			const { subscriptions } =
+				subscribing && (oneSubscription || severalCurrencies(sold))
+					? await gateway.readCustomer(customerId, { payments: false })
+					: { subscriptions: [] }
+			const live = subscriptions.find(({ status }) =>
+				liveStatuses.includes(status),
+			)
+			if (oneSubscription && live !== undefined) {
+				throw new PublicError(
+					'ALREADY_SUBSCRIBED',
+					'The payer already has a subscription.',
+				)
 			}
 			return gateway.openCheckout({
 				customerId,
@@ -241,6 +271,7 @@ export async function checkout<const P extends Product>(
 				cancelUrl: args.cancelUrl,
 				metadata: args.metadata ?? {},
 				locale,
+				currency: checkoutCurrency(sold, amount, args.currency, live),
 			})
 		},
 	)
@@ -298,7 +329,7 @@ async function flowOf(
 			const lookup =
 				args.product === undefined
 					? undefined
-					: lookupKey(catalogued(running, args.product), args.price)
+					: priceOf(catalogued(running, args.product), args.price).key
 			const row = await subscriptionOf(model, args.payer, args.subscription)
 			const subscriptionId = String(row['stripeId'])
 			return lookup === undefined
@@ -313,7 +344,7 @@ async function flowOf(
 }
 
 /** Opens the payer's customer portal, or one change's confirmation. */
-export async function portal<const P extends SubscriptionProduct>(
+export async function portal<const P extends Subscribable>(
 	args: PortalArgs<P>,
 ): Promise<string> {
 	const running = runningOf('stripe.portal')

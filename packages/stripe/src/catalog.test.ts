@@ -3,6 +3,7 @@
 // is empty. Nothing is deleted; a changed price is replaced.
 import { describe, expect, it } from 'vitest'
 import { gatewayOf } from './accounts.ts'
+import type { Amount } from './amounts.ts'
 import { type Catalog, applyCatalog, planCatalog } from './catalog.ts'
 import { defineCredit } from './index.ts'
 import { describeStep } from './describe.ts'
@@ -70,6 +71,19 @@ const priceOf = (fake: FakeStripe, lookupKey: string): StripePrice => {
 	return price
 }
 
+/** The catalog with a pack at `amount`. */
+const packAt = (amount: Amount): Catalog => ({
+	...catalog,
+	products: [
+		pro,
+		defineProduct({
+			key: 'gems500',
+			name: '500 blue gems',
+			price: { amount },
+		}),
+	],
+})
+
 describe('planCatalog and applyCatalog', () => {
 	it('create everything on an empty account, and nothing after', async () => {
 		const fake = fakeStripe()
@@ -103,6 +117,7 @@ describe('planCatalog and applyCatalog', () => {
 			lookupKey: 'pro.monthly',
 			amount: 9_90,
 			currency: 'eur',
+			others: {},
 			recurring: { every: 'month', count: 1 },
 			taxBehavior: 'inclusive',
 			nickname: 'pro.monthly',
@@ -205,6 +220,61 @@ describe('planCatalog and applyCatalog', () => {
 		expect(usd.map((step) => describeStep(step, 'usd'))).toContain(
 			'create the price gems500: 4.99 USD once, replacing price_5 (4.99 EUR once)',
 		)
+	})
+
+	it('adds a currency to the price a subscriber has, in place', async () => {
+		const fake = await synced()
+		const held = priceOf(fake, 'gems500')
+		expect(await apply(fake, packAt({ gbp: 4_49, eur: 4_99 }))).toEqual([
+			'update the price gems500 (price_5): add 4.49 GBP',
+		])
+		const wanted = packAt({ eur: 4_99, gbp: 4_49, jpy: 800 })
+		expect(await apply(fake, wanted)).toEqual([
+			'update the price gems500 (price_5): add 800 JPY',
+		])
+		// The same price, and the currency it had before stays.
+		expect(priceOf(fake, 'gems500')).toEqual({
+			...held,
+			others: {
+				gbp: { amount: 4_49, taxBehavior: 'inclusive' },
+				jpy: { amount: 800, taxBehavior: 'inclusive' },
+			},
+		})
+		expect(await plan(fake, wanted)).toEqual([])
+	})
+
+	it('creates a price in several currencies, and replaces it when one changes or goes', async () => {
+		const fake = fakeStripe()
+		const wanted = packAt({ gbp: 4_49, eur: 4_99 })
+		// The default currency comes first, whatever the order written.
+		expect(await apply(fake, wanted)).toContain(
+			'create the price gems500: 4.99 EUR, 4.49 GBP once',
+		)
+		const held = priceOf(fake, 'gems500')
+		expect(held).toMatchObject({
+			amount: 4_99,
+			currency: 'eur',
+			others: { gbp: { amount: 4_49, taxBehavior: 'inclusive' } },
+		})
+		expect(await plan(fake, wanted)).toEqual([])
+		expect(await replaced(fake, packAt({ eur: 4_99, gbp: 3_99 }))).toEqual([
+			held.id,
+		])
+		expect(await apply(fake, packAt(4_99))).toEqual([
+			'create the price gems500: 4.99 EUR once, replacing price_5 (4.99 EUR, 4.49 GBP once)',
+		])
+	})
+
+	it('replaces a price whose other currency has another tax behavior', async () => {
+		const fake = fakeStripe()
+		const wanted = packAt({ eur: 4_99, gbp: 4_49 })
+		await apply(fake, wanted)
+		const held = priceOf(fake, 'gems500')
+		fake.prices.set(held.id, {
+			...held,
+			others: { gbp: { amount: 4_49, taxBehavior: 'exclusive' } },
+		})
+		expect(await replaced(fake, wanted)).toEqual([held.id])
 	})
 
 	it('restores the nickname and metadata of a price, and lets keys someone added be', async () => {
@@ -375,7 +445,7 @@ describe('describeStep', () => {
 		const price = {
 			product: 'pro',
 			lookupKey: 'pro.quarterly',
-			amount: 27_00,
+			amounts: { eur: 27_00 },
 			recurring: { every: 'month', count: 3 },
 			metadata: {},
 		} as const
@@ -383,11 +453,16 @@ describe('describeStep', () => {
 			describeStep({ kind: 'createPrice', price, replaces: null }, 'eur'),
 		).toBe('create the price pro.quarterly: 27.00 EUR every 3 months')
 		// A currency's own number of digits: none for JPY, three for BHD.
-		const step = { kind: 'createPrice', price, replaces: null } as const
-		expect(describeStep(step, 'jpy')).toBe(
+		const create = (amounts: Readonly<Record<string, number>>) =>
+			({
+				kind: 'createPrice',
+				price: { ...price, amounts },
+				replaces: null,
+			}) as const
+		expect(describeStep(create({ jpy: 27_00 }), 'jpy')).toBe(
 			'create the price pro.quarterly: 2700 JPY every 3 months',
 		)
-		expect(describeStep(step, 'bhd')).toBe(
+		expect(describeStep(create({ bhd: 27_00 }), 'bhd')).toBe(
 			'create the price pro.quarterly: 2.700 BHD every 3 months',
 		)
 		expect(

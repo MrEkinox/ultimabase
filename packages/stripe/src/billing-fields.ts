@@ -53,6 +53,11 @@ export type SubscriptionFields<
 	 * in the currency's smallest unit: the price the payer subscribed at.
 	 */
 	readonly amount: Int
+	/**
+	 * The amount's currency, in lowercase; `null` until the first sync since
+	 * the field was added: the default one (D-471).
+	 */
+	readonly currency: Optional<string>
 	/** The price's interval: every `everyCount` `every`. */
 	readonly every: OneOf<Every>
 	readonly everyCount: Int
@@ -75,6 +80,8 @@ export type PurchaseFields<P, K extends string = string> = {
 	readonly quantity: Int
 	/** In the currency's smallest unit. */
 	readonly amount: Int
+	/** As a subscription's: `null` is the default one (D-471). */
+	readonly currency: Optional<string>
 	readonly refunded: Int
 	readonly status: OneOf<'paid' | 'refunded'>
 	readonly paidAt: Moment

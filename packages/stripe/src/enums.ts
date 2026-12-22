@@ -5,6 +5,7 @@ import type { Enum } from 'ultimabase'
 import { Refused } from 'ultimabase'
 import type { StripeSubscription } from './billing-gateway.ts'
 import type { Enums } from './kinds.ts'
+import type { Amount } from './amounts.ts'
 import type { Product } from './product.ts'
 import type { Billing } from './running.ts'
 
@@ -29,7 +30,7 @@ function refuseMissing(
 
 /** Refuses enums that miss a product key or a price name of the catalog. */
 export function checkEnums(
-	products: readonly Product[],
+	products: readonly Product<Amount>[],
 	subscription: Billing | undefined,
 	purchase: Billing | undefined,
 ): void {

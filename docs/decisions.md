@@ -28701,7 +28701,9 @@ Choice: amends D-371 points 2 and 7, D-372, D-373 and D-392. Issue #477.
    between them on the portal, in the currency they subscribed in. A
    one-time product may be sold in fewer currencies.
 3. TypeScript keeps the form that was written: `pro.prices.monthly.amount`
-   of a number is a `number`, and a bare `Product` holds numbers.
+   of a number is a `number`, and a bare `Product` holds numbers. The prices
+   of one product are all numbers or all objects. `Product<Amount>` holds
+   either, with the exported type `Amount`.
 4. At Stripe a price stays one price, the others in its `currency_options`,
    each with the catalog's `taxBehavior`. A currency the price lacks is
    added in place, whoever subscribed to it. A changed amount or a removed

@@ -5,7 +5,9 @@ import { addFake } from './accounts.ts'
 import type { FakeBilling } from './fake-billing.ts'
 import { fakeBilling } from './fake-billing.ts'
 import type {
+	OtherAmount,
 	PortalSettings,
+	PriceWrite,
 	StripeGateway,
 	StripePrice,
 	StripeProduct,
@@ -45,6 +47,17 @@ const found = <T>(map: ReadonlyMap<string, T>, id: string): T => {
 	if (record === undefined) throw new Error(`No such object: '${id}'.`)
 	return record
 }
+
+/** The other currencies of a price written, as Stripe holds them. */
+const othersOf = ({
+	others,
+	taxBehavior,
+}: Pick<PriceWrite, 'others' | 'taxBehavior'>): Record<string, OtherAmount> =>
+	Object.fromEntries(
+		Object.entries(others).map(
+			([currency, amount]) => [currency, { amount, taxBehavior }] as const,
+		),
+	)
 
 /** A new Stripe account in memory; `secret` reaches it. */
 export const fakeStripe = (): FakeStripe => {
@@ -106,6 +119,7 @@ export const fakeStripe = (): FakeStripe => {
 				lookupKey: price.lookupKey,
 				amount: price.amount,
 				currency: price.currency,
+				others: othersOf(price),
 				recurring: price.recurring,
 				taxBehavior: price.taxBehavior,
 				nickname: price.nickname,
@@ -114,11 +128,13 @@ export const fakeStripe = (): FakeStripe => {
 			})
 			return id
 		},
-		updatePrice: async (id, { nickname, metadata }) => {
+		updatePrice: async (id, price) => {
+			const { nickname, metadata } = price
 			const held = found(prices, id)
 			// Stripe merges the metadata it is sent.
 			const merged = { ...held.metadata, ...metadata }
-			prices.set(id, { ...held, nickname, metadata: merged })
+			const others = { ...held.others, ...othersOf(price) }
+			prices.set(id, { ...held, nickname, metadata: merged, others })
 		},
 		archivePrice: async (id) => {
 			prices.set(id, { ...found(prices, id), active: false })

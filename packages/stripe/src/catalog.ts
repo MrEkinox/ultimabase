@@ -5,6 +5,7 @@
 // product left out is archived, and a price whose billing changed is
 // replaced by a new one, which takes its lookup key over.
 import { Refused } from 'ultimabase'
+import { type Amount, amountsOf } from './amounts.ts'
 import {
 	type CatalogState,
 	type PortalProduct,
@@ -20,11 +21,11 @@ import type { Every, Product } from './product.ts'
 
 /** What an application sells, and how its payers manage it. */
 export interface Catalog {
-	/** Every price's currency, in lowercase: `eur`. */
+	/** The default currency, in lowercase: `eur`. Every price has it. */
 	readonly currency: string
 	/** Whether the amounts include the taxes. */
 	readonly taxBehavior: 'inclusive' | 'exclusive'
-	readonly products: readonly Product[]
+	readonly products: readonly Product<Amount>[]
 	readonly portal: PortalOptions
 }
 
@@ -33,7 +34,8 @@ export interface WantedPrice {
 	/** Its product's key. */
 	readonly product: string
 	readonly lookupKey: string
-	readonly amount: number
+	/** In each of its currencies, the catalog's default one included. */
+	readonly amounts: Readonly<Record<string, number>>
 	/** `null` for a one-time price. */
 	readonly recurring: Recurring<Every> | null
 	readonly metadata: Readonly<Record<string, string>>
@@ -57,25 +59,27 @@ export type CatalogStep =
 	| {
 			readonly kind: 'updatePrice'
 			readonly price: WantedPrice
+			/** The amounts in the currencies it adds to the price (D-471). */
+			readonly adds: Readonly<Record<string, number>>
 			readonly was: StripePrice
 	  }
 	| { readonly kind: 'archivePrice'; readonly was: StripePrice }
 	| { readonly kind: 'savePortal'; readonly id: string | null }
 
-const productWrite = (product: Product): ProductWrite => ({
+const productWrite = (product: Product<Amount>): ProductWrite => ({
 	key: product.key,
 	name: product.name,
 	taxCode: product.taxCode ?? null,
 })
 
 /** The prices of the catalog's products, in their order. */
-const wantedPrices = (products: readonly Product[]): WantedPrice[] =>
+const wantedPrices = ({ products, currency }: Catalog): WantedPrice[] =>
 	products.flatMap((product): WantedPrice[] =>
 		'prices' in product
 			? Object.entries(product.prices).map(([name, price]) => ({
 					product: product.key,
 					lookupKey: `${product.key}.${name}`,
-					amount: price.amount,
+					amounts: amountsOf(price.amount, currency),
 					recurring: { every: price.every, count: price.everyCount ?? 1 },
 					metadata: { managedBy, product: product.key, price: name },
 				}))
@@ -83,7 +87,7 @@ const wantedPrices = (products: readonly Product[]): WantedPrice[] =>
 					{
 						product: product.key,
 						lookupKey: product.key,
-						amount: product.price.amount,
+						amounts: amountsOf(product.price.amount, currency),
 						recurring: null,
 						metadata: { managedBy, product: product.key },
 					},
@@ -92,7 +96,7 @@ const wantedPrices = (products: readonly Product[]): WantedPrice[] =>
 
 /** The product of each key: its active one first, else an archived one. */
 const productsOf = (
-	products: readonly Product[],
+	products: readonly Product<Amount>[],
 	held: readonly StripeProduct[],
 ): Map<string, StripeProduct> =>
 	new Map(
@@ -111,7 +115,17 @@ const sameRecurring = (
 		? held === wanted
 		: held.every === wanted.every && held.count === wanted.count
 
-/** Whether `held` bills as `price`: what Stripe never changes of a price. */
+/** `amounts`, less the currencies `dropped` takes. */
+const without = (
+	amounts: Readonly<Record<string, number>>,
+	dropped: (code: string) => boolean,
+): Record<string, number> =>
+	Object.fromEntries(Object.entries(amounts).filter(([code]) => !dropped(code)))
+
+/**
+ * Whether `held` bills as `price`, whose further currencies can be added to
+ * it: what else it bills never changes, for whoever subscribed to it.
+ */
 const billsAs = (
 	catalog: Catalog,
 	held: StripePrice,
@@ -119,8 +133,12 @@ const billsAs = (
 	productId: string | undefined,
 ): boolean =>
 	held.productId === productId &&
-	held.amount === price.amount &&
 	held.currency === catalog.currency &&
+	held.amount === price.amounts[held.currency] &&
+	Object.entries(held.others ?? {}).every(
+		([currency, { amount, taxBehavior }]) =>
+			amount === price.amounts[currency] && taxBehavior === catalog.taxBehavior,
+	) &&
 	sameRecurring(held.recurring, price.recurring) &&
 	held.taxBehavior === catalog.taxBehavior
 
@@ -156,7 +174,7 @@ const idOf = (ids: ReadonlyMap<string, string>, key: string): string => {
 
 /** The portal's products: the subscriptions, with their prices' ids. */
 const portalProducts = (
-	products: readonly Product[],
+	products: readonly Product<Amount>[],
 	productIds: ReadonlyMap<string, string>,
 	priceIds: ReadonlyMap<string, string>,
 ): PortalProduct[] =>
@@ -175,7 +193,7 @@ const portalProducts = (
 
 /** The id of each key's product. */
 const productIdsOf = (
-	products: readonly Product[],
+	products: readonly Product<Amount>[],
 	held: readonly StripeProduct[],
 ): Map<string, string> =>
 	new Map(
@@ -198,7 +216,7 @@ export const planCatalog = (
 	}
 	const active = activePrices(state.prices)
 	const unchanged = new Map<string, string>()
-	const wanted = wantedPrices(catalog.products)
+	const wanted = wantedPrices(catalog)
 	for (const price of wanted) {
 		const was = active.get(price.lookupKey)
 		if (was !== undefined && was.metadata['managedBy'] !== managedBy) {
@@ -213,8 +231,13 @@ export const planCatalog = (
 			steps.push({ kind: 'createPrice', price, replaces: was })
 		} else {
 			unchanged.set(price.lookupKey, was.id)
-			if (!describedAs(was, price)) {
-				steps.push({ kind: 'updatePrice', price, was })
+			const adds = without(
+				price.amounts,
+				(code) =>
+					code === was.currency || Object.hasOwn(was.others ?? {}, code),
+			)
+			if (!describedAs(was, price) || Object.keys(adds).length > 0) {
+				steps.push({ kind: 'updatePrice', price, adds, was })
 			}
 		}
 	}
@@ -286,13 +309,20 @@ export const applyCatalog = async (
 				break
 			case 'createPrice': {
 				const { price } = step
+				const { currency, taxBehavior } = catalog
+				const amount = price.amounts[currency]
+				// `checkCurrencies` refused it.
+				if (amount === undefined) {
+					throw new Error(`${price.lookupKey} has no amount in ${currency}.`)
+				}
 				const id = await gateway.createPrice({
 					productId: idOf(productIds, price.product),
 					lookupKey: price.lookupKey,
-					amount: price.amount,
-					currency: catalog.currency,
+					amount,
+					currency,
+					others: without(price.amounts, (code) => code === currency),
 					recurring: price.recurring,
-					taxBehavior: catalog.taxBehavior,
+					taxBehavior,
 					nickname: price.lookupKey,
 					metadata: price.metadata,
 				})
@@ -307,6 +337,8 @@ export const applyCatalog = async (
 				await gateway.updatePrice(step.was.id, {
 					nickname: step.price.lookupKey,
 					metadata: step.price.metadata,
+					others: step.adds,
+					taxBehavior: catalog.taxBehavior,
 				})
 				break
 			case 'archivePrice':

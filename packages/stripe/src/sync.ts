@@ -55,6 +55,13 @@ async function save(
 	}
 }
 
+/** A row's `currency`, unless the application declared its own (D-471). */
+const currencyOf = (
+	model: Billing,
+	{ currency }: { readonly currency?: string },
+): { readonly currency?: string | null } =>
+	model.ownCurrency ? {} : { currency: currency ?? null }
+
 async function writeSubscription(
 	running: Running,
 	model: Billing,
@@ -89,6 +96,7 @@ async function writeSubscription(
 		price: one.price,
 		quantity: one.quantity,
 		amount: one.amount,
+		...currencyOf(model, one),
 		every: one.every,
 		everyCount: one.everyCount,
 		scheduledProduct: one.scheduled?.product ?? null,
@@ -119,6 +127,7 @@ async function writePayment(
 		const refunded = payment.disputeLost ? payment.amount : payment.refunded
 		const values = {
 			amount: payment.amount,
+			...currencyOf(purchase, payment),
 			refunded,
 			// A free purchase, after a full discount, is paid, not refunded.
 			status: lost(payment) ? 'refunded' : 'paid',

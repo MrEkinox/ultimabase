@@ -74,6 +74,7 @@ const added = (
 			status: f.enumOf(statuses),
 			quantity: f.number({ integer: true }),
 			amount: f.number({ integer: true }),
+			currency: f.string(optional),
 			every: f.enumOf(intervals),
 			everyCount: f.number({ integer: true }),
 			currentPeriodEnd: f.dateTime(),
@@ -92,6 +93,7 @@ const added = (
 		product: keyed(typed.product),
 		quantity: f.number({ integer: true }),
 		amount: f.number({ integer: true }),
+		currency: f.string(optional),
 		refunded: f.number({ integer: true }),
 		status: f.enumOf(['paid', 'refunded']),
 		paidAt: f.dateTime(),
@@ -141,6 +143,7 @@ function billingModel(kind: Bought, definition: Loose): object {
 		}
 		typed[option] = value
 	}
+	let ownCurrency = false
 	const model: object = build(kind, () =>
 		defineModel<string, FieldShapes, Uses, readonly IndexShape[]>({
 			name,
@@ -153,20 +156,27 @@ function billingModel(kind: Bought, definition: Loose): object {
 					throw new Refused(`${entry}(${name}): fields returns an object.`)
 				}
 				const adds = added(f, kind, target, typed)
-				const taken = Object.keys(adds).find((field) =>
-					Object.hasOwn(own, field),
+				// Added in 1.4: an application's own field stays its own (D-471).
+				ownCurrency = Object.hasOwn(own, 'currency')
+				const taken = Object.keys(adds).find(
+					(field) => field !== 'currency' && Object.hasOwn(own, field),
 				)
 				if (taken !== undefined) {
 					throw new Refused(
 						`${entry}(${name}): ${taken} is a field ${entry} adds.`,
 					)
 				}
-				return { ...own, ...adds }
+				return ownCurrency ? { ...adds, ...own } : { ...own, ...adds }
 			},
 			indexes: definition.indexes ?? [],
 		}),
 	)
-	billingModels.set(model, { kind, payer: target, enums: typed })
+	billingModels.set(model, {
+		kind,
+		payer: target,
+		enums: typed,
+		ownCurrency: () => ownCurrency,
+	})
 	return model
 }
 

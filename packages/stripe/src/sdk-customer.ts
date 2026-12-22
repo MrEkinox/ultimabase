@@ -28,9 +28,35 @@ async function scheduledOf(
 	return { ...keysOf(price), at: dateOf(next.start_date) }
 }
 
+/** What a price asks in a currency, in its smallest unit. */
+type AmountOf = (price: Stripe.Price, currency: string) => Promise<number>
+
+/**
+ * Reads amounts through `client`. A price states its default currency's; its
+ * others take a request, one a price, and one it lacks throws: a wrong
+ * amount is never written (D-471 point 8).
+ */
+const amountsOf = (client: Stripe): AmountOf => {
+	const read = new Map<string, Promise<Stripe.Price>>()
+	return async (price, currency) => {
+		if (price.currency === currency) return price.unit_amount ?? 0
+		const { id } = price
+		const expanded =
+			read.get(id) ??
+			client.prices.retrieve(id, { expand: ['currency_options'] })
+		read.set(id, expanded)
+		const option = (await expanded).currency_options?.[currency]
+		if (option === undefined) {
+			throw new Error(`The Stripe price ${id} states no amount in ${currency}.`)
+		}
+		return option.unit_amount ?? 0
+	}
+}
+
 async function subscriptionOf(
 	client: Stripe,
 	subscription: Stripe.Subscription,
+	amountOf: AmountOf,
 ): Promise<StripeSubscription> {
 	const item = subscription.items.data[0]
 	const quantity = item?.quantity ?? 1
@@ -49,7 +75,11 @@ async function subscriptionOf(
 			: keysOf(item.price)),
 		status: subscription.status,
 		quantity,
-		amount: (item?.price.unit_amount ?? 0) * quantity,
+		amount:
+			item === undefined
+				? 0
+				: (await amountOf(item.price, subscription.currency)) * quantity,
+		currency: subscription.currency,
 		every: recurring?.interval ?? 'month',
 		everyCount: recurring?.interval_count ?? 1,
 		currentPeriodEnd: dateOf(
@@ -91,6 +121,7 @@ async function paymentOf(
 		product: intent.metadata['product'] ?? null,
 		quantity: quantityOf(intent.metadata['quantity']),
 		amount: intent.amount_received,
+		currency: intent.currency,
 		refunded: charge?.amount_refunded ?? 0,
 		disputeLost: disputes.some(({ status }) => status === 'lost'),
 		paidAt: dateOf(intent.created),
@@ -108,6 +139,7 @@ const freeOf = (session: Stripe.Checkout.Session): StripePayment => ({
 	product: session.metadata?.['product'] ?? null,
 	quantity: quantityOf(session.metadata?.['quantity']),
 	amount: 0,
+	...(session.currency !== null && { currency: session.currency }),
 	refunded: 0,
 	disputeLost: false,
 	paidAt: dateOf(session.created),
@@ -193,10 +225,11 @@ export async function stateOf(
 			.filter(({ metadata }) => metadata['managedBy'] === managedBy)
 			.map(({ id: intent }) => intent),
 	)
+	const amountOf = amountsOf(client)
 	return {
 		deleted: false,
 		subscriptions: await Promise.all(
-			subscriptions.map(async (one) => subscriptionOf(client, one)),
+			subscriptions.map(async (one) => subscriptionOf(client, one, amountOf)),
 		),
 		payments: [
 			...paid.filter((one) => opened.has(one.id)),

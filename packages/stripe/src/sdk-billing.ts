@@ -194,6 +194,7 @@ export const sdkBilling = (client: Stripe): BillingGateway => ({
 				...localeParam(checkout.locale, checkoutLocales),
 				...termsParams(checkout.terms),
 				...(checkout.promotionCodes && { allow_promotion_codes: true }),
+				...(checkout.currency !== null && { currency: checkout.currency }),
 				...(checkout.mode === 'subscription'
 					? {
 							subscription_data: {

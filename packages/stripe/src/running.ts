@@ -7,6 +7,7 @@ import type { CustomerProfile } from './billing-gateway.ts'
 import { unavailable } from './billing-gateway.ts'
 import type { Catalog } from './catalog.ts'
 import type { Enums } from './kinds.ts'
+import type { Amount } from './amounts.ts'
 import type { Product } from './product.ts'
 import type { RiskOptions } from './risk.ts'
 
@@ -57,6 +58,8 @@ export interface Billing {
 	readonly payer: { readonly name: string; readonly queries: Rows }
 	/** Its `product` and `price` enums, if typed (D-387). */
 	readonly enums: Enums
+	/** Its `currency` is the application's field, not the plugin's (D-471). */
+	readonly ownCurrency: boolean
 }
 
 /** What the plugin holds while the application runs. */
@@ -72,7 +75,7 @@ export interface Running {
 		  }
 		| undefined
 	readonly catalog: Catalog
-	readonly products: ReadonlyMap<string, Product>
+	readonly products: ReadonlyMap<string, Product<Amount>>
 	readonly customer: ((payer: never) => CustomerProfile) | undefined
 	readonly oneSubscription: boolean
 	readonly risk: RiskOptions

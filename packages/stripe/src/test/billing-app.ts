@@ -132,11 +132,18 @@ function loggerOf(lines: Line[]): Logger {
 
 /**
  * The application, its fake Stripe account and its log; `served` adds
- * GraphQL and REST.
+ * GraphQL and REST, and `models` replaces its own.
  */
 export function billingApp(
 	options: Partial<StripeOptions> = {},
 	served = false,
+	models: Parameters<typeof defineApp>[0]['models'] = [
+		User,
+		Subscription,
+		Purchase,
+		Balance,
+		CreditHistory,
+	],
 ): {
 	readonly app: object
 	readonly fake: FakeStripe
@@ -146,7 +153,7 @@ export function billingApp(
 	const lines: Line[] = []
 	const app = defineApp({
 		database: memory(),
-		models: [User, Subscription, Purchase, Balance, CreditHistory],
+		models,
 		plugins: [
 			httpPlugin(),
 			jobsPlugin({ jobs: [] }),

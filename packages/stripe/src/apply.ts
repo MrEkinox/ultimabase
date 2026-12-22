@@ -3,6 +3,7 @@
 // It prints the plan, a line a change, and applies it unless `dryRun`.
 import { Refused } from 'ultimabase'
 import { gatewayOf } from './accounts.ts'
+import { type Amount, checkCurrencies, isCurrency } from './amounts.ts'
 import { type Catalog, applyCatalog, planCatalog } from './catalog.ts'
 import { describeStep } from './describe.ts'
 import { checkSecret, isLive, ownKeys } from './keys.ts'
@@ -13,11 +14,14 @@ import type { Product } from './product.ts'
 export interface StripeCatalogOptions {
 	/** The account's secret key; `undefined` is refused, as an unset variable. */
 	readonly secret: string | undefined
-	/** Every price's currency, in lowercase: `eur`. */
+	/**
+	 * The default currency, in lowercase: `eur`. A number in the catalog is an
+	 * amount in it, and every price has it (D-471).
+	 */
 	readonly currency: string
 	/** `'inclusive'`, by default, when the amounts include the taxes. */
 	readonly taxBehavior?: 'inclusive' | 'exclusive'
-	readonly products: readonly Product[]
+	readonly products: readonly Product<Amount>[]
 	readonly portal: PortalOptions
 	/** Prints the plan and changes nothing. */
 	readonly dryRun?: boolean
@@ -48,7 +52,7 @@ type CatalogOptions = Pick<
  */
 export function catalogOf(caller: string, options: CatalogOptions): Catalog {
 	const { currency, taxBehavior = 'inclusive', products, portal } = options
-	if (typeof currency !== 'string' || !/^[a-z]{3}$/u.test(currency)) {
+	if (!isCurrency(currency)) {
 		throw new Refused(`${caller}: currency is a lowercase ISO code, as eur.`)
 	}
 	if (!['inclusive', 'exclusive'].includes(taxBehavior)) {
@@ -66,6 +70,7 @@ export function catalogOf(caller: string, options: CatalogOptions): Catalog {
 		}
 		keys.add(key)
 	}
+	checkCurrencies(caller, products, currency)
 	checkPortal(portal)
 	return { currency, taxBehavior, products, portal }
 }

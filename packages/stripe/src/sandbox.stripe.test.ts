@@ -200,6 +200,48 @@ describe('a payer at Stripe', () => {
 		}
 	})
 
+	/** What each subscription and purchase the application holds costs. */
+	const paid = async () => {
+		await sandbox.deliver(test.url)
+		const rows = [
+			...(await Subscription.findMany({}, M)),
+			...(await Purchase.findMany({}, M)),
+		]
+		return rows.map(({ amount, currency }) => ({ amount, currency }))
+	}
+
+	it('subscribes and buys in pounds, each row with what it paid (D-471)', async () => {
+		const { payer, customer, method } = await payerAtStripe()
+		await stripe.checkout({
+			payer,
+			product: pro,
+			price: 'monthly',
+			currency: 'gbp',
+			...urls,
+		})
+		const [session] = (await client.checkout.sessions.list({ customer })).data
+		expect(session).toMatchObject({ currency: 'gbp', amount_total: 8_90 })
+		// Paid through the API, as Checkout would.
+		await client.subscriptions.create({
+			customer,
+			currency: 'gbp',
+			items: [{ price: await sandbox.priceId(`${pro.key}.monthly`) }],
+		})
+		await client.paymentIntents.create({
+			amount: 4_50,
+			currency: 'gbp',
+			customer,
+			payment_method: method,
+			confirm: true,
+			off_session: true,
+			metadata: { managedBy: 'ultimabase', product: gemPack.key },
+		})
+		await expect.poll(paid, poll).toStrictEqual([
+			{ amount: 8_90, currency: 'gbp' },
+			{ amount: 4_50, currency: 'gbp' },
+		])
+	})
+
 	it('is synced by the hourly job when its events never came', async () => {
 		const { customer } = await payerAtStripe()
 		await client.subscriptions.create({
@@ -578,5 +620,51 @@ describe('a payment at risk (D-388)', () => {
 		} finally {
 			stop()
 		}
+	})
+})
+
+/** The gem pack at Stripe: its price, and the amount in each currency. */
+const sold = async () => {
+	const id = await sandbox.priceId(gemPack.key)
+	const price = await client.prices.retrieve(id, {
+		expand: ['currency_options'],
+	})
+	const amounts = Object.entries(price.currency_options ?? {}).map(
+		([currency, option]) => [currency, option.unit_amount] as const,
+	)
+	return {
+		id,
+		amounts: { eur: price.unit_amount, ...Object.fromEntries(amounts) },
+	}
+}
+
+// Last: it writes other prices to the sandbox, then this run's again.
+describe('the currencies of a price at Stripe (D-471)', () => {
+	const secret = process.env['STRIPE_SECRET_KEY'] ?? ''
+
+	it('gain one in place, and lose one with a new price', async () => {
+		const before = await sold()
+		expect(before.amounts).toStrictEqual({ eur: 4_90, gbp: 4_50 })
+		const wider = {
+			secret,
+			currency: 'eur',
+			products: [
+				pro,
+				{ ...gemPack, price: { amount: { eur: 4_90, gbp: 4_50, jpy: 800 } } },
+			],
+			portal,
+		}
+		await applyStripeCatalog(wider)
+		await sandbox.expectCatalog(wider)
+		// The price that was sold, with the pounds it had.
+		expect(await sold()).toStrictEqual({
+			id: before.id,
+			amounts: { eur: 4_90, gbp: 4_50, jpy: 800 },
+		})
+		await applyStripeCatalog({ secret, currency: 'eur', products, portal })
+		await sandbox.expectCatalog({ currency: 'eur', products, portal })
+		const after = await sold()
+		expect(after.amounts).toStrictEqual({ eur: 4_90, gbp: 4_50 })
+		expect(after.id).not.toBe(before.id)
 	})
 })
