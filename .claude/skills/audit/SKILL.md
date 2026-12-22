@@ -436,3 +436,31 @@ a step that cost more than it found. The skill improves one audit at a time.
   two runs of one commit: bisect only with runs interleaved across commits,
   and compare the reference with `origin/main` as well as the audit branch,
   so that a cost the release made is not charged to the audit.
+- Every package (2026-12-22, the first audit by Opus 5.6), the findings: an
+  agent's fix is a proposal. Several were partial, two were wrong (a guard
+  that would have broken a documented use of `identify`), and one speed-up
+  had a bug no test saw. Read its diff, check it against the documentation,
+  and measure its speed again: a gain announced at 36 % was 11 %. A hole found
+  in one transport is probed in the others at once. A fix that reuses a
+  mechanism is tried in the states its first user never met: `apart` hung on
+  `memory()` after a query in the same transaction.
+- Every package, the tests: a fake that leaves out what the real service
+  sends hides a defect (RevenueCat's price of 0 on a cancellation). A contract
+  case that does nothing when a capability is absent does not notice a wrapper
+  that drops it. A type error met while writing a test may be a defect of the
+  public types. A test of "after the write" needs a gate, not a timer, and
+  `vi.waitFor` moves a faked clock. Compare the number of tests before and
+  after a scripted edit of a test file.
+- Every package, the mutations: start green, run `unit` and `unit-mocking`
+  both, and check that the test that fails is the one meant to. "No test file
+  found" is not a killed mutation. A lock's mutation is run several times with
+  slowed writes: one that survived led to a second deadlock. Save the patch
+  before and compare it after, since a run cut by its time limit leaves its
+  mutation, and end the whole process group: a worker looped for two hours. A
+  line whose only effect is speed has no mutation: keep it on a measure.
+- Every package, the speed: a query made faster for a large table is measured
+  on a small nested page too. D-489 made a page 9 times faster and a nested
+  list 11 % slower, which only `bench/http` showed; the SQL sent on both
+  sides, recorded by a preload on `pg`, told why. A gap on one short case is
+  measured again with more writes before it is called one: two of three were
+  noise. The final checks come after the last code change.
