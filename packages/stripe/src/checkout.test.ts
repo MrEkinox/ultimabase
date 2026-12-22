@@ -42,6 +42,12 @@ const trialOf = (url: string) => fake.checkouts.get(sessionOf(url))?.trialDays
 /** The customer at Stripe of the Checkout at `url`. */
 const customerOf = (url: string) =>
 	fake.customers.get(fake.checkouts.get(sessionOf(url))?.customerId ?? '')
+/** The status of the payer's subscription. */
+const statusOf = async ({ id }: { readonly id: string }) => {
+	const where = { payer: { is: { id } } }
+	return (await Subscription.findFirst({ where }, M))?.status
+}
+const aDate: unknown = expect.any(Date)
 
 describe('stripe.checkout', () => {
 	it('opens a Checkout the webhook then writes as a subscription', async () => {
@@ -165,13 +171,15 @@ describe('stripe.checkout', () => {
 			...urls,
 		})
 		await paid(paidUrl)
+		// Another subscriber, whom the deletion leaves alone.
+		const bob = await User.create({ data: { email: 'bob@x.test' } }, M)
+		await paid(await stripe.checkout({ payer: bob, product: team, ...urls }))
 		const deleted = customerOf(paidUrl)?.id ?? ''
 		fake.deleteCustomer(deleted)
 		await fake.deliver(test.url)
 		await runJobs()
-		expect(await Subscription.findMany({}, M)).toMatchObject([
-			{ status: 'canceled' },
-		])
+		expect(await statusOf(ada)).toBe('canceled')
+		expect(await statusOf(bob)).toBe('active')
 		const url = await stripe.checkout({ payer: ada, product: team, ...urls })
 		expect(customerOf(url)).toMatchObject({ deleted: false })
 		expect(customerOf(url)?.id).not.toBe(deleted)
@@ -180,13 +188,18 @@ describe('stripe.checkout', () => {
 	it('gives a deleted customer’s payer a new one, even before its event', async () => {
 		const ada = await signUp()
 		const first = await stripe.checkout({ payer: ada, product: team, ...urls })
+		await paid(first)
 		const deleted = customerOf(first)?.id ?? ''
 		fake.deleteCustomer(deleted)
 		const url = await stripe.checkout({ payer: ada, product: team, ...urls })
 		expect(customerOf(url)).toMatchObject({ deleted: false })
 		expect(customerOf(url)?.id).not.toBe(deleted)
+		// Its event finds no customer any more: the checkout ended its rows.
 		await fake.deliver(test.url)
 		await runJobs()
+		expect(await Subscription.findMany({}, M)).toMatchObject([
+			{ status: 'canceled', canceledAt: aDate },
+		])
 	})
 
 	it('gives one customer to a payer checking out twice at once', async () => {

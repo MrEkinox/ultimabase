@@ -12,15 +12,12 @@ import type {
 import { liveStatuses } from './billing-gateway.ts'
 import { lost, settleCredits, totals } from './credits.ts'
 import type { Customer } from './customer.ts'
+import { forget, ownModel } from './customer.ts'
 import { duplicateJob, duplicatesOf } from './duplicates.ts'
 import { fits } from './enums.ts'
 import { M, StripeCustomer } from './models.ts'
 import type { Billing, Row, Running } from './running.ts'
 import { runningOf, stripeOf } from './running.ts'
-
-/** The model when its payer is the customer's, else nothing to write. */
-const ownModel = (model: Billing | undefined, row: Customer) =>
-	model?.payer.name === row.model ? model : undefined
 
 const connect = (id: string) => ({ connect: { id } })
 
@@ -106,6 +103,15 @@ async function writeSubscription(
 	await save(model, one.id, { payer: connect(row.payer) }, values)
 }
 
+/** What a payment's row holds and a refund changes. */
+const paidOf = (payment: StripePayment) => ({
+	amount: payment.amount,
+	refunded: payment.disputeLost ? payment.amount : payment.refunded,
+	// A free purchase, after a full discount, is paid, not refunded.
+	status: lost(payment) ? 'refunded' : 'paid',
+	receiptUrl: payment.receiptUrl,
+})
+
 async function writePayment(
 	running: Running,
 	row: Customer,
@@ -120,19 +126,17 @@ async function writePayment(
 			{ payment: id, product: key, customer },
 			'A Stripe payment has a product outside the catalog: its payer gets nothing.',
 		)
+		// Its row and its credits, if any, still follow a refund.
+		const held = ownModel(running.purchase, row)
+		if (held !== undefined) await save(held, id, null, paidOf(payment))
+		if (ownModel(running.balance, row) !== undefined) {
+			await settleCredits(row.payer, payment, new Map(), 'purchase')
+		}
 		return
 	}
 	const purchase = ownModel(running.purchase, row)
 	if (purchase !== undefined) {
-		const refunded = payment.disputeLost ? payment.amount : payment.refunded
-		const values = {
-			amount: payment.amount,
-			...currencyOf(purchase, payment),
-			refunded,
-			// A free purchase, after a full discount, is paid, not refunded.
-			status: lost(payment) ? 'refunded' : 'paid',
-			receiptUrl: payment.receiptUrl,
-		}
+		const values = { ...paidOf(payment), ...currencyOf(purchase, payment) }
 		const create = {
 			product: product.key,
 			quantity: payment.quantity,
@@ -179,32 +183,19 @@ const readsInvoices = ({ products, balance }: Running): boolean =>
 	)
 
 /** The next time one of the live subscriptions changes by itself. */
-function renewsAt(state: CustomerState): Date | null {
+function renewsAt(state: CustomerState, readAt: Date): Date | null {
 	const times = state.subscriptions
 		.filter(({ status }) => liveStatuses.includes(status))
 		.flatMap((one) => [
 			one.currentPeriodEnd,
-			one.cancelAt,
-			one.trialEnd,
-			one.scheduled?.at ?? null,
+			// A date already passed, as an ended trial's, changes nothing more.
+			...[one.cancelAt, one.trialEnd, one.scheduled?.at ?? null].filter(
+				(time) => time !== null && time > readAt,
+			),
 		])
 		.filter((time) => time !== null)
 		.map((time) => time.getTime())
 	return times.length === 0 ? null : new Date(Math.min(...times))
-}
-
-/** Ends the live rows of a customer Stripe deleted, and forgets it. */
-async function forget(running: Running, row: Customer): Promise<void> {
-	const subscription = ownModel(running.subscription, row)
-	if (subscription !== undefined) {
-		const where = {
-			payer: { is: { id: row.payer } },
-			status: { in: liveStatuses },
-		}
-		const data = { status: 'canceled', canceledAt: new Date() }
-		await subscription.queries.updateManyAndReturn({ where, data }, M)
-	}
-	await StripeCustomer.delete({ where: { id: row.id } }, M)
 }
 
 /** Writes what was read of the customer, under its lock. */
@@ -215,7 +206,7 @@ async function write(
 	readAt: Date,
 ) {
 	if (state.deleted) {
-		await forget(running, row)
+		await forget(row)
 		return
 	}
 	const subscription = ownModel(running.subscription, row)
@@ -265,7 +256,7 @@ export async function syncCustomer(id: string): Promise<void> {
 		const data = {
 			syncWritten: number,
 			syncedAt: readAt,
-			renewsAt: renewsAt(state),
+			renewsAt: renewsAt(state, readAt),
 		}
 		// The customer's lock, taken by the write.
 		const [row] = await StripeCustomer.updateManyAndReturn(

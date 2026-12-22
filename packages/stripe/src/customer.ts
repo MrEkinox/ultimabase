@@ -5,7 +5,7 @@ import { hash } from 'node:crypto'
 import type { RecordOf } from 'ultimabase'
 import { PublicError, transaction } from 'ultimabase'
 import type { CustomerProfile } from './billing-gateway.ts'
-import { Missing } from './billing-gateway.ts'
+import { liveStatuses, Missing } from './billing-gateway.ts'
 import { M, StripeCustomer } from './models.ts'
 import type { Billing, Row } from './running.ts'
 import { runningOf, stripeOf } from './running.ts'
@@ -73,9 +73,29 @@ export function profileOf(payer: object): CustomerProfile {
 	return { email: read('email'), name: read('name'), locale: read('locale') }
 }
 
+/** The model when its payer is the customer's, else nothing to write. */
+export const ownModel = (
+	model: Billing | undefined,
+	row: Customer,
+): Billing | undefined => (model?.payer.name === row.model ? model : undefined)
+
+/** Ends the live rows of a customer Stripe deleted, and forgets it. */
+export async function forget(row: Customer): Promise<void> {
+	const subscription = ownModel(runningOf('stripe').subscription, row)
+	if (subscription !== undefined) {
+		const where = {
+			payer: { is: { id: row.payer } },
+			status: { in: liveStatuses },
+		}
+		const data = { status: 'canceled', canceledAt: new Date() }
+		await subscription.queries.updateManyAndReturn({ where, data }, M)
+	}
+	await StripeCustomer.delete({ where: { id: row.id } }, M)
+}
+
 /** A new row for the payer of `row`, whose customer Stripe deleted. */
 export async function renewed(row: Customer): Promise<Customer> {
-	await StripeCustomer.delete({ where: { id: row.id } }, M)
+	await forget(row)
 	const data = { model: row.model, payer: row.payer }
 	return StripeCustomer.create({ data }, M)
 }

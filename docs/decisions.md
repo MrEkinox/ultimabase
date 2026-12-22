@@ -22994,7 +22994,7 @@ await applyStripeCatalog({
 
 ## D-373: The application's billing models: `defineSubscription`, `definePurchase`, `defineBalance`
 
-Amended by D-375, D-376, D-377, D-383, D-384, D-387, D-394, D-419, D-425 and D-471.
+Amended by D-375, D-376, D-377, D-383, D-384, D-387, D-394, D-419, D-425, D-471 and D-486.
 
 Choice: what a payer bought lives in the application's own models, which
 the plugin fills, as `defineRole` builds a role model (D-13, D-123).
@@ -23131,7 +23131,7 @@ export const changePlan = defineFunction({
 
 ## D-374: Credits are bought with a product and spent by the application
 
-Amended by D-376, D-377 and D-462.
+Amended by D-376, D-377, D-462 and D-486.
 
 Choice: a payer buys credits with a one-time product (D-372), and the
 application spends them in its own writes.
@@ -23335,7 +23335,7 @@ defineProduct({
 
 ## D-377: Credits are granted, given by subscriptions, and kept in a history the application reads
 
-Amended by D-467.
+Amended by D-467 and D-486.
 
 Choice: amends D-372 point 2, D-373 point 2 and D-374 points 4 and 5.
 
@@ -23866,6 +23866,8 @@ await User.update({ where: { id }, data: { email: 'new@example.com' } })
 ```
 
 ## D-386: A sync logs what it cannot give
+
+Amended by D-486.
 
 Choice: builds on D-371 point 4 and D-372.
 
@@ -28527,6 +28529,8 @@ Rejected:
 
 ## D-466: A refund a store reverses gives back what it took
 
+Amended by D-486.
+
 Choice: amends D-462 point 1 and D-465 point 6. Until now, a payment
 whose credits a refund took back never gave again.
 
@@ -29444,3 +29448,40 @@ provider three times in a row, though the documentation says it waits.
 
 Rejected: writing the old schedule with the old due time, so that the next
 start corrects both: the servers of the new version have already started.
+
+## D-486: A payment's credits settle under one order of locks, and follow a retired product
+
+Choice: internal; amends D-373 points 3 and 7, D-374 points 2 and 3, D-377
+point 1, D-386 point 3 and D-466 point 1.
+
+1. A call that moves several credits first locks the owner's balances with a
+   locked read, in `id` order (D-418), then writes them by credit name.
+2. A refund and a reversal lock the balances they touch, read the payment's
+   history again, and write nothing when it changed meanwhile.
+3. A one-time payment whose product left the catalog still gives nothing and is
+   logged. Its purchase row, if there is one, follows its refund, and the
+   credits its history shows are taken back.
+4. When a checkout finds that Stripe deleted the payer's customer, the payer's
+   live subscription rows end as `canceled`, as on the customer's deletion event.
+5. Deleting a row of the credit history enqueues no close of the customer. The
+   payer's other billing rows still do.
+
+Why: two syncs of one refund, under the locks of two customers, both took the
+credits back: D-467's indexes leave refunds out. A grant of gems then stars and
+a spend of both locked them in opposite orders: in a test on PostgreSQL, 40 of
+80 calls failed. A refund of a pack no longer sold left its credits. A payer
+whose customer was deleted kept an active row, since the new customer's syncs
+never read the old subscription. Deleting a payer with 5,000 moves enqueued
+5,000 jobs.
+
+Rejected: a unique index on refunds, since a payment may be refunded, restored
+and refunded again (D-466); a lock on the owner's row, which would hold the
+application's own writes of its user.
+
+Example:
+
+```ts
+// One refund of 1000 gems, read at once by two syncs
+// Before: [+1000 'purchase', -1000 'refund', -1000 'refund']
+// After:  [+1000 'purchase', -1000 'refund']
+```

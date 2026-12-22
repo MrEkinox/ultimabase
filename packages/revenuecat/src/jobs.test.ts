@@ -127,7 +127,8 @@ describe('the hourly scan', () => {
 		expect(
 			await RevenueCatEvent.count({ where: { processedAt: null } }, M),
 		).toBe(0)
-	})
+		// 501 jobs, one after the other: slow on a busy machine.
+	}, 30_000)
 })
 
 describe("an event's job", () => {

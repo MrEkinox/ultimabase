@@ -139,6 +139,26 @@ describe('a gem pack', () => {
 		])
 	})
 
+	it('follows the refund of a product the catalog no longer holds', async () => {
+		const { ada, payments } = await bought(2)
+		const [first = '', second = ''] = payments
+		for (const id of payments) {
+			const payment = fake.payments.get(id)
+			if (payment === undefined) throw new Error('No payment.')
+			fake.payments.set(id, { ...payment, product: 'retiredPack' })
+		}
+		fake.refund(first)
+		fake.refund(second, 1_00)
+		await delivered()
+		expect(await gemsOf(ada)).toBe(500)
+		expect(
+			await Purchase.findMany({ orderBy: { paidAt: 'asc' } }, M),
+		).toMatchObject([
+			{ product: 'gemPack', refunded: 4_90, status: 'refunded' },
+			{ product: 'gemPack', refunded: 1_00, status: 'paid' },
+		])
+	})
+
 	it('takes back what is left of a lost dispute’s gems', async () => {
 		const { ada, payments } = await bought()
 		await stripe.spend(ada, gems(200), { reason: 'boost' })
@@ -293,7 +313,7 @@ describe('stripe.spend', () => {
 })
 
 describe('stripe.grant and stripe.spend', () => {
-	it('update the balance without reading it first (D-424)', async () => {
+	it('send one statement per row they write, and one lock (D-424)', async () => {
 		const { ada } = await bought()
 		const reason = { reason: 'boost' }
 		const granted = await test.queries(() => stripe.grant(ada, gems(5), reason))
@@ -302,9 +322,23 @@ describe('stripe.grant and stripe.spend', () => {
 		expect(granted).toEqual(['write Balance', 'write CreditHistory'])
 		// The lock of the balance, its decrement, its history.
 		expect(spent).toEqual([
-			'write Balance',
+			'find Balance',
 			'write Balance',
 			'write CreditHistory',
 		])
+	})
+})
+
+describe('a payer’s delete', () => {
+	it('asks once to close its customer, however long its history', async () => {
+		const { ada } = await bought()
+		for (const reason of ['daily', 'support', 'daily']) {
+			await stripe.grant(ada, gems(1), { reason })
+		}
+		const where = { id: ada.id }
+		const asked = await test.queries(() => User.delete({ where }, M))
+		// Its purchase and its balance ask, not each move of its history.
+		const written = asked.filter((query) => query === 'write JobsRun')
+		expect(written).toHaveLength(2)
 	})
 })
