@@ -1,7 +1,7 @@
 // A read as one statement (D-46): every list, the root's and each included
 // `many`, is a JSON array the database builds, so relations at any depth
 // cost no extra round trip (D-285).
-import { sql } from './text.ts'
+import { columnsOf, sql } from './text.ts'
 import type {
 	Aggregate,
 	CountRead,
@@ -130,14 +130,15 @@ export class Compiler {
 		const skip = nested.skip ?? 0
 		const offset = skip === 0 ? sql`` : sql` offset ${skip}`
 		const row = this.row(model, alias, nested)
-		// The rows are sorted and cut plain, then the aggregate builds the JSON of
-		// those kept, in the order they come (D-489); only a backward list has to
-		// turn them round. No column holds a `#`.
+		// The rows are sorted and cut plain, with the columns their JSON reads and
+		// no other, then the aggregate builds the JSON of those kept, in the order
+		// they come (D-489); only a backward list has to turn them round. No column
+		// holds a `#`.
 		const numbered = backward
 			? sql`, row_number() over (order by ${by}) as "#n"`
 			: sql``
 		const as = sql.id(alias)
-		const rows = sql`select ${as}.*${numbered} from ${from} where ${all(conditions)} order by ${by}${limit}${offset}`
+		const rows = sql`select ${columnsOf(row, alias)}${numbered} from ${from} where ${all(conditions)} order by ${by}${limit}${offset}`
 		const turned = backward ? sql` order by ${as}."#n" desc` : sql``
 		return sql`(select coalesce(json_agg(${row}${turned}), ${empty}) from (${rows}) as ${as})`
 	}

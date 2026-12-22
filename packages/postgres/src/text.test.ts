@@ -1,6 +1,6 @@
 import { createQueryId, PostgresQueryCompiler, sql as kysely } from 'kysely'
 import { describe, expect, it } from 'vitest'
-import { compiled, sizeOf, sql } from './text.ts'
+import { columnsOf, compiled, sizeOf, sql } from './text.ts'
 
 const compiler = new PostgresQueryCompiler()
 
@@ -24,6 +24,18 @@ describe('sql as text', () => {
 		const ours = sql`${sql.join([sql.lit("it's"), sql.lit(3)])}`
 		const same = kysely`${kysely.join([kysely.lit("it's"), kysely.lit(3)])}`
 		expect(compiled(ours)).toEqual(theirs(same))
+	})
+
+	it('finds the columns of one table, each once, at any depth', () => {
+		const inner = sql`select ${sql.id('t2', 'text')} from "note" as "t2" where ${sql.id('t2', 'post_id')} = ${sql.id('t1', 'id')}`
+		const row = sql`json_build_object('id', ${sql.id('t1', 'id')}, 'a"b', ${sql.id('t1', 'a"b')}, 'n', ${'"t1"."no"'}, 'notes', (${inner}), 't10', ${sql.id('t10', 'x')})`
+		expect(compiled(columnsOf(row, 't1'))).toEqual({
+			text: '"t1"."id", "t1"."a""b"',
+			parameters: [],
+		})
+		expect(compiled(columnsOf(row, 't2')).text).toBe(
+			'"t2"."text", "t2"."post_id"',
+		)
 	})
 
 	it('joins nothing into nothing', () => {

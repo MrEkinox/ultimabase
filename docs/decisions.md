@@ -29569,7 +29569,8 @@ Choice: internal; amends D-285 and D-132 point 5. No developer's code changes.
    aggregate above it builds the JSON of the rows kept, still in the order
    they come. A page sorted on a field no index serves used to build the
    JSON of every matching row, and of every row `skip` passes, to keep
-   twenty.
+   twenty. The subquery names the columns that JSON reads, found in its own
+   text, and never `*`: PostgreSQL would carry every column through the sort.
 2. On a float field, `multiply` and `divide` give 0 when the result is too
    small for a float, as JavaScript and `memory()` do. PostgreSQL refuses
    it with the same `22003` as a result too large, so a score halved each
@@ -29582,6 +29583,9 @@ Why:
   `take: 20`, 447 and 41; 10,000 matched rows by title, 74 and 13; `skip`
   5,000, 29 and 3.5. A read by id and a page of 25 do not move; the worst
   loss is 2.5 %, on 20,000 rows read whole.
+- With `*` in the subquery, `bench/http` served 11 % fewer GraphQL lists of
+  25 posts with their comments (795 and 706 requests a second); with the
+  columns named, 867 and 865.
 
 Rejected:
 

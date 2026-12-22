@@ -73,6 +73,22 @@ const fixed = (text: string): Sql => new Sql([text], [])
 const quoted = (name: string): string =>
 	`"${name.includes('"') ? name.replaceAll('"', '""') : name}"`
 
+/** The columns of the table named `alias` that `piece` reads, each once. */
+export function columnsOf(piece: Sql, alias: string): Sql {
+	const start = `${quoted(alias)}.`
+	const found = new Map<string, Sql>()
+	const search = ({ values }: Sql): void => {
+		for (const item of values) {
+			if (!(item instanceof Sql)) continue
+			const [text] = item.strings
+			if (item.values.length > 0) search(item)
+			else if (text?.startsWith(start)) found.set(text, item)
+		}
+	}
+	search(piece)
+	return join([...found.values()])
+}
+
 const comma = fixed(', ')
 
 /** No text around a list's items, whatever their number. */
