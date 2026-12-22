@@ -133,10 +133,15 @@ describe('a role model', () => {
 		const caller = await callerOf(ada)
 		expect(names(caller)).toEqual(['Admin', 'Editor', 'Moderator'])
 		expect(rolesOf(caller)).toContainEqual({ id: editor.id, name: 'Editor' })
+		// Kept across requests (D-332): a change would give or take a role.
+		expect([rolesOf(caller), ...rolesOf(caller)].every(Object.isFrozen)).toBe(
+			true,
+		)
 		expect(Object.keys(caller)).toEqual(['kind', 'user'])
 		expect(hasRole(caller, 'Editor')).toBe(true)
 		expect(hasRole(caller, 'Guest', 'Moderator')).toBe(true)
 		expect(hasRole(caller, 'Guest')).toBe(false)
+		expect(hasRole('Guest', 'Moderator')({ caller })).toBe(true)
 		const bob = await member('bob@example.com', [])
 		expect(rolesOf(await callerOf(bob))).toEqual([])
 	})

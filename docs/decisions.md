@@ -22093,7 +22093,7 @@ or any OpenTelemetry viewer:
 POST /graphql                         42 ms   Node's HTTP server
 └ query Feed                          40 ms   graphql 17
   └ Post.findMany                     31 ms   ultimabase:operation
-    ├ Post.beforeFind (soft-delete)    1 ms   ultimabase:hook
+    ├ Post.beforeFind (softDelete)    1 ms   ultimabase:hook
     ├ SELECT … FROM "post"            12 ms   pg
     └ Post.likedByMe (20 rows)        14 ms   ultimabase:virtual
       └ Like.findMany                 13 ms   ultimabase:operation
@@ -22133,7 +22133,7 @@ Choice: builds on D-360; D-92 for its dependency.
    listed after it would stop with its errors unread (amended 2026-11-14).
 2. Each message of `ultimabase:operation`, `ultimabase:hook`,
    `ultimabase:virtual` and `ultimabase:function` is a span:
-   - named `Post.findMany`, `Post.beforeFind (soft-delete)`,
+   - named `Post.findMany`, `Post.beforeFind (softDelete)`,
      `Post.likedByMe` and `countPosts`, so spans of one kind group;
    - with the op `ultimabase.operation`, `ultimabase.hook`,
      `ultimabase.virtual` or `ultimabase.function`;

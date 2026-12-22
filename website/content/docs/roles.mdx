@@ -120,7 +120,7 @@ their names. Bob sends the request, and gets his own roles:
 
 ## Details
 
-- The plugin reads a user's roles once per request, before any rule runs, so
+- The plugin reads a user's roles at most once per request, before any rule runs, so
   a rule asking for a role runs no query.
 - A role given or taken away during a request counts from the next one, at the
   latest: a query that the same request makes after it may already see it.
@@ -153,7 +153,7 @@ one role model.
 ### `rolesPlugin()`
 
 It takes no option and must be in plugins when a model is declared with
-`defineRole`. For each signed-in user, it reads the roles once per request,
+`defineRole`. For each signed-in user, it reads the roles at most once per request,
 following `inherits` five levels per query, as deep as they go; a cycle
 ends where it loops.
 

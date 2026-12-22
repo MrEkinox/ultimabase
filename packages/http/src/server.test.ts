@@ -80,3 +80,28 @@ it('holds no stream whose client left before it was answered', async () => {
 	expect(destroy).not.toHaveBeenCalled()
 	await shutdown(server, logger, new Map()).closed
 })
+
+it('ends the stream whose handler still worked as the others ended', async () => {
+	const release: (() => void)[] = []
+	const server = serverOf(async () => {
+		await new Promise<void>((done) => release.push(done))
+		return new Response(new ReadableStream(), {
+			headers: { 'content-type': 'text/event-stream' },
+		})
+	})
+	const port = await listening(server, 0)
+	const ask = async () =>
+		fetch(`http://localhost:${port}/`).then(
+			({ status }) => status,
+			() => 'cut',
+		)
+	const during = ask()
+	await vi.waitFor(() => expect(release).toHaveLength(1))
+	closeStreams(server)
+	const after = ask()
+	await vi.waitFor(() => expect(release).toHaveLength(2))
+	for (const go of release) go()
+	expect(await Promise.all([during, after])).toEqual(['cut', 200])
+	closeStreams(server)
+	await shutdown(server, logger, new Map()).closed
+})
