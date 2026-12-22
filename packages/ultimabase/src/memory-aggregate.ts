@@ -12,7 +12,7 @@ import type {
 	Read,
 	SchemaField,
 } from './adapter.ts'
-import { sumDecimals } from './decimal.ts'
+import { decimalOf, sumDecimals, unitsOf } from './decimal.ts'
 import type { Truth } from './memory-conditions.ts'
 import { and, isFilters, not, or, scalar } from './memory-conditions.ts'
 import type { Reader, StoredRow } from './memory-read.ts'
@@ -39,11 +39,16 @@ function of(
 		)
 		return copy(found)
 	}
-	const sum =
-		field?.kind === 'scalar' && field.type === 'decimal'
-			? sumDecimals(values.map(String), field.scale ?? 0)
-			: values.reduce((total: number, item) => total + Number(item), 0)
-	return operation === 'sum' ? sum : Number(sum) / values.length
+	if (field?.kind === 'scalar' && field.type === 'decimal') {
+		const scale = field.scale ?? 0
+		const sum = sumDecimals(values.map(String), scale)
+		if (operation === 'sum') return sum
+		// Divided exactly to 20 more digits: two roundings lose the last one.
+		const units = unitsOf(sum, scale + 20) / BigInt(values.length)
+		return Number(decimalOf(units, scale + 20))
+	}
+	const sum = values.reduce((total: number, item) => total + Number(item), 0)
+	return operation === 'sum' ? sum : sum / values.length
 }
 
 /** `rows` in `within`'s order, then `id` ascending (D-449). */
