@@ -219,7 +219,7 @@ async function lockedRows(
 	await settle(store, caller, events, commits)
 	if (at === undefined || read === undefined) return ids
 	const result = again ? await store.find(read) : written
-	return shapedRows(context, store, result, at.shape, scope.access)
+	return shapedRows(context, store, result, at.shape)
 }
 
 /**
@@ -269,7 +269,7 @@ async function updating(
 	const write = { changes: spread(plan, where), read, before: true }
 	const rows = await inRange(model, guarded(store.last(write), []))
 	if (at === undefined) return rows.map((row) => row.id)
-	return shapedRows(context, store, rows, at.shape, scope.access)
+	return shapedRows(context, store, rows, at.shape)
 }
 
 export async function updateMany(

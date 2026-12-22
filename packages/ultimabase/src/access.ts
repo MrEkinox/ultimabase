@@ -233,22 +233,18 @@ export class Access {
 		)
 	}
 
-	/** The fields of a row its field read rules hide (D-44). */
-	hidden(
+	/** Which of `fields`, each with a read rule, the rules hide of a row (D-44). */
+	hiding(
 		model: ModelInfo,
-		row: Values,
-		fields: Iterable<string>,
-	): ReadonlySet<string> {
-		const hidden = new Set<string>()
-		let record: Values | undefined
-		for (const field of fields) {
-			const rule = this.readRule(model, field)
-			if (rule === undefined) continue
-			record ??= recordOf(model, row)
+		fields: readonly string[],
+	): (row: Values) => ReadonlySet<string> {
+		const rules = fields.map((name) => [name, this.readRule(model, name)])
+		return (row) => {
+			const record = recordOf(model, row)
 			const facts = { caller: this.caller, operation: 'read', record }
-			if (!decide(rule, facts)) hidden.add(field)
+			const hidden = rules.filter(([, rule]) => !decide(rule, facts))
+			return new Set(hidden.map(([name]) => String(name)))
 		}
-		return hidden
 	}
 
 	/**

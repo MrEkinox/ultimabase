@@ -13,9 +13,7 @@ import { PublicError } from './errors.ts'
 import type { Event } from './hooks.ts'
 import { redirectOf, rereads, runHook, settle, settles } from './hooks.ts'
 import type { Context } from './query-context.ts'
-import { first, given, hiddenBy, picked } from './query-context.ts'
-import { project } from './query-project.ts'
-import { computeVirtuals } from './virtual-read.ts'
+import { first, given, picked } from './query-context.ts'
 import type { Shape } from './query-args.ts'
 import { oneKeys, plan } from './query-args.ts'
 import type { Operations } from './number-update.ts'
@@ -113,7 +111,7 @@ async function written(
 	const { include, count } = at.read
 	const stale = include || count || changedSince(stamp, model)
 	const result = again && stale ? await store.find(read) : rows
-	return first(context, store, result, at.shape, scope.access)
+	return first(context, store, result, at.shape)
 }
 
 /** Creates the row of `draft` as the rules allow. */
@@ -341,7 +339,6 @@ export async function remove(
 		return rows[0]
 	}
 	const reach = cascadeWhere(models, model, where)
-	const hidden = hiddenBy(scope.access)
 	const by = { by: unique }
 	const allows = (access: Access) => access.allowsUnloaded(model, 'delete', by)
 	if (
@@ -349,13 +346,7 @@ export async function remove(
 		(scope.access === undefined || allows(scope.access))
 	) {
 		const kept = await shaped(where, 'delete')
-		const computed = await computeVirtuals(
-			context,
-			store,
-			kept === undefined ? [] : [kept],
-			shape,
-			hidden,
-		)
+		const shown = kept && (await first(context, store, [kept], shape))
 		// Nothing needs the stored row: a check stands for its read, and the
 		// write returns it as its delete removed it (D-102, D-104, D-342).
 		const check: Check = { model: model.name, where, count: 1, lock: 'delete' }
@@ -373,28 +364,24 @@ export async function remove(
 		// Another transaction removed it meanwhile (D-104).
 		if (rows.length === 0)
 			throw new PublicError('NOT_FOUND', missing(model.name))
-		return project(kept ?? rows[0], shape, hidden, computed)
+		return shown ?? first(context, store, rows, shape)
 	}
 	const row = await target(context, store, where, 'delete')
 	scope.access?.allow(model, 'delete', { record: row })
 	const redirected = redirectOf(model) !== undefined
 	// A redirected row stays: it is read as the redirect left it (D-89).
 	const kept = redirected ? undefined : await shaped(byId(row.id), undefined)
-	const before = redirected
+	const shown = redirected
 		? undefined
-		: await computeVirtuals(context, store, [kept ?? row], shape, hidden)
+		: await first(context, store, [kept ?? row], shape)
 	await deleted(context, store, commits, [row])
+	if (!redirected) return shown
 	// The row as the redirect left it, or as it was once gone (D-89).
-	const [left] = redirected
-		? await store.find({
-				model: model.name,
-				...read,
-				where: byId(row.id),
-				take: 1,
-			})
-		: [kept]
-	const result = left ?? row
-	const computed =
-		before ?? (await computeVirtuals(context, store, [result], shape, hidden))
-	return project(result, shape, hidden, computed)
+	const left = await store.find({
+		model: model.name,
+		...read,
+		where: byId(row.id),
+		take: 1,
+	})
+	return first(context, store, left.length > 0 ? left : [row], shape)
 }

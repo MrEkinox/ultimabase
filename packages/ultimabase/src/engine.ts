@@ -125,8 +125,8 @@ async function find(
 		...(distinct && { distinct }),
 		...(lock && { lock: 'update' }),
 	})
-	if (single) return first(context, store, rows, shape, scope.access)
-	return shapedRows(context, store, rows, shape, scope.access)
+	if (single) return first(context, store, rows, shape)
+	return shapedRows(context, store, rows, shape)
 }
 
 async function findUnique(
@@ -150,7 +150,7 @@ async function findUnique(
 		where,
 		...(lock && { lock: 'update' }),
 	})
-	return first(context, store, rows, shape, scope.access)
+	return first(context, store, rows, shape)
 }
 
 /** What an `exists` reads: its `where`, and the read rule. */

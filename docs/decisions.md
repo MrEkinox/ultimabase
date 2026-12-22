@@ -12145,7 +12145,7 @@ most.
 
 ## D-184: A virtual's `needs` takes a stored `one` relation's key
 
-Amended by D-456.
+Amended by D-456, D-475.
 
 Choice: amends D-151.
 
@@ -28997,4 +28997,44 @@ await fcm.send([user.id], {
 	android: { notification: { channel_id: 'messages' } },
 	apns: { payload: { aps: { badge: 3 } } },
 })
+```
+
+## D-475: A field read rule sees the stored keys of an included relation
+
+Choice: amends D-184 point 3, for the field read rules of D-44.
+
+1. A field read rule's `record` holds the stored key of each `one` and
+   `oneOf` of the row, `{ id }` or `null`, whatever the query includes. An
+   included relation the caller cannot read stays `null` in the result, and
+   its key still reaches the rule.
+2. The keys are read again as D-184 does: in one query for the page, only
+   for the rows whose included relation reads `null`, and only when the
+   query reads a field a rule may hide, or a virtual that needs the key.
+3. A virtual is hidden by the rule of each field it needs, on the whole row,
+   whether or not the query reads that field.
+4. One pass prepares what a query's rows need beside their columns, the names
+   the rules hide and the virtuals, before any row is shaped. A row that
+   skipped it fails the query instead of being shown whole.
+
+Why:
+
+- A rule such as `({ record }) => record.reviewer === null` hid the field of
+  a plain query, and showed it once the caller added `reviewer: true` with a
+  reviewer it could not read: the caller chose what the rule saw.
+- A rule written on `hidePhone` hid `phone`, and a virtual that needs `phone`
+  showed it when the query selected only the virtual.
+
+Rejected:
+
+- Refusing the query, or hiding the field, when the key is unknown: a caller
+  would learn, or lose, something by including a relation.
+- Reading the key beside the included row in the same query: a row holds one
+  value per field (D-184), so both adapters would change for a rare case.
+
+Example, for a reviewer the caller cannot read:
+
+```ts
+await Post.findMany({ select: { draft: true, reviewer: true } })
+// before: [{ draft: 'not published yet', reviewer: null }]
+// after:  [{ reviewer: null }]
 ```

@@ -34,6 +34,13 @@ export type Shape = {
 	readonly virtuals: ReadonlyMap<string, VirtualRead>
 	/** Each `oneOf` it reads, and the kinds it shows (D-247). */
 	readonly oneOfs: ReadonlyMap<string, ReadonlySet<string>>
+	/** The names it reads that a field read rule may hide (D-44). */
+	readonly ruled: readonly string[]
+	/**
+	 * The included `one` relations whose stored key a rule or a virtual reads,
+	 * a `oneOf`'s together: their row may read `null` all the same (D-184).
+	 */
+	readonly keys: readonly (readonly string[])[]
 }
 
 /** A virtual a read computes (D-151): its input, and a model's rows. */
@@ -150,6 +157,27 @@ function virtualRead(
 					scope,
 				)
 	return { info, input, path, plan: nested }
+}
+
+/** The `keys` of a shape: a rule may read any of them, a virtual its needs. */
+function keysOf(
+	model: ModelInfo,
+	relations: ReadonlyMap<string, Shape>,
+	oneOfs: ReadonlyMap<string, unknown>,
+	read: 'all' | readonly string[],
+): string[][] {
+	const keys: string[][] = []
+	for (const name of relations.keys()) {
+		const field = model.fields.get(name)
+		if (field?.kind !== 'one' || !field.stored || field.of !== undefined)
+			continue
+		if (read === 'all' || read.includes(name)) keys.push([name])
+	}
+	for (const name of read === 'all' ? oneOfs.keys() : []) {
+		const kinds = model.oneOfs.get(name)?.kinds.values() ?? []
+		keys.push([...kinds].map(({ field }) => field))
+	}
+	return keys
 }
 
 /**
@@ -328,8 +356,10 @@ export function plan(
 		...oneOfs.keys(),
 		...counts,
 		...virtuals.keys(),
+		...needs,
 	]
-	if (!names.some((name) => scope?.ruled(model, name) === true)) {
+	const ruled = [...new Set(names)].filter((name) => scope?.ruled(model, name))
+	if (ruled.length === 0) {
 		const stored = needs.filter((name) => !valued(model.fields.get(name)))
 		read.fields = [...new Set(['id', ...shown, ...stored])]
 	}
@@ -342,6 +372,8 @@ export function plan(
 			counts,
 			virtuals,
 			oneOfs,
+			ruled,
+			keys: keysOf(model, relations, oneOfs, ruled.length > 0 ? 'all' : needs),
 		},
 	}
 }

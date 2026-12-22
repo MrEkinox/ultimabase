@@ -6,8 +6,8 @@ import { PublicError } from './errors.ts'
 import type { Shape, VirtualRead } from './query-args.ts'
 import { restrict } from './query-args.ts'
 import type { Context } from './query-context.ts'
-import type { Computed, Hidden } from './query-project.ts'
-import { project, unseenVirtuals } from './query-project.ts'
+import type { Reading, Shown } from './query-project.ts'
+import { project, reads } from './query-project.ts'
 import { isObject, modelOf, normalizeWhere } from './query-where.ts'
 import { outsideCommands } from './plugin-code.ts'
 import { planned } from './scope.ts'
@@ -21,6 +21,7 @@ type Row = { readonly [field: string]: unknown }
 /** The queries the `run` calls of one virtual send, for the N+1 warning. */
 const sent = new AsyncLocalStorage<{ count: number }>()
 const warned = new WeakSet<object>()
+const nothing: ReadonlySet<string> = new Set()
 
 /** Counts a query toward the `run` calls that send it. */
 export function counted(): void {
@@ -31,54 +32,67 @@ export function counted(): void {
 const rowsOf = (value: unknown): Row[] =>
 	(Array.isArray(value) ? value : [value]).filter(isObject)
 
-/** Whether a virtual is computed at or below `shape`. */
-const computes = (shape: Shape): boolean =>
-	shape.virtuals.size > 0 || [...shape.relations.values()].some(computes)
+/** Whether `project` shows a row at or below `shape` through a `Reading`. */
+const needed = (shape: Shape): boolean =>
+	reads(shape) || [...shape.relations.values()].some(needed)
 
-/** The virtuals of `rows` and of their relations' rows, by row. */
-export async function computeVirtuals(
+/**
+ * What the read rules hide of `rows` and of their relations' rows, and the
+ * virtuals the caller sees of them.
+ */
+export async function readingOf(
 	context: Context,
 	store: Store,
 	rows: readonly unknown[],
 	shape: Shape,
-	hidden: Hidden | undefined,
-	computed: Computed = new WeakMap(),
-): Promise<Computed> {
-	if (!computes(shape)) return computed
+	reading: Map<Shape, Map<object, Shown>> = new Map(),
+): Promise<Reading> {
+	if (!needed(shape)) return reading
 	const found = rows.flatMap(rowsOf)
 	for (const [name, nested] of shape.relations) {
 		const below = found.flatMap((row) => rowsOf(row[name]))
-		await computeVirtuals(context, store, below, nested, hidden, computed)
+		await readingOf(context, store, below, nested, reading)
 	}
-	if (shape.virtuals.size === 0) return computed
-	const unseen = new Map(
-		found.map((row) => [row, unseenVirtuals(shape, row, hidden)]),
-	)
+	if (!reads(shape)) return reading
+	const { access } = context.scope
+	const hidden = access?.hiding(shape.model, shape.ruled)
 	const keys = await keysOf(store, shape, found)
+	const whole = (row: Row): Row => {
+		const stored = keys.get(row['id'])
+		return stored === undefined ? row : { ...row, ...stored }
+	}
+	const shown = reading.get(shape) ?? new Map<object, Shown>()
+	reading.set(shape, shown)
+	const known = found.map((row) => {
+		const full = whole(row)
+		const unseen: ReadonlySet<string> =
+			shape.ruled.length > 0 && hidden !== undefined ? hidden(full) : nothing
+		const values = new Map<string, unknown>()
+		shown.set(row, { unseen, values })
+		return { full, unseen, values }
+	})
 	for (const read of shape.virtuals.values()) {
-		const { name } = read.info
-		const shown = found.filter((row) => unseen.get(row)?.has(name) !== true)
-		if (shown.length === 0) continue
-		const keyed = shown.map((row) => ({ ...row, ...keys.get(row['id']) }))
+		const { name, needs } = read.info
+		const seen = known.filter(
+			({ unseen }) => ![name, ...needs].some((each) => unseen.has(each)),
+		)
+		if (seen.length === 0) continue
 		const message = () => ({
 			model: read.info.model,
 			field: name,
-			rows: shown.length,
+			rows: seen.length,
 		})
+		const records = seen.map(({ full }) => full)
 		const values = await traced(virtuals, message, () =>
-			valuesOf(context, store, read, keyed, hidden),
+			valuesOf(context, store, read, records, reading),
 		)
-		shown.forEach((row, index) => {
-			const known = computed.get(row) ?? new Map<string, unknown>()
-			known.set(name, values[index])
-			computed.set(row, known)
-		})
+		seen.forEach((row, index) => row.values.set(name, values[index]))
 	}
-	return computed
+	return reading
 }
 
 /**
- * The stored keys the virtuals need of the rows whose included relation is
+ * The stored keys the shape needs of the rows whose included relation is
  * `null`, which a row the caller cannot read also is (D-109), in one query.
  */
 async function keysOf(
@@ -86,19 +100,17 @@ async function keysOf(
 	shape: Shape,
 	rows: readonly Row[],
 ): Promise<ReadonlyMap<unknown, Row>> {
-	const { model } = shape
-	const needed = [...shape.virtuals.values()].flatMap(({ info }) => info.needs)
-	const included = [...shape.relations.keys()].filter(
-		(name) => needed.includes(name) && model.fields.get(name)?.kind === 'one',
-	)
+	const { model, keys } = shape
 	const ids = rows
-		.filter((row) => included.some((name) => !isObject(row[name])))
+		.filter((row) =>
+			keys.some((key) => !key.some((name) => isObject(row[name]))),
+		)
 		.map((row) => row['id'])
 	if (ids.length === 0) return new Map()
 	const found = await store.find({
 		model: model.name,
 		where: { id: { in: ids } },
-		fields: ['id', ...included],
+		fields: ['id', ...keys.flat()],
 	})
 	return new Map(found.map((row) => [row['id'], row]))
 }
@@ -109,7 +121,7 @@ async function valuesOf(
 	store: Store,
 	read: VirtualRead,
 	rows: readonly Row[],
-	hidden: Hidden | undefined,
+	reading: Map<Shape, Map<object, Shown>>,
 ): Promise<readonly unknown[]> {
 	const { info, path } = read
 	const where = `${info.model}.${info.name}`
@@ -175,7 +187,7 @@ async function valuesOf(
 		perRow(context, read, records.length, calls.count)
 	}
 	return info.output.kind === 'model'
-		? rereadRows(context, store, read, values, hidden)
+		? rereadRows(context, store, read, values, reading)
 		: values
 }
 
@@ -205,7 +217,7 @@ async function rereadRows(
 	store: Store,
 	read: VirtualRead,
 	values: readonly unknown[],
-	hidden: Hidden | undefined,
+	reading: Map<Shape, Map<object, Shown>>,
 ): Promise<readonly unknown[]> {
 	const { info, plan } = read
 	const { output } = info
@@ -246,10 +258,10 @@ async function rereadRows(
 		copies.set(item, copy)
 	}
 	const below = [...copies.values()]
-	const computed = await computeVirtuals(context, store, below, shape, hidden)
+	await readingOf(context, store, below, shape, reading)
 	const shaped = (item: unknown): unknown => {
 		const copy = isObject(item) ? copies.get(item) : undefined
-		return copy === undefined ? null : project(copy, shape, hidden, computed)
+		return copy === undefined ? null : project(copy, shape, reading)
 	}
 	return values.map((value) =>
 		list && Array.isArray(value) ? value.map(shaped) : shaped(value),

@@ -1,6 +1,5 @@
 // What every query of a model shares (D-18): the running application, the
 // caller and the scope it reads through, and the shape it returns.
-import type { Access } from './access.ts'
 import { and } from './access.ts'
 import type { Filter, Row } from './adapter.ts'
 import { InvalidQuery } from './errors.ts'
@@ -12,10 +11,9 @@ import type { QueryScope } from './scope.ts'
 import { planned } from './scope.ts'
 import type { Shape } from './query-args.ts'
 import { oneKeys, plan } from './query-args.ts'
-import type { Hidden } from './query-project.ts'
 import { project } from './query-project.ts'
 import type { Store } from './transaction.ts'
-import { computeVirtuals } from './virtual-read.ts'
+import { readingOf } from './virtual-read.ts'
 import type { Models } from './query-where.ts'
 import { entries, unknownKey } from './query-where.ts'
 
@@ -72,22 +70,15 @@ export async function filtered(
 	)
 }
 
-/** The fields the caller's field read rules hide (D-44). */
-export function hiddenBy(access: Access | undefined): Hidden | undefined {
-	return access && ((model, row, fields) => access.hidden(model, row, fields))
-}
-
-/** Each row, as `shape` shapes it (D-149), its virtuals computed (D-151). */
+/** Each row, as `shape` shapes it (D-149) for the caller (D-44, D-151). */
 export async function shapedRows(
 	context: Context,
 	store: Store,
 	rows: readonly Row[],
 	shape: Shape,
-	access: Access | undefined,
 ): Promise<unknown[]> {
-	const hidden = hiddenBy(access)
-	const computed = await computeVirtuals(context, store, rows, shape, hidden)
-	return rows.map((row) => project(row, shape, hidden, computed))
+	const reading = await readingOf(context, store, rows, shape)
+	return rows.map((row) => project(row, shape, reading))
 }
 
 export async function first(
@@ -95,10 +86,7 @@ export async function first(
 	store: Store,
 	rows: readonly Row[],
 	shape: Shape,
-	access: Access | undefined,
 ): Promise<unknown> {
-	const [row] = rows
-	if (row === undefined) return null
-	const [shaped] = await shapedRows(context, store, [row], shape, access)
-	return shaped
+	const [shaped] = await shapedRows(context, store, rows.slice(0, 1), shape)
+	return shaped ?? null
 }

@@ -125,7 +125,7 @@ async function created(
 		(again ? await store.find(read) : rows).map((row) => [row.id, row]),
 	)
 	const ordered = ids.flatMap((id) => found.get(id) ?? [])
-	return shapedRows(context, store, ordered, at.shape, scope.access)
+	return shapedRows(context, store, ordered, at.shape)
 }
 
 export async function createMany(

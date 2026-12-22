@@ -277,13 +277,7 @@ export async function liveReader(
 												may.has(id),
 											),
 								)
-				const shown = await shapedRows(
-					context,
-					store,
-					found,
-					shaped,
-					scope.access,
-				)
+				const shown = await shapedRows(context, store, found, shaped)
 				return shown.filter(isRow)
 			})
 		return app.work.run(() =>
