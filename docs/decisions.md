@@ -14853,7 +14853,7 @@ cycle of models such as `Task` and `Milestone`, makes the types circular).
 
 ## D-221: Jobs: an outbox and scheduled jobs, a plugin
 
-Amended by D-302, D-352, D-365 and D-427.
+Amended by D-302, D-352, D-365, D-427 and D-485.
 
 Choice: the plugin `@ultimabase/jobs` runs work after a write commits, later,
 or on a schedule, with no kernel change (D-25):
@@ -26216,6 +26216,9 @@ Choice: internal; amends D-221 point 7 and D-302.
 4. A run its commit starts claims its row alone, as before.
 5. A claim that fails, as when the database is down, ends the poll and fails
    `runJobs()` as a run that fails outside its job does (D-302).
+6. A pass leaves out the rows whose run this instance already started. A keyed
+   run waits when an open transaction joins it: its row still read as due, so
+   each pass started it again, until every place and connection waited.
 
 Why: each run claimed its row with its own update, so 20 due runs took 42
 statements: the read, 20 claims, 20 deletes and the last read that found
@@ -28955,6 +28958,7 @@ Android, through Firebase Cloud Messaging (FCM).
    answer for up to six seconds after a browser registered, about one time
    in four, then delivered. Deleted, such a device would receive nothing
    until its next weekly registration.
+   A device registered again while the send runs is kept as well.
 7. Nothing is retried. FCM asks to wait 10 seconds before a retry, 60 for a
    quota: no request waits that long. A job that must insist sends again,
    with a `tag`, so that a device that had it shows it once.
@@ -29420,3 +29424,23 @@ await transaction(async () => {
 // before: never ends
 // after:  the file is stored, and the transaction commits
 ```
+
+## D-485: A recurring row follows the schedule it stores
+
+Choice: internal; amends D-221 points 10 and 11.
+
+1. A recurring row's next due time comes from the schedule its row stores, not
+   from the job of the instance that ran it.
+2. An instance that ends a run whose row was re-timed meanwhile frees the row
+   and leaves its new due time.
+3. A failed run's wait counts from its failure, no longer from its start.
+
+Why: during a deploy, the new version sets `sync` from every day to every
+minute, then a server of the old one ends a run of it, or claims it, and wrote
+its own next time: the row kept the new schedule and was due a day later. No
+start corrected it, since the schedule it stores was the right one. And a call
+that times out after 30 seconds had used up its first waits: the job called the
+provider three times in a row, though the documentation says it waits.
+
+Rejected: writing the old schedule with the old due time, so that the next
+start corrects both: the servers of the new version have already started.

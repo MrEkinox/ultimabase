@@ -67,9 +67,6 @@ function assertion({ email, key }: ServiceAccount): string {
 	return `${signed}.${signature.toString('base64url')}`
 }
 
-/** Google refused the service account; it never quotes the account. */
-class AccountRefused extends Error {}
-
 interface Token {
 	readonly value: string
 	/** When another is asked for, in milliseconds. */
@@ -108,11 +105,12 @@ export function googleOf(account: ServiceAccount): Google {
 		const seconds = at(body, 'expires_in')
 		if (typeof value !== 'string' || typeof seconds !== 'number') {
 			const code = at(body, 'error')
-			throw new AccountRefused(
+			// It never quotes the account.
+			throw new Error(
 				`Google gave no access token: ${typeof code === 'string' ? code : status}.`,
 			)
 		}
-		// Five minutes early: a long send keeps the token it started with.
+		// Five minutes early: a message sent with it has time to arrive.
 		return { value, until: Date.now() + (seconds - 300) * 1000 }
 	}
 

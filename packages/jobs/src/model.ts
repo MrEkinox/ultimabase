@@ -36,7 +36,7 @@ type RunFields = {
 	>
 	readonly state: Field<string, ScalarOptions<string>>
 	readonly dueAt: Field<Date, ScalarOptions<Date>>
-	/** The runs that failed. */
+	/** The runs started: back to 0 once a recurring one ends. */
 	readonly attempts: Field<number, { readonly integer: true }>
 	/** Until when an instance holds the row. */
 	readonly lockedUntil: Optional<Date>

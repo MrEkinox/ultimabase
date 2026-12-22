@@ -129,6 +129,29 @@ describe('fcm.send', () => {
 		expect(await fids()).toStrictEqual([])
 	})
 
+	it('keeps a device registered again while it sent', async () => {
+		vi.useFakeTimers({ toFake: ['Date'] })
+		const { ada, fake, device } = await running()
+		const caller = await signedIn(ada.id)
+		const again = await device(ada.id)
+		await device(ada.id)
+		vi.setSystemTime(Date.now() + 60 * 60 * 1000)
+		addFake(
+			fake.projectId,
+			async (url, _headers, body) => {
+				if (url.endsWith('/token')) {
+					return { status: 200, body: { access_token: 't', expires_in: 3599 } }
+				}
+				// The user turns notifications on again before FCM answers.
+				if (body.includes(again)) await fcm.register(caller, again)
+				return refusal(404, 'UNREGISTERED')
+			},
+			1000,
+		)
+		await fcm.send([ada.id], message)
+		expect(await fids()).toStrictEqual([again])
+	})
+
 	it('keeps a device FCM refuses, and logs each kind of failure once', async () => {
 		const { ada, fake, logs, device } = await running()
 		const first = await device(ada.id)
@@ -243,9 +266,12 @@ describe('fcm.send', () => {
 })
 
 /** Counts the tokens Google gives, and answers each message. */
-async function counting(answer: { status: number; body: unknown }) {
+async function counting(
+	answer: { status: number; body: unknown },
+	devices = 1,
+) {
 	const app = await running()
-	await app.device(app.ada.id)
+	for (let nth = 0; nth < devices; nth++) await app.device(app.ada.id)
 	let asked = 0
 	addFake(app.fake.projectId, async (url) => {
 		if (!url.endsWith('/token')) return answer
@@ -287,6 +313,39 @@ describe('the access token', () => {
 		)
 		expect(await send()).toMatchObject({ failed: 1 })
 		await send()
+		expect(asked()).toBe(1)
+	})
+
+	it('is asked for again by a send that outlasts it', async () => {
+		vi.useFakeTimers({ toFake: ['Date'] })
+		const { ada, fake, device } = await running()
+		for (let nth = 0; nth < 100; nth++) await device(ada.id)
+		let given = 0
+		let expires = 0
+		addFake(fake.projectId, async (url, headers) => {
+			if (url.endsWith('/token')) {
+				given += 1
+				expires = Date.now() + 3600 * 1000
+				const body = { access_token: `t${given}`, expires_in: 3600 }
+				return { status: 200, body }
+			}
+			const { authorization } = headers
+			const good = authorization === `Bearer t${given}` && Date.now() < expires
+			vi.setSystemTime(Date.now() + 5 * 1000)
+			return good ? { status: 200, body: {} } : refusal(401, 'UNAUTHENTICATED')
+		})
+		await fcm.send([ada.id], message)
+		expect(given).toBe(1)
+		// The next send takes eight minutes; its token has six left.
+		vi.setSystemTime(expires - 6 * 60 * 1000)
+		const sent = await fcm.send([ada.id], message)
+		expect(sent).toStrictEqual({ sent: 100, gone: 0, failed: 0 })
+		expect(given).toBe(2)
+	})
+
+	it('is asked for once by a send to many devices FCM refuses it for', async () => {
+		const { send, asked } = await counting(refusal(401, 'UNAUTHENTICATED'), 100)
+		expect(await send()).toMatchObject({ failed: 100 })
 		expect(asked()).toBe(1)
 	})
 })
