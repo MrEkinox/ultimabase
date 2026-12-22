@@ -130,14 +130,16 @@ export class Compiler {
 		const skip = nested.skip ?? 0
 		const offset = skip === 0 ? sql`` : sql` offset ${skip}`
 		const row = this.row(model, alias, nested)
-		// The aggregate reads the rows in the order they come, and nothing stands
-		// between it and their sort; only a backward list has to turn them round.
+		// The rows are sorted and cut plain, then the aggregate builds the JSON of
+		// those kept, in the order they come (D-489); only a backward list has to
+		// turn them round. No column holds a `#`.
 		const numbered = backward
-			? sql`, row_number() over (order by ${by}) as "n"`
+			? sql`, row_number() over (order by ${by}) as "#n"`
 			: sql``
-		const rows = sql`select ${row} as "r"${numbered} from ${from} where ${all(conditions)} order by ${by}${limit}${offset}`
-		const turned = backward ? sql` order by "n" desc` : sql``
-		return sql`(select coalesce(json_agg("q"."r"${turned}), ${empty}) from (${rows}) as "q")`
+		const as = sql.id(alias)
+		const rows = sql`select ${as}.*${numbered} from ${from} where ${all(conditions)} order by ${by}${limit}${offset}`
+		const turned = backward ? sql` order by ${as}."#n" desc` : sql``
+		return sql`(select coalesce(json_agg(${row}${turned}), ${empty}) from (${rows}) as ${as})`
 	}
 
 	/**

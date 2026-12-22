@@ -67,9 +67,8 @@ describe.each(urls)('a read as json on %s', (server) => {
 	it('keeps the order of a list under a parallel plan', async () => {
 		const shelf = await seeded()
 		const plan = await database.sql<{ 'QUERY PLAN': string }>`
-			explain select coalesce(json_agg("q"."r"), cast('[]' as json))
-			from (select json_build_object('rank', rank) as "r" from book
-				order by rank limit 6000) as "q"`
+			explain select coalesce(json_agg(json_build_object('rank', "q"."rank")), cast('[]' as json))
+			from (select "q".* from book as "q" order by "q"."rank" limit 6000) as "q"`
 		expect(plan.map((line) => line['QUERY PLAN']).join('\n')).toContain(
 			'Gather Merge',
 		)

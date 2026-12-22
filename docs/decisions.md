@@ -7128,6 +7128,8 @@ examples/
 
 ## D-132: Integer fields, and number updates computed on the locked row
 
+Amended by D-489.
+
 Choice: completes D-09; amends D-20, D-98 point 2 and D-107's scalars.
 
 1. `f.number({ integer: true })` is a whole number from -2,147,483,648 to
@@ -18834,6 +18836,8 @@ case; requests a second in brackets:
 
 ## D-285: A read builds its rows as `json`, without numbering them
 
+Amended by D-489.
+
 Status: agreed, 2026-11-06. No public API changes: what a read returns is the
 same, keys and values alike.
 
@@ -29558,3 +29562,30 @@ Rejected:
   125 ms with 200 items instead of 20 ms.
 - A limit on the list's length: the maintainer's to choose, and no longer
   needed for this cost.
+
+## D-489: A page sorts plain rows, and a number shrinks to 0
+
+Choice: internal; amends D-285 and D-132 point 5. No developer's code changes.
+
+1. The subquery of a list sorts and cuts the plain rows of the table; the
+   aggregate above it builds the JSON of the rows kept, still in the order
+   they come. A page sorted on a field no index serves used to build the
+   JSON of every matching row, and of every row `skip` passes, to keep
+   twenty.
+2. On a float field, `multiply` and `divide` give 0 when the result is too
+   small for a float, as JavaScript and `memory()` do. PostgreSQL refuses
+   it with the same `22003` as a result too large, so a score halved each
+   day ended with `VALIDATION_FAILED`, "Expected a finite number.". The
+   update compares the column first, only for an operation that shrinks.
+
+Why:
+
+- Medians on PostgreSQL 18, in ms, before and after: 100,000 posts by title,
+  `take: 20`, 447 and 41; 10,000 matched rows by title, 74 and 13; `skip`
+  5,000, 29 and 3.5. A read by id and a page of 25 do not move; the worst
+  loss is 2.5 %, on 20,000 rows read whole.
+
+Rejected:
+
+- Catching the underflow and writing 0: the statement has failed by then,
+  and its transaction with it.

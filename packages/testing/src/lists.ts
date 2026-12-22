@@ -125,6 +125,16 @@ export function lists(create: () => Adapter): void {
 				'c',
 				'd',
 			])
+			await tags({ set: ['z'] })
+			const added = ['delta', 'alpha', 'z', 'charlie', 'alpha', 'bravo']
+			expect(await tags({ pushUnique: added })).toEqual([
+				'z',
+				'delta',
+				'alpha',
+				'charlie',
+				'bravo',
+			])
+			await tags({ set: ['a', 'a', 'b', 'c', 'd'] })
 			expect(await tags({ push: ['b', 'b'] })).toEqual([
 				'a',
 				'a',

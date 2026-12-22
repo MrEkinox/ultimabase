@@ -122,4 +122,9 @@ describe('a feed that does not hear itself', () => {
 			'warn "The change feed lost its connection: it listens again soon."',
 		])
 	})
+
+	it('tells the next start, which keeps its connection (D-309)', async () => {
+		await Card.count({}, { as: master })
+		await vi.waitFor(() => expect(told).toEqual(['lost', 'lost', 'lost']))
+	})
 })

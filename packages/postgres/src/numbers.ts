@@ -29,6 +29,18 @@ function listed(
 	return sql`array(select e from unnest(${column}) with ordinality as o(e, i) where e <> all(${given}) order by i)`
 }
 
+/**
+ * PostgreSQL refuses a product or a quotient too small for a float, where
+ * JavaScript gives 0: under this number, the column's result is 0 (D-489).
+ */
+function vanishing({ operation, by }: Arithmetic): number {
+	const size = Math.abs(by)
+	if (operation === 'multiply' && size < 1) {
+		return Number.MIN_VALUE / size
+	}
+	return operation === 'divide' && size > 1 ? Number.MIN_VALUE * size : 0
+}
+
 /** An update's computed assignments, `null` counting as 0. */
 export function computed(
 	catalog: Catalog,
@@ -42,7 +54,11 @@ export function computed(
 			return sql`${column} = ${listed(column, operation, kind)}`
 		}
 		const operand = value(kind, operation.by)
-		return sql`${column} = coalesce(${column}, 0) ${sql.raw(operators[operation.operation])} ${operand}`
+		const result = sql`coalesce(${column}, 0) ${sql.raw(operators[operation.operation])} ${operand}`
+		const least = kind === 'number' ? vanishing(operation) : 0
+		return least === 0
+			? sql`${column} = ${result}`
+			: sql`${column} = case when abs(${column}) < ${least} then 0 else ${result} end`
 	})
 }
 
