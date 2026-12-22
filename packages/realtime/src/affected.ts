@@ -90,7 +90,8 @@ export async function affected(
 			for (const id of await find(level.steps, ids)) candidates.add(id)
 		}
 		// A link lost where it is stored: the rows that had it are unknown.
-		const moved = step.keyOnTarget && touched(changes, new Set(facingOf(step)))
+		const linked = step.keyOnTarget || (step.many && level.steps.length > 1)
+		const moved = linked && touched(changes, new Set(facingOf(step)))
 		const gone = [...listed(changes.deletes), ...(moved ? rewritten : [])]
 		if (gone.length === 0) continue
 		if (level.negative) return 'resync'

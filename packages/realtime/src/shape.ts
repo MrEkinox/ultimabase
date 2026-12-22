@@ -1,14 +1,25 @@
 // What a live read asks for (D-154): `first` and `totalCount` are the
 // engine's own; the rest is planned as a `findMany`'s, with each level's
 // `id` selected, which places and tracks the rows it reaches.
+import type { Caller } from 'ultimabase'
 import { PublicError } from 'ultimabase'
+import type { LivePlan } from 'ultimabase/internal'
+import { livePlan, recording } from 'ultimabase/internal'
+import type { Built } from './settings.ts'
+
+/** A live list of `model`, or its live row, as its client asked for it. */
+export type Asked = {
+	readonly model: string
+	readonly args: unknown
+	readonly row: boolean
+}
 
 type Args = { readonly [key: string]: unknown }
 
 const isArgs = (value: unknown): value is Args =>
 	typeof value === 'object' && value !== null && !Array.isArray(value)
 
-const invalid = (path: string, message: string): PublicError =>
+export const invalid = (path: string, message: string): PublicError =>
 	new PublicError('VALIDATION_FAILED', message, {
 		details: { issues: [{ path: [path], message }] },
 	})
@@ -87,3 +98,10 @@ export function shapeOf(args: unknown, row: boolean): Shape {
 		},
 	}
 }
+
+/** The plan of a live read as `caller`, with the reads that made it. */
+export const planOf = async (
+	{ model, args, row }: Asked,
+	caller: Caller,
+): Promise<Built<LivePlan>> =>
+	recording(async () => livePlan(model, liveArgs(args, row), caller, row))

@@ -9493,7 +9493,7 @@ api: ({ plugins }) => plugins.http.mount(uploads, { bodyLimit: false })
 
 Amended by D-163, D-166, D-178, D-186, D-187, D-195, D-196, D-223, D-226,
 D-229, D-230, D-252, D-254, D-266, D-271, D-272, D-273, D-310,
-D-311, D-312, D-315, D-317, D-332, D-442, D-444 and D-472.
+D-311, D-312, D-315, D-317, D-332, D-442, D-444, D-472 and D-479.
 
 Choice: completes D-25; amends D-106 (WebSocket upgrades), D-107 (the
 `Subscription` type), D-109 (live functions) and D-129 (live reads over
@@ -29159,4 +29159,47 @@ await Member.delete({ where: { userId: held.user.id } }, { as: master })
 await Secret.findMany({}, { as: held })
 // before: the staff's rows: the caller kept `staff: true`
 // after:  none
+```
+
+## D-479: A live read holds from its first moment
+
+Choice: completes D-154 (points 9 to 11) and D-277.
+
+1. What changes while a live read opens counts as if it were open:
+   - a right lost while `identify` runs builds the caller again before the
+     connection takes a read;
+   - a right lost while a read is planned plans it again as the new caller;
+   - a write that lands during a live function's run is judged once the run
+     ends, and may run it again; a run whose caller was built again meanwhile
+     sends nothing, and runs again as the new one.
+2. A many-to-many link lost anywhere along a filter or a read rule makes the
+   rows of the window candidates, and not only a link of the live model.
+3. A nested list follows the fields that order it, selected or not.
+4. A `send` that throws ends its own connection and is logged; the other
+   connections keep following.
+5. `liveFetch` calls each listener apart. One that throws does not stop the
+   stream nor the other listeners: its error is uncaught, as an event
+   listener's is.
+
+Why: rights must never be served from a stale caller (D-154, point 10), and
+each of these reads kept a caller, a plan or a row that a write had already
+changed. Nothing corrected them before the next refresh, 5 minutes later; the
+lost link of point 2 was never corrected.
+
+Rejected: reading every window once more as soon as it opens. It would double
+the cost of each opening for a race that a list of the changes seen meanwhile
+settles for nothing.
+
+Example, a list of the documents of the caller's teams:
+
+```ts
+read: ({ caller, where }) =>
+	where({ team: { is: { members: { some: { id: caller.user.id } } } } })
+
+await User.update({
+	where: { id },
+	data: { teams: { disconnect: { id: team } } },
+})
+// before: the open list kept the team's documents
+// after:  { changes: [{ remove: '…', gone: true }] }
 ```

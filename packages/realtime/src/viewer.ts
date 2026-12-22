@@ -5,10 +5,10 @@
 // that stops holding at a time is built again then. A live function runs
 // again as the rebuilt caller.
 import type { Caller } from 'ultimabase'
-import type { Recorded } from 'ultimabase/internal'
-import { livePlan, logFailure, recording } from 'ultimabase/internal'
+import type { LivePlan, Recorded } from 'ultimabase/internal'
+import { logFailure } from 'ultimabase/internal'
 import type { Batch } from './changes.ts'
-import { checked, fits, holds, invalid, whoOf, within } from './checked.ts'
+import { checked, fits, holds, whoOf, within } from './checked.ts'
 import { Computed, debounce, ownerOf } from './computed.ts'
 import type { LiveHandle, LiveMessage } from './messages.ts'
 import { Live } from './live.ts'
@@ -17,13 +17,11 @@ import { seenBy } from './readers.ts'
 import type { Loader } from './loader.ts'
 import type { Built, Settings } from './settings.ts'
 import { builtAgain, limitOf, told, waitUntil } from './settings.ts'
-import { liveArgs, shapeOf } from './shape.ts'
+import type { Asked } from './shape.ts'
+import { invalid, planOf, shapeOf } from './shape.ts'
 import { anyStale } from './stale.ts'
 
-type Subscription = {
-	readonly model: string
-	readonly args: unknown
-	readonly row: boolean
+type Subscription = Asked & {
 	readonly send: (message: LiveMessage) => void
 	/** The list rows it follows, nested rows apart (D-252). */
 	rows: number
@@ -249,10 +247,7 @@ export class Viewer implements Owner {
 		await Promise.all(
 			[...this.#live].map(async ([live, subscription]) => {
 				try {
-					const { model, args, row } = subscription
-					const planned = await recording(async () =>
-						livePlan(model, liveArgs(args, row), caller, row),
-					)
+					const planned = await planOf(subscription, caller)
 					subscription.reads = planned.reads
 					subscription.expires = planned.expires
 					await live.replan(caller, planned.result)
@@ -298,9 +293,9 @@ export class Viewer implements Owner {
 		const sends = [
 			...[...this.#live.values()].map(({ send }) => send),
 			...this.#computed.values(),
-		]
+		].map((send) => () => send({ kind: 'closed' }))
 		this.close()
-		for (const send of sends) send({ kind: 'closed' })
+		told(sends, this.#settings.logger)
 	}
 
 	/**
@@ -325,10 +320,16 @@ export class Viewer implements Owner {
 		if (!exposed?.used) throw invalid('model', unused)
 		this.#holds()
 		const { first, where, totalCount, shape } = shapeOf(args, row)
-		const caller = this.#caller
-		const planned = await this.#readers.during(this, async () =>
-			recording(async () => livePlan(model, liveArgs(args, row), caller, row)),
-		)
+		const asked = { model, args, row }
+		let caller: Caller
+		let planned: Built<LivePlan>
+		// A caller built again meanwhile plans it: the old one's rights are gone.
+		do {
+			caller = this.#caller
+			planned = await this.#readers.during(this, async () =>
+				planOf(asked, caller),
+			)
+		} while (caller !== this.#caller)
 		// It may have closed, keeping its reads indexed, or opened others.
 		if (this.#closed) throw new Error('The viewer is closed.')
 		this.#holds()
@@ -355,7 +356,7 @@ export class Viewer implements Owner {
 			first,
 		)
 		const { reads, expires } = planned
-		const followed = { model, args, row, send, rows: first, reads, expires }
+		const followed = { ...asked, send, rows: first, reads, expires }
 		this.#live.set(live, followed)
 		this.#index()
 		try {

@@ -11,6 +11,7 @@ import type { Batch } from './changes.ts'
 import type { LiveMessage } from './messages.ts'
 import type { Owner, Readers } from './readers.ts'
 import type { Loader } from './loader.ts'
+import type { Built } from './settings.ts'
 import { waitUntil } from './settings.ts'
 import { anyStale, mayBeStale } from './stale.ts'
 import type { Waited } from './tasks.ts'
@@ -38,7 +39,8 @@ export type ComputedOptions = {
 	readonly owner: Owner
 }
 
-type Ran = Awaited<ReturnType<typeof recording<unknown>>>
+type Seen = { readonly batch: Batch; readonly loader: Loader }
+type Ran = Built<unknown> & { readonly caller: Caller }
 
 export class Computed {
 	readonly #options: ComputedOptions
@@ -53,6 +55,8 @@ export class Computed {
 	#due: NodeJS.Timeout | undefined
 	#running: Promise<void> | undefined
 	#again = false
+	/** The writes a flush brought while it ran, judged once it read. */
+	#during: Seen[] = []
 	#closed = false
 
 	constructor(options: ComputedOptions, caller: Caller) {
@@ -64,15 +68,18 @@ export class Computed {
 
 	/** Runs the function, a flush visiting it until it read. */
 	async #ran(): Promise<Ran> {
-		const compute = async () => this.#options.compute(this.#caller)
-		return this.#options.readers.during(this, async () => recording(compute))
+		const caller = this.#caller
+		const compute = async () => this.#options.compute(caller)
+		const { readers } = this.#options
+		const ran = await readers.during(this, async () => recording(compute))
+		return { ...ran, caller }
 	}
 
 	/** Runs it a first time; an error is thrown, as a refused subscription. */
 	async start(): Promise<void> {
 		// Its connection closed while it waited for its turn (D-277).
 		if (this.#closed) return
-		this.#kept(await this.#ran())
+		return this.#rerun(async () => this.#kept(await this.#ran()))
 	}
 
 	/** Wakes it when a write in `batch` may change what it read. */
@@ -82,12 +89,16 @@ export class Computed {
 			this.#wake()
 			return undefined
 		}
+		if (this.#running !== undefined) {
+			this.#during.push({ batch, loader })
+			return undefined
+		}
 		return mayBeStale(this.reads, batch)
-			? this.#judge(batch, loader)
+			? this.#judge({ batch, loader })
 			: undefined
 	}
 
-	async #judge(batch: Batch, loader: Loader): Promise<void> {
+	async #judge({ batch, loader }: Seen): Promise<void> {
 		if (await anyStale(this.reads, batch, loader)) this.#wake()
 	}
 
@@ -127,7 +138,7 @@ export class Computed {
 		this.#timer.unref()
 	}
 
-	async #rerun(): Promise<void> {
+	async #rerun(run = async () => this.#run()): Promise<void> {
 		clearTimeout(this.#timer)
 		this.#timer = undefined
 		this.#first = undefined
@@ -136,13 +147,18 @@ export class Computed {
 			this.#again = true
 			return this.#running
 		}
-		this.#running = this.#run()
+		this.#running = run()
 		try {
 			await this.#running
 		} finally {
 			this.#running = undefined
 		}
-		if (!this.#again) return
+		const during = this.#during
+		this.#during = []
+		if (!this.#again) {
+			await Promise.all(during.map(async (each) => this.#judge(each)))
+			return
+		}
 		this.#again = false
 		return this.#rerun()
 	}
@@ -157,7 +173,7 @@ export class Computed {
 			this.#options.send({ kind: 'closed', error })
 			return this.#options.onFail()
 		}
-		if (!this.#closed) this.#kept(ran)
+		this.#kept(ran)
 	}
 
 	/** Runs it again at `expires`, the last run's, if it recorded one. */
@@ -169,11 +185,15 @@ export class Computed {
 		this.#due.unref()
 	}
 
-	/** Keeps a run's reads and sends its result, unless the last was equal. */
+	/**
+	 * Keeps a run's reads and sends its result, unless the last was equal or
+	 * its caller was built again meanwhile: it runs again as the new one.
+	 */
 	#kept(ran: Ran): void {
+		if (this.#closed || ran.caller !== this.#caller) return
 		this.reads = ran.reads
 		const { readers, owner } = this.#options
-		if (!this.#closed) readers.followReads(owner, this, ran.reads)
+		readers.followReads(owner, this, ran.reads)
 		this.#expiring(ran.expires)
 		if (this.#revision > 0 && isDeepStrictEqual(ran.result, this.#last)) {
 			return

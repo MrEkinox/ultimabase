@@ -308,7 +308,10 @@ function further(
 			deep.push(deepOf(level, [...to, ...level.steps]))
 		}
 	}
-	return fields
+	const sorted = (orderBy ?? []).map(
+		({ field, through }) => through?.[0]?.relation ?? field,
+	)
+	return union(fields, new Set(sorted))
 }
 
 /** Adds what `nested`, read on `model`'s rows through `at`, shows. */
