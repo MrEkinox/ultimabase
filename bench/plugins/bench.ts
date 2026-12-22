@@ -5,6 +5,7 @@
 import { parseArgs } from 'node:util'
 import { aclSuite } from './acl.ts'
 import { creditsSuite } from './credits.ts'
+import { fcmSuite } from './fcm.ts'
 import { filesSuite, s3UrlsSuite } from './files.ts'
 import { jobsSuite } from './jobs.ts'
 import { maintenanceSuite } from './maintenance.ts'
@@ -32,6 +33,7 @@ const suites: readonly Suite[] = [
 	creditsSuite,
 	stripeSuite,
 	revenueCatSuite,
+	fcmSuite,
 	sentrySuite,
 ]
 

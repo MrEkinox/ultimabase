@@ -120,6 +120,14 @@ jobs:
     secrets:
       REVENUECAT_SECRET_KEY: ${{ secrets.REVENUECAT_SECRET_KEY }}
 
+  # Before `main` publishes, the plugin against a real Firebase project (D-474).
+  fcm:
+    name: Firebase
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    uses: ./.github/workflows/fcm.yml
+    secrets:
+      FCM_SERVICE_ACCOUNT: ${{ secrets.FCM_SERVICE_ACCOUNT }}
+
   # Both publish from this file, after every check of the commit: npm trusts
   # one workflow file and one environment per package (D-156). The commit
   # messages are not waited for: a pushed commit cannot be reworded.
@@ -127,7 +135,7 @@ jobs:
   canary:
     name: Canary
     if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
-    needs: [validate, packed, website, postgres, s3, stripe, revenuecat]
+    needs: [validate, packed, website, postgres, s3, stripe, revenuecat, fcm]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     environment: npm
@@ -147,7 +155,7 @@ jobs:
   release:
     name: Release
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
-    needs: [validate, packed, website, postgres, s3, stripe, revenuecat]
+    needs: [validate, packed, website, postgres, s3, stripe, revenuecat, fcm]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     environment: npm

@@ -46,6 +46,9 @@ const notCodes = new Set([
 	'REST',
 	// files' browser client: an upload that reached no server.
 	'NETWORK',
+	// fcm: the signature's algorithm, and FCM's code for a device that left.
+	'RS256',
+	'UNREGISTERED',
 	// revenuecat: RevenueCat's event types, period types and cancel reasons.
 	'INITIAL_PURCHASE',
 	'RENEWAL',

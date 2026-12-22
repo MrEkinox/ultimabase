@@ -25111,6 +25111,8 @@ run: signedInRun(async ({ caller }) => {
 
 ## D-408: `@ultimabase/push`, notifications to a user's devices
 
+Amended by D-474, which replaces it: the plugin was never released.
+
 Choice: an official plugin sends push notifications to the devices a user
 signed in on. It sends Web Push now; native apps come later in the same
 plugin, with their own decision.
@@ -28879,3 +28881,120 @@ Rejected:
 - Sending the error without the rows: Apollo would hand `data` as `undefined`,
   and the list would blink.
 - An option to turn it on: a link that misses one failure is what nobody wants.
+
+## D-474: `@ultimabase/fcm`, notifications through Firebase
+
+Choice: replaces D-408, never released. An official plugin sends push
+notifications to the devices a user signed in on, browsers, iOS and
+Android, through Firebase Cloud Messaging (FCM).
+
+1. `@ultimabase/fcm` exports `fcmPlugin({ serviceAccount })` and `fcm`. The
+   plugin requires `authPlugin`. It has no dependency (D-92): the access
+   token's request is one RS256 signature of `node:crypto`, and a message is
+   one `fetch` to FCM's HTTP v1 API.
+2. `serviceAccount` is the text of the JSON key the Firebase console
+   downloads, as an environment variable holds it. Startup refuses a
+   malformed one, without quoting any of it. `undefined` starts the
+   application and warns once; `fcm.register` then returns `false` and
+   `fcm.send` sends nothing.
+3. A device is its Firebase installation ID (FID), what `register()` and
+   `onRegistered` of the client SDKs give. FCM's registration tokens are
+   deprecated, and refused by the `fid` field: the plugin takes none. A FID
+   is opaque, as Firebase asks: a string of 1 to 512 characters, nothing
+   more is checked.
+4. Its own model (D-110), `FcmDevice`, holds one device per session: `user`
+   (cascade), `sessionId`, and `fid`, unique. Registering again replaces
+   the session's device, and a FID another session holds moves to this one.
+   Several tabs, or two accounts, may register one device at the same time:
+   none is refused. `sessionId` is an index and not a unique one, so that a
+   session registering two devices at once keeps both until its next one,
+   where one of the calls would fail.
+   A caller without a session is a bug, refused as such.
+5. `fcm.send(userIds, { title, body, url?, tag?, data? }, { ttl?, priority? })`
+   returns `{ sent, gone, failed }`, counts of devices.
+   - One message shows on every platform with its default sound. `url` is
+     sent as the data `url`, which the application opens on a tap; `tag`
+     replaces the notification on screen that has the same one; `data` holds
+     strings, as FCM's does.
+   - `android`, `apns` and `webpush` in the message are FCM's own blocks,
+     merged over what the plugin writes: a badge, an Android channel, an
+     icon, or whatever FCM adds later.
+   - `ttl` is one day unless set, four weeks at most. `priority` is `'high'`
+     unless set to `'normal'`: every message here is shown to a user, which
+     is what high priority is for.
+   - What the application wrote wrong throws before anything is sent: a
+     `ttl`, a reserved data key, a message over 4096 bytes. What happens
+     outside it never throws: Google refusing the service account, or not
+     answering, counts as failed and is logged, so that a function that
+     notifies does not fail for its notification.
+6. A device whose session ended is deleted without being sent to, as one FCM
+   answers `UNREGISTERED` for; both count as gone. Every other failure is
+   kept, `SENDER_ID_MISMATCH` included: the wrong service account would
+   otherwise delete every device. So is an `UNREGISTERED` device registered
+   less than ten minutes ago, which counts as failed: the real FCM gave that
+   answer for up to six seconds after a browser registered, about one time
+   in four, then delivered. Deleted, such a device would receive nothing
+   until its next weekly registration.
+7. Nothing is retried. FCM asks to wait 10 seconds before a retry, 60 for a
+   quota: no request waits that long. A job that must insist sends again,
+   with a `tag`, so that a device that had it shows it once.
+8. A send logs each kind of failure once, with its count, FCM's code and the
+   names of the refused fields: never a FID, a token, or FCM's sentence,
+   which may quote the message.
+9. `@ultimabase/fcm/testing` exports `fakeFcm()`, a Firebase project in
+   memory. Its `serviceAccount` reaches it wherever a real one reaches FCM
+   (as D-463's fake), `device()` gives a new FID, `messages` holds what each
+   device received, `gone(fid)` uninstalls it, `fails(fid)` makes FCM
+   unavailable for it, and `close()` ends it.
+10. `yarn test:fcm` runs the plugin against a real Firebase project, each
+    night and before `main` publishes: a browser opens the example's own
+    page, registers with Firebase's SDK, and its service worker shows what
+    the plugin sends, so the code the documentation shows is proved too. iOS
+    and Android need a device, so nothing there proves them: FCM only checks
+    their blocks.
+11. The service worker stays in the application and holds no Firebase code:
+    FCM reaches a browser as an ordinary push, whose JSON it reads.
+
+Why: applications ship to phones too, where only FCM reaches both systems
+with one call, and FCM also reaches browsers. One plugin that sends the same
+message everywhere replaces the encryption, the VAPID keys and the
+subscriptions D-408 owned.
+
+Rejected:
+
+- `firebase-admin`: it brings `google-auth-library`, Firestore and Storage
+  for two requests (D-92).
+- Direct Web Push beside FCM: two kinds of device, two sets of keys and two
+  ways to fail, for browsers FCM already reaches. What it costs: Google can
+  read the contents of a notification.
+- Registration tokens, for applications not yet on FIDs: they are
+  deprecated, and a new plugin would start with its own migration.
+- Google's ambient credentials (no key on Google Cloud): no application
+  needs them yet, and an option can add them.
+- Topics, silent messages and per-category settings: no application needs
+  them yet.
+- An error thrown when Google does not answer: the message a user wrote
+  would fail to save because its notification did.
+
+Example, before (D-408):
+
+```ts
+pushPlugin({ web: { publicKey, privateKey, subject } })
+await push.register(caller, { web: { endpoint, p256dh, auth } })
+await push.send([user.id], { title, body, url, tag })
+```
+
+After:
+
+```ts
+fcmPlugin({ serviceAccount: process.env.FCM_SERVICE_ACCOUNT })
+await fcm.register(caller, input.fid)
+await fcm.send([user.id], { title, body, url, tag })
+// What only one platform knows, in FCM's own words.
+await fcm.send([user.id], {
+	title,
+	body,
+	android: { notification: { channel_id: 'messages' } },
+	apns: { payload: { aps: { badge: 3 } } },
+})
+```
