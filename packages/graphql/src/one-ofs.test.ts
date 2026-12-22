@@ -141,6 +141,12 @@ beforeAll(async () => {
 })
 afterAll(async () => running.app.stop())
 
+/** Posts, their comments and the target of each. */
+const commented = async (posts: number) =>
+	ask(
+		`{ posts(first: ${posts}) { edges { node { comments(first: 100) { edges { node { target { kind } } } } } } } }`,
+	)
+
 const printed = (name: string): string => {
 	const type = schema?.getType(name)
 	return isObjectType(type) || isInputObjectType(type) ? printType(type) : ''
@@ -325,13 +331,9 @@ describe('a oneOf over GraphQL', () => {
 	})
 
 	it('counts the row a oneOf reads for each row of a list (D-480)', async () => {
-		const asked = async (posts: number) =>
-			ask(
-				`{ posts(first: ${posts}) { edges { node { comments(first: 100) { edges { node { target { kind } } } } } } } }`,
-			)
 		// About 90 x 100 comments, and as many targets.
-		expect(await asked(90)).not.toHaveProperty('errors')
-		expect(await asked(100)).toMatchObject({
+		expect(await commented(90)).not.toHaveProperty('errors')
+		expect(await commented(100)).toMatchObject({
 			errors: [
 				{
 					message:
