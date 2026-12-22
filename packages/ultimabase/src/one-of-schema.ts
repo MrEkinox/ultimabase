@@ -33,8 +33,6 @@ export function declaredName(model: ModelInfo, field: string): string {
 	return hiddenKey(known) ? known.of.field : field
 }
 
-const unsupported = ['within', 'unique', 'default', 'dbName', 'from', 'inverse']
-
 function fail(message: string): never {
 	throw new Refused(message)
 }
@@ -57,7 +55,7 @@ export function onDeleteOf(
 
 /**
  * The hidden `one` of each kind of `field`, its target resolved by
- * `targetOf`; stops startup on an option a `oneOf` does not take.
+ * `targetOf`.
  */
 export function oneOfOf(
 	model: string,
@@ -67,11 +65,6 @@ export function oneOfOf(
 	targetOf: (kind: string, target: () => unknown) => string,
 ): { readonly info: OneOfInfo; readonly ones: readonly Linked[] } {
 	const where = `${model}.${name}`
-	for (const option of unsupported) {
-		if (field.options[option] !== undefined) {
-			fail(`${where}: a oneOf takes no ${option}.`)
-		}
-	}
 	const optional = field.options['optional'] === true
 	const onDelete = onDeleteOf(where, field.options, optional)
 	const kinds = new Map<string, { field: string; target: string }>()

@@ -529,6 +529,11 @@ typed rows: [access](/docs/next/access), [hooks](/docs/next/hooks), the
 virtuals' `run`, and [relation filters](/docs/next/relations). Each plugin of
 `use` adds its own key. Given to `defineModel` instead, one stops the import:
 `Note: the definition takes no hooks; access, hooks and plugin options go in .with().`
+
+An option a builder or an index does not take stops the import too, even where
+TypeScript lets it through:
+`User.email: f.string takes no uniqe, only search, list, size, unique, …`
+
 `.commands<T>(build)` adds the application's [commands](#commands).
 
 ### Field types

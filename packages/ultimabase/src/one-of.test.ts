@@ -615,7 +615,7 @@ describe('the start of a oneOf', () => {
 	it('refuses what a oneOf takes no part in', async () => {
 		await expect(start({})).resolves.toBeUndefined()
 		await expect(start({ unique: true })).rejects.toThrow(
-			'Mark.on: a oneOf takes no unique.',
+			'Mark.on: f.oneOf takes no unique, only optional, onDelete, description, deprecated.',
 		)
 		await expect(start({ onDelete: 'setNull' })).rejects.toThrow(
 			'Mark.on: setNull needs an optional relation.',

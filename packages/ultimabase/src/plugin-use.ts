@@ -14,6 +14,7 @@ import { hooksFor, inCommand } from './plugin-code.ts'
 import { isObject, systemFields } from './query-where.ts'
 import { deprecatable } from './described.ts'
 import { Refused } from './errors.ts'
+import { knownOptions } from './known-options.ts'
 
 /** The kernel's names, which a model's field cannot take (D-22, D-20, D-134, D-148). */
 const reserved = new Set([
@@ -58,6 +59,7 @@ export function addFields(
 				`${model}.${field}: ${plugin} adds a field ${owner} already has.`,
 			)
 		}
+		knownOptions(`${model}.${field}`, recorded)
 		deprecatable(`${model}.${field}`, recorded)
 		fields.set(field, recorded)
 		if (plugin !== undefined) owners.set(field, plugin)

@@ -25,6 +25,7 @@ import type {
 import type { ForModel, ModelUse, PluginTypes } from './plugin.ts'
 import { Refused } from './errors.ts'
 import { knownKeys } from './known-keys.ts'
+import { knownIndex } from './known-options.ts'
 import { paginate } from './page.ts'
 import { isObject } from './query-where.ts'
 
@@ -204,14 +205,7 @@ function createModel(definition: {
 		dbName,
 		fields,
 		indexes: [
-			...definition.indexes.map((index) => ({
-				fields: [...index.fields],
-				...(index.unique === undefined ? {} : { unique: index.unique }),
-				...(index.contains === undefined ? {} : { contains: index.contains }),
-				...(index.mode === undefined ? {} : { mode: index.mode }),
-				...(index.where === undefined ? {} : { where: index.where }),
-				...(index.nulls === undefined ? {} : { nulls: index.nulls }),
-			})),
+			...definition.indexes.map((index) => knownIndex(name, index)),
 			// A plugin's, checked with the model's at startup (D-122).
 			...indexes,
 		],

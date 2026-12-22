@@ -22780,6 +22780,8 @@ export const app = defineApp({
 
 ## D-370: A definition refuses the keys of `.with`
 
+Amended by D-495.
+
 Choice: completes D-12 and D-42.
 
 1. `defineModel`, and `defineUser` through it, refuse a key of their
@@ -29763,4 +29765,49 @@ Example, a client's request:
 // Before: 100,000 rows written. After: INVALID_QUERY,
 // "data.items.create.5000: the write nests more than 5,000 rows."
 { data: { items: { create: rows } } }
+```
+
+## D-495: A field and an index refuse an option they do not take
+
+Choice: completes D-370 and D-152; amends D-247's message on an option.
+
+1. Each field builder refuses an option it does not take, misspelt or of
+   another builder, naming the field and the options the builder has:
+   `User.email: f.string takes no uniqe, only search, list, size, unique, …`.
+   A plugin's field type already refused its own (D-122).
+2. An index of `indexes` does the same:
+   `User: an index takes no uniqe, only fields, unique, contains, mode, where, nulls.`
+   A plugin's `addedIndexes` refuses every key but its three, among them a
+   `mode` or a `where` it dropped before.
+3. An option whose value is `undefined` is taken as absent, whatever its name,
+   so an option built from a condition stays possible.
+4. It is a `Refused`, thrown when the model is defined. An application that
+   started with such an option no longer does: the option did nothing, so what
+   it asked for was never there. This is a fix, not a break (D-397).
+
+Why: TypeScript refuses an unknown option only when no other is known, as the
+builders infer their options: `f.one(() => User, { optional: true, onDelte:
+'cascade' })` compiles. The application then started, and deleting a user
+kept the rows it should have deleted, or a "unique" e-mail was stored twice.
+The repository had such a case itself: a test model gave `schema` to an
+`f.json`, whose option is `validate`, and nothing was ever checked.
+
+Rejected:
+
+- A type that refuses the extra key: each builder would map its options once
+  more, on every field of every model, and the typing benchmark is a goal
+  (D-97). JavaScript and casts would still pass.
+- A warning in the log: a missing `unique` or `onDelete` loses data, and a
+  warning at startup is read after the fact.
+- The closest name as a suggestion: the list is short enough to read.
+
+Example:
+
+```ts
+// Before: compiles, starts, and stores two users with one e-mail
+email: f.string({ optional: true, uniqe: true })
+
+// After: the same line stops at import
+// User.email: f.string takes no uniqe, only search, list, size, unique, …
+email: f.string({ optional: true, unique: true })
 ```
