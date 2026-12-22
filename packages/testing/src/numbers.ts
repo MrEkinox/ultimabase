@@ -102,11 +102,12 @@ export function numbers(create: () => Adapter): void {
 				[{ divide: 2 }, 2 * least, least],
 				[{ multiply: 1e-200 }, -1e-200, 0],
 				[{ multiply: 0 }, 3, 0],
-				[{ multiply: 0.5 }, -3, 1.5],
+				[{ multiply: 0.5 }, -3, -1.5],
 				[{ multiply: 0.5 }, null, 0],
 			] as const) {
 				const row = await update({ ratio: operation }, { ratio })
-				expect(Math.abs(row.ratio ?? 1)).toBe(left)
+				// As text, for which -0 is 0.
+				expect(String(row.ratio)).toBe(String(left))
 			}
 		})
 

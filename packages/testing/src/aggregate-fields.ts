@@ -207,7 +207,7 @@ export function aggregateFields(create: () => Adapter): void {
 				'Bob',
 			])
 			const [ada] = await read(anonymous)
-			const meanPrice = ada?.meanPrice ?? 0
+			const meanPrice = Number(ada?.meanPrice)
 			expect(await names({ where: { meanPrice } })).toEqual(['Ada'])
 			expect(await names({ where: { meanPrice: { gte: meanPrice } } })).toEqual(
 				['Ada', 'Bob'],
