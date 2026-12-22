@@ -30,7 +30,7 @@ export type CreditHistoryFields<P> = {
 	readonly credit: Text
 	/** Positive when given, negative when spent or taken back. */
 	readonly change: Int
-	/** `purchase`, `subscription`, `refund`, or the application's own. */
+	/** `purchase`, `subscription`, `refund`, `restored`, or the application's own. */
 	readonly reason: Text
 	/** The payment that moved it: a Stripe payment or invoice, a store's transaction. */
 	readonly payment: Field<string | null, { readonly optional: true }>
@@ -55,9 +55,17 @@ export function ledgerFields(
 	return { owner: ref, credit: f.string(), amount: f.number({ integer: true }) }
 }
 
+const purchase = { reason: 'purchase' }
+const subscription = { reason: 'subscription' }
+
 /** The indexes the ledger's queries need. */
 export const ledgerIndexes = (kind: LedgerKind): readonly IndexShape[] =>
 	kind === 'balance'
 		? [{ fields: ['owner', 'credit'], unique: true }]
-		: // A payment gives its credits once: its moves are looked up by it.
-			[{ fields: ['payment'] }]
+		: [
+				// A payment's moves are looked up by it.
+				{ fields: ['payment'] },
+				// It gives each credit once, whatever lock its sync holds (D-467).
+				{ fields: ['payment', 'credit'], unique: true, where: purchase },
+				{ fields: ['payment', 'credit'], unique: true, where: subscription },
+			]

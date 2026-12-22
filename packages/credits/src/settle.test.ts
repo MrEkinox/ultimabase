@@ -1,5 +1,6 @@
 // What a payment plugin gives (D-374, D-462 point 4): a paid payment gives
-// its credits once, a lost one takes back what it gave once, down to zero.
+// its credits once, a lost one takes back what it gave once, down to zero,
+// and a refund its store reverses gives back what it took (D-466).
 import type { Logger } from 'ultimabase'
 import { defineApp, defineModel, master, memory } from 'ultimabase'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
@@ -36,8 +37,10 @@ const logger: Logger = {
 	error: () => undefined,
 	child: () => logger,
 }
-const settle = (id: string, payment: { id: string; lost: boolean }) =>
-	settleCredits(logger, id, payment, new Map([['gems', 10]]), 'purchase')
+const settle = (
+	id: string,
+	payment: { id: string; lost: boolean; restores?: boolean },
+) => settleCredits(logger, id, payment, new Map([['gems', 10]]), 'purchase')
 const amount = async (id: string) =>
 	(await Balance.findMany({ where: { owner: { is: { id } } } }, M))[0]?.amount
 const changes = async (payment: string) =>
@@ -115,5 +118,72 @@ describe('settleCredits', () => {
 			[ada.id, -10],
 		])
 		expect(warn).not.toHaveBeenCalled()
+	})
+
+	it('gives back what a reversed refund took, to its owner, until refunded again', async () => {
+		const ada = await User.create({ data: { email: 'f@example.com' } }, M)
+		const bob = await User.create({ data: { email: 'g@example.com' } }, M)
+		await settle(ada.id, { id: 'pay_5', lost: false })
+		await credits.spend(ada, gems(7), { reason: 'boost' })
+		await settle(ada.id, { id: 'pay_5', lost: true })
+		// A transfer: Bob's sync now reads the payment, owned again, twice.
+		await settle(bob.id, { id: 'pay_5', lost: false, restores: true })
+		await settle(bob.id, { id: 'pay_5', lost: false, restores: true })
+		expect([await amount(ada.id), await amount(bob.id)]).toEqual([3, undefined])
+		await settle(ada.id, { id: 'pay_5', lost: true })
+		expect(await amount(ada.id)).toBe(0)
+		const rows = await CreditHistory.findMany(
+			{
+				where: { payment: 'pay_5' },
+				orderBy: { createdAt: 'asc' },
+				include: { owner: true },
+			},
+			M,
+		)
+		expect(rows.map((row) => [row.owner?.id, row.reason, row.change])).toEqual([
+			[ada.id, 'purchase', 10],
+			[ada.id, 'refund', -3],
+			[ada.id, 'restored', 3],
+			[ada.id, 'refund', -3],
+		])
+	})
+
+	it('gives nothing back to a payment no longer lost, without its store’s word', async () => {
+		const { id } = await User.create({ data: { email: 'h@example.com' } }, M)
+		await settle(id, { id: 'pay_6', lost: true })
+		await settle(id, { id: 'pay_6', lost: false })
+		expect(await amount(id)).toBe(0)
+		expect(await changes('pay_6')).toEqual(['purchase 10', 'refund -10'])
+	})
+
+	it('refuses a second gift of a payment’s credit, not a second refund', async () => {
+		const { id } = await User.create({ data: { email: 'i@example.com' } }, M)
+		const move = (reason: string, change: number) =>
+			CreditHistory.create(
+				{
+					data: {
+						owner: { connect: { id } },
+						credit: 'gems',
+						change,
+						reason,
+						payment: 'pay_7',
+					},
+				},
+				M,
+			)
+		for (const reason of ['purchase', 'subscription']) {
+			await move(reason, 10)
+			await expect(move(reason, 10)).rejects.toMatchObject({
+				code: 'UNIQUE_VIOLATION',
+			})
+		}
+		await move('refund', -10)
+		await move('refund', -10)
+		expect(await changes('pay_7')).toEqual([
+			'purchase 10',
+			'subscription 10',
+			'refund -10',
+			'refund -10',
+		])
 	})
 })

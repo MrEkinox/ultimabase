@@ -23317,6 +23317,8 @@ defineProduct({
 
 ## D-377: Credits are granted, given by subscriptions, and kept in a history the application reads
 
+Amended by D-467.
+
 Choice: amends D-372 point 2, D-373 point 2 and D-374 points 4 and 5.
 
 1. `stripe.grant(owner, credits, { reason })` adds credits without a
@@ -28241,7 +28243,7 @@ and subscribes again in the application when the period ends.
 
 ## D-462: One credits ledger, shared by the Stripe and RevenueCat plugins
 
-Amended by D-464.
+Amended by D-464, D-466, D-467.
 
 Choice: revisits D-374's rejected "credits plugin of its own": a second
 payment plugin is the use it lacked. An application may run both plugins
@@ -28394,6 +28396,8 @@ defineApp({ plugins: [creditsPlugin()], models: [User, Balance, History] })
 
 ## D-465: How the RevenueCat plugin reads events, amounts and credits
 
+Amended by D-466.
+
 Choice: the internal details D-457 to D-461 leave open, and the points of theirs
 that the code shows wrong or impossible.
 
@@ -28493,3 +28497,63 @@ Rejected:
 - Amounts from `revenue_in_usd`: not what the payer paid (D-459).
 - A `model` field on `RevenueCatCustomer`, as Stripe's: one payer model
   needs none.
+
+## D-466: A refund a store reverses gives back what it took
+
+Choice: amends D-462 point 1 and D-465 point 6. Until now, a payment
+whose credits a refund took back never gave again.
+
+1. The ledger restores: when the plugin says a store reversed a
+   payment's refund, each payer the refund took from gets back what it
+   took, as a move of reason `restored`, keyed by the payment. Credits the
+   refund could not take, because they were spent, are not given.
+2. RevenueCat says it: a purchase whose status is `owned` again after
+   `refunded`, and a `REFUND_REVERSED` event of a transaction. Stripe never
+   does: its plugin reads only whether a payment is lost.
+3. A payment refunded again after its restoration is taken back again,
+   down to zero, as the first time. A refund and a restoration each write
+   one move per credit, so the history tells which came last.
+
+Why: the App Store reverses refunds and sends `REFUND_REVERSED`; the payer
+paid and kept no credits.
+
+Rejected:
+
+- Restoring whenever a payment no longer reads as lost: a Stripe payment
+  read without its charge has no refund, and would restore by mistake.
+- Leaving the reversal to the application: only the history tells what
+  the refund took, from whom.
+
+Example:
+
+```ts
+// Apple refunds a pack of 1000 gems, then reverses the refund
+// Before: [+1000 'purchase', -1000 'refund']                   → 0 gems
+// After:  [+1000 'purchase', -1000 'refund', +1000 'restored'] → 1000 gems
+```
+
+## D-467: The database holds that a payment gives its credits once
+
+Choice: amends D-462 point 1 and D-377 point 4.
+
+1. The history has two partial unique indexes: `payment` and `credit`
+   where `reason` is `purchase`, and the same where it is `subscription`.
+2. Two syncs that give one payment's credits at once, under different
+   locks, cannot both give: the later fails on the index, its transaction
+   rolls back whole, and its job runs again and finds them given.
+3. Refunds and restorations stay out of the indexes: a payment may be
+   refunded, restored and refunded again (D-466).
+4. An application with a history table writes a migration
+   (`migrate create`). It fails when the table already holds a payment
+   given twice; that is a double gift, corrected by hand first.
+
+Why: each plugin's lock on its customer kept two gifts apart, but a
+transfer between payers (D-465 point 7) and a payment both plugins name
+(D-462 point 4) sync under two locks.
+
+Rejected:
+
+- One index on `payment`, `credit` and `reason`: a second refund after a
+  restoration would break it.
+- Catching the violation and going on: PostgreSQL ends the transaction,
+  and a savepoint per move counts against D-417's 64.

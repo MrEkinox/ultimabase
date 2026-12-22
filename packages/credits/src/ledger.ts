@@ -1,6 +1,7 @@
 // The ledger (D-374, D-377, D-462): a payment gives its credits once, and a
-// full refund or a lost dispute takes them back, down to zero; the
-// application grants and spends them in its own transaction. Each move is
+// full refund or a lost dispute takes them back, down to zero, and a store
+// that reverses the refund gives back what it took (D-466); the application
+// grants and spends them in its own transaction. Each move is
 // written to the application's credit history. One ledger serves every
 // plugin the application runs.
 import type { Logger, QueryOptions } from 'ultimabase'
@@ -192,31 +193,39 @@ export async function spendAs(
 	})
 }
 
-/** Each owner's credits a payment gave, by credit. */
+/** Each owner's credits a payment moved, by credit. */
 type Given = Map<string, Map<string, number>>
 
+/** Adds `change` to `owner`'s `credit` in `moved`. */
+function addTo(moved: Given, owner: string, credit: string, change: number) {
+	const credits = moved.get(owner) ?? new Map<string, number>()
+	credits.set(credit, (credits.get(credit) ?? 0) + change)
+	moved.set(owner, credits)
+}
+
 /**
- * What the history shows a payment gave, by owner and credit, and whether
- * it was taken back.
+ * What the history shows a payment gave, and what its refunds took and
+ * their reversals did not give back, by owner and credit (D-466).
  */
-async function movesOf(
-	history: LedgerRows,
-	payment: string,
-): Promise<{ readonly given: Given; readonly taken: boolean }> {
+async function movesOf(history: LedgerRows, payment: string) {
 	// The owner's id, to take back from the one given to (D-465 point 7).
 	const include = { owner: { select: { id: true } } }
 	const rows = await history.findMany({ where: { payment }, include }, M)
 	const given: Given = new Map()
+	const taken: Given = new Map()
+	// A refund and a reversal each write one move per credit (D-466 point 3).
+	let refunds = 0
 	for (const row of rows) {
-		if (row['reason'] === 'refund' || typeof row['change'] !== 'number')
-			continue
+		const { reason, change } = row
+		if (typeof change !== 'number') continue
 		const owner = String(Reflect.get(Object(row['owner']), 'id'))
-		const credits = given.get(owner) ?? new Map<string, number>()
 		const credit = String(row['credit'])
-		credits.set(credit, (credits.get(credit) ?? 0) + row['change'])
-		given.set(owner, credits)
+		if (reason === 'refund' || reason === 'restored') {
+			refunds += reason === 'refund' ? 1 : -1
+			addTo(taken, owner, credit, -change)
+		} else addTo(given, owner, credit, change)
 	}
-	return { given, taken: rows.some((row) => row['reason'] === 'refund') }
+	return { given, taken, out: refunds > 0 }
 }
 
 /** A payment, as its credits read it. */
@@ -225,12 +234,18 @@ export interface Settled {
 	readonly id: string
 	/** Whether a full refund or a lost dispute took it back. */
 	readonly lost: boolean
+	/**
+	 * Whether, not lost, it says a store reversed its refund: a payment
+	 * plugin that reads only a refund's absence leaves it out (D-466).
+	 */
+	readonly restores?: boolean
 }
 
 /**
- * Gives the credits `sums` a paid payment gives, once, and takes back what
- * it gave once it is lost, once, down to zero (D-374, D-377 point 4). Runs in
- * the caller's transaction; without a ledger, does nothing.
+ * Gives the credits `sums` a paid payment gives, once; takes back what it
+ * gave once it is lost, down to zero; and gives back what that took once a
+ * store reverses the refund (D-374, D-377 point 4, D-466). Runs in the
+ * caller's transaction; without a ledger, does nothing.
  */
 export async function settleCredits(
 	logger: Logger,
@@ -243,7 +258,7 @@ export async function settleCredits(
 	if (ledger === undefined) return
 	const moves = await movesOf(ledger.history.queries, payment.id)
 	let given = moves.given
-	if (given.size === 0 && !moves.taken && sums.size > 0) {
+	if (given.size === 0 && moves.taken.size === 0 && sums.size > 0) {
 		for (const [credit, amount] of sums) {
 			await add(ledger, owner, credit, amount)
 			const move = { credit, change: amount, reason }
@@ -251,10 +266,19 @@ export async function settleCredits(
 		}
 		given = new Map([[owner, new Map(sums)]])
 	}
-	if (!payment.lost || moves.taken) return
-	// Each owner it gave to loses it, whoever holds the payment now.
-	for (const [from, credits] of given) {
-		await takeBack(logger, ledger, from, credits, payment.id)
+	if (payment.lost && !moves.out) {
+		// Each owner it gave to loses it, whoever holds the payment now.
+		for (const [from, credits] of given) {
+			await takeBack(logger, ledger, from, credits, payment.id)
+		}
+	} else if (!payment.lost && payment.restores === true && moves.out) {
+		for (const [to, credits] of moves.taken) {
+			for (const [credit, amount] of credits) {
+				if (amount > 0) await add(ledger, to, credit, amount)
+				const move = { credit, change: amount, reason: 'restored' }
+				await writeMove(ledger, to, move, payment.id)
+			}
+		}
 	}
 }
 
