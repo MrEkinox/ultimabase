@@ -293,6 +293,17 @@ describe('a oneOf', () => {
 			kind: 'post',
 			post: { title: 'Loom' },
 		})
+		const where = { id: crypto.randomUUID() }
+		const bad = { connectOrCreate: { post: { where, create: { title: 3 } } } }
+		await expect(
+			query('Comment', 'create', { data: { body: 'e', target: bad } }, M),
+		).rejects.toMatchObject({
+			details: {
+				issues: [
+					{ path: ['target', 'connectOrCreate', 'post', 'create', 'title'] },
+				],
+			},
+		})
 		const moved = await Comment.update(
 			{
 				where: { id: created.id },
@@ -376,6 +387,22 @@ describe('a oneOf', () => {
 		).rejects.toMatchObject({
 			details: { issues: [{ path: ['target'], message: 'Required.' }] },
 		})
+		// Nor does a many-row create make the row it names, as for a `one`.
+		for (const target of [
+			{ create: { post: { title: 'n' } } },
+			{
+				connectOrCreate: {
+					post: { where: { id: post }, create: { title: 'n' } },
+				},
+			},
+		]) {
+			await expect(
+				query('Comment', 'createMany', { data: [{ body: 'e', target }] }, M),
+			).rejects.toMatchObject({
+				code: 'INVALID_QUERY',
+				message: 'data.0.target takes only connect in createMany.',
+			})
+		}
 		// A many-row update writes no relation (D-133).
 		const connect = { post: { id: post } }
 		await expect(

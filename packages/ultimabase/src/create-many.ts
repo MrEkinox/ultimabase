@@ -27,9 +27,10 @@ function rowData(context: Context, data: unknown, at: string): Draft {
 	const { models, model } = context
 	for (const [name, value] of entries(data, at)) {
 		const field = model.fields.get(name)
-		if (field === undefined || field.kind === 'scalar') continue
+		const one = field?.kind === 'one' || model.oneOfs.has(name)
+		if (field?.kind !== 'many' && !one) continue
 		const path = `${at}.${name}`
-		if (field.kind === 'many') {
+		if (field?.kind === 'many') {
 			throw new InvalidQuery(
 				path,
 				`${path} is a many relation, which createMany does not write.`,
