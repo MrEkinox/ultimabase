@@ -30,11 +30,15 @@ export const subscribe = (user: Payer) =>
 //#endregion
 
 //#region buy
-/** The Checkout page where `user` buys 500 blue gems. */
-export const buyGems = (user: Payer) =>
+/**
+ * The Checkout page where `user` buys 500 blue gems, in `currency` when the
+ * shop asks for one; else Stripe picks it from the user's country.
+ */
+export const buyGems = (user: Payer, currency?: string) =>
 	stripe.checkout({
 		payer: user,
 		product: gems500,
+		...(currency !== undefined && { currency }),
 		successUrl: 'https://app.example.com/paid?session={CHECKOUT_SESSION_ID}',
 		cancelUrl: 'https://app.example.com/shop',
 	})
@@ -102,8 +106,8 @@ export async function account(caller: Identity) {
 	return {
 		// 9.90 EUR every month: what the row holds, whatever the catalog says.
 		plans: plans.map(
-			(plan) =>
-				`${(plan.amount / 100).toFixed(2)} EUR every ${plan.every}: ${plan.status}`,
+			({ amount, currency, every, status }) =>
+				`${(amount / 100).toFixed(2)} ${(currency ?? 'eur').toUpperCase()} every ${every}: ${status}`,
 		),
 		moves: moves.map(({ change, reason }) => `${change} ${reason}`),
 	}

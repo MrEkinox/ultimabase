@@ -2,10 +2,11 @@
 // a user who subscribes, buys gems and spends them, each payment reaching
 // the application as Stripe's signed events.
 import { asUser, runJobs, testApplication } from '@ultimabase/testing'
+import { stripe } from '@ultimabase/stripe'
 import { fakeStripe, postEvent, thinEvent } from '@ultimabase/stripe/testing'
 import { asMaster } from 'ultimabase'
 import { expect, it, vi } from 'vitest'
-import { Balance, Subscription, User, mails } from './models.ts'
+import { Balance, Purchase, Subscription, User, mails } from './models.ts'
 import {
 	account as accountPage,
 	boost,
@@ -40,9 +41,9 @@ it('writes the catalog to Stripe, then finds it up to date', async () => {
 	})
 	//#region fake
 	// A Stripe account in memory: its key reaches it, and no test reaches Stripe.
-	const stripe = fakeStripe()
-	await deployCatalog(stripe.secret, false)
-	const prices = [...stripe.prices.values()].map(
+	const empty = fakeStripe()
+	await deployCatalog(empty.secret, false)
+	const prices = [...empty.prices.values()].map(
 		({ lookupKey, amount }) => `${String(lookupKey)}: ${String(amount)}`,
 	)
 	expect(prices).toEqual([
@@ -56,7 +57,7 @@ it('writes the catalog to Stripe, then finds it up to date', async () => {
 		'create the price pro.quarterly: 27.00 EUR every 3 months',
 	)
 	printed.length = 0
-	await deployCatalog(stripe.secret, true)
+	await deployCatalog(empty.secret, true)
 	expect(printed).toEqual(['Stripe catalog (test mode): up to date.\n'])
 })
 
@@ -96,6 +97,30 @@ it('sells a subscription and gems, then spends the gems', async () => {
 	await account.deliver(test.url)
 	await runJobs()
 	expect(await Balance.findFirst({}, asMaster)).toMatchObject({ amount: 0 })
+})
+
+it('sells gems in the currency of each user', async () => {
+	const ada = await User.create(
+		{ data: { email: 'ada@example.com' } },
+		asMaster,
+	)
+	//#region currency
+	// Stripe shows pounds to a payer in Britain, or the shop asks for them.
+	account.pay(await buyGems(ada), { currency: 'gbp' })
+	account.pay(await buyGems(ada, 'gbp'))
+	await account.deliver(test.url)
+	await runJobs()
+	const inPounds = { amount: 4_49, currency: 'gbp' }
+	const purchases = await Purchase.findMany({}, asMaster)
+	expect(purchases).toMatchObject([inPounds, inPounds])
+	//#endregion
+	//#region window
+	// The shop's prices in pounds: Pro has none, so it shows its euros.
+	const shown = stripe.catalog('gbp')
+	expect(shown.purchases).toMatchObject([{ amount: 4_49, currency: 'gbp' }])
+	const monthly = shown.subscriptions[0]?.prices[0]
+	expect(monthly).toMatchObject({ amount: 9_90, currency: 'eur' })
+	//#endregion
 })
 
 it('grants gems, and shows each user their plan and moves', async () => {

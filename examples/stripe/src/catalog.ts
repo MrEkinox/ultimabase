@@ -31,7 +31,8 @@ export const pro = defineProduct({
 export const gems500 = defineProduct({
 	key: 'gems500',
 	name: '500 blue gems',
-	price: { amount: 4_99 },
+	// One amount per currency: 4.99 EUR, 4.49 GBP.
+	price: { amount: { eur: 4_99, gbp: 4_49 } },
 	gives: [blueGems(500)],
 })
 //#endregion
