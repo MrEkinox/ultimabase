@@ -36,7 +36,7 @@ const Reader = defineModel({
 	name: 'Reader',
 	fields: (f) => ({
 		name: f.string(),
-		featured: f.one(() => Book, { optional: true, unique: true }),
+		featured: f.one(() => Book, { optional: true }),
 	}),
 })
 

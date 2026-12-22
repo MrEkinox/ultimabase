@@ -94,8 +94,10 @@ for (const url of urls) {
 		})
 		expect(storage.objects.size).toBe(2)
 		await Post.delete({ where: { id: post.id } }, M)
-		expect(storage.objects.size).toBe(0)
-		expect(await states()).toStrictEqual([])
+		await vi.waitFor(async () => {
+			expect(storage.objects.size).toBe(0)
+			expect(await states()).toStrictEqual([])
+		})
 	})
 
 	it(`leaves no variant of a file whose row is deleted during its refresh on ${host}`, async () => {

@@ -123,19 +123,19 @@ for (const url of urls) {
 				)
 			// Each email goes before the next request: requests at once replace
 			// each other's token in any order, and the last email held a gone one.
-			for (const sent of [2, 3, 3, 3]) {
+			for (const sent of [2, 3, 4, 4]) {
 				await request()
 				await vi.waitFor(() => {
 					expect(outbox).toHaveLength(sent)
 				})
 			}
 			await vi.waitFor(async () => {
-				expect(outbox).toHaveLength(3)
+				expect(outbox).toHaveLength(4)
 				expect(
 					await PasswordRequest.count({ where: { kind: 'email' } }, M),
-				).toBe(3)
+				).toBe(1)
 			})
-			// Sign-up's verification email counts among the three.
+			// Sign-up's verification email is not one of the three (D-502).
 			expect(await PasswordToken.count({}, M)).toBe(2)
 			const reset = async (token: string) =>
 				graphqlOf(
@@ -167,11 +167,10 @@ for (const url of urls) {
 			vi.spyOn(Date, 'now').mockReturnValue(now + 60 * 60 * 1000)
 			await request()
 			await vi.waitFor(() => {
-				expect(outbox).toHaveLength(5)
+				expect(outbox).toHaveLength(6)
 			})
-			expect(await PasswordRequest.count({ where: { kind: 'email' } }, M)).toBe(
-				1,
-			)
+			const where = { subject: user?.id ?? '' }
+			expect(await PasswordRequest.count({ where }, M)).toBe(1)
 		} finally {
 			vi.restoreAllMocks()
 			await running.app.stop()

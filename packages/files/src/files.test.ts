@@ -697,7 +697,8 @@ describe('a write', () => {
 
 	it('answers before the storage deletes, a few deletions at a time, which the stop waits for (D-501)', async () => {
 		const storage = memoryFiles()
-		const { app, warnings } = await start({ storage })
+		const touched: string[] = []
+		const { app, warnings } = await start({ storage }, watched(touched))
 		const posts = await Promise.all(
 			['a', 'b', 'c'].map(async (name) => {
 				const { id } = await attachment(name)
@@ -715,7 +716,6 @@ describe('a write', () => {
 		const [first, ...others] = posts
 		await Post.delete({ where: { id: first?.id ?? '' } }, { as: alice })
 		await vi.waitFor(() => expect(deleting).toHaveBeenCalledOnce())
-		const reading = vi.spyOn(FilesBlob, 'findMany')
 		for (const { id } of others) {
 			await Post.delete({ where: { id } }, { as: alice })
 		}
@@ -728,12 +728,13 @@ describe('a write', () => {
 		})()
 		await new Promise((resolve) => setTimeout(resolve, 10))
 		expect(stopped).toBe(false)
+		touched.length = 0
 		freed.resolve(undefined)
 		await stopping
 		running = undefined
 		expect(storage.objects.size).toBe(0)
 		// One read for both.
-		expect(reading).toHaveBeenCalledOnce()
+		expect(touched.filter((kind) => kind === 'find')).toHaveLength(1)
 		expect(warnings).toStrictEqual([])
 	})
 
