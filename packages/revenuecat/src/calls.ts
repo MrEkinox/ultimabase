@@ -171,15 +171,26 @@ export async function grantEntitlement(
 	const { running } = await subscriptionModel(entry, args.payer)
 	const id = await entitlementOf(running, entry, args.entitlement)
 	const client = clientOf(entry)
-	const held = (await client.subscriptions(args.payer.id)).some(
-		(one) =>
-			one.store === 'promotional' &&
-			one.gives_access &&
-			one.entitlements.includes(args.entitlement),
-	)
-	if (held) await client.revoke(args.payer.id, id)
+	const grants = async () =>
+		(await client.subscriptions(args.payer.id)).filter(
+			(one) =>
+				one.store === 'promotional' &&
+				one.gives_access &&
+				one.entitlements.includes(args.entitlement),
+		)
+	if ((await grants()).length > 0) await client.revoke(args.payer.id, id)
 	await client.grant(args.payer.id, id, until)
+	// RevenueCat ignores some grants without an error (D-468 point 4).
+	const given = (await grants()).some(
+		(one) =>
+			Math.abs((one.current_period_ends_at ?? 0) - until.getTime()) < 60_000,
+	)
 	await syncPayer(args.payer.id)
+	if (!given) {
+		throw new Error(
+			`${entry}: RevenueCat ignored the grant of ${args.entitlement} until ${until.toISOString()}.`,
+		)
+	}
 }
 
 /** Takes back what `grantEntitlement` gave; a payment's access stays. */

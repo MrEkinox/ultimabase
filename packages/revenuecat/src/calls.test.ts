@@ -149,6 +149,13 @@ describe('revenueCat.cancelAtPeriodEnd', () => {
 /** The date `hours` from now. */
 const hoursOn = (hours: number) => new Date(Date.now() + hours * 3_600_000)
 
+/** A page of a RevenueCat list, as the API writes it. */
+const page = (items: readonly unknown[]) => ({
+	object: 'list',
+	items,
+	next_page: null,
+})
+
 describe('revenueCat.grantEntitlement', () => {
 	it('gives an access with no store, and takes it back', async () => {
 		const ada = await user()
@@ -218,6 +225,40 @@ describe('revenueCat.grantEntitlement', () => {
 			until: at20h,
 		})
 		expect(await grantOf(at20h)).toStrictEqual([read, grant])
+	})
+
+	it('throws when RevenueCat ignores the grant (D-468 point 4)', async () => {
+		const ada = await user()
+		const grant = (until: Date) =>
+			revenueCat.grantEntitlement({ payer: ada, entitlement: 'premium', until })
+		await grant(hoursOn(24))
+		// RevenueCat ignores a grant ending within two hours of the revoked
+		// one's end, which is now.
+		await expect(grant(hoursOn(1))).rejects.toThrow(
+			'RevenueCat ignored the grant of premium until',
+		)
+		const promotional = { where: { store: 'promotional' } }
+		const rows = await Subscriptions.findMany(promotional, M)
+		expect(rows.map((row) => row.givesAccess)).toStrictEqual([false])
+		await grant(hoursOn(3))
+		const after = await Subscriptions.findMany(promotional, M)
+		expect(after.filter((row) => row.givesAccess)).toHaveLength(1)
+		// A grant that gives access, but ends when `until` does not, is not it.
+		const held = fake
+			.customer(ada.id)
+			.subscriptions.filter((one) => one.gives_access)
+			.map(({ entitlements, ...rest }) => ({
+				...rest,
+				next_product_id: undefined,
+				object: 'subscription',
+				entitlements: page(entitlements.map((key) => ({ lookup_key: key }))),
+				pending_changes: null,
+			}))
+		const list = { status: 200, body: page(held) }
+		const done = { status: 200, body: { object: 'customer', id: ada.id } }
+		fake.failures.push(list, done, done, list)
+		await expect(grant(hoursOn(30))).rejects.toThrow('ignored the grant')
+		expect(fake.failures).toStrictEqual([])
 	})
 
 	it('is not a live subscription: no portal, nothing to cancel', async () => {

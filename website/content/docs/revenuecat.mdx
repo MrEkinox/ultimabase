@@ -303,6 +303,11 @@ takes it back, and leaves a paid access. Stripe has no such call.
   revokes it, then grants, so the access ends at `until`, sooner or later.
   RevenueCat would keep the current end otherwise. Between the two calls
   the payer has no access from the grant; a grant that fails throws.
+- RevenueCat ignores some grants without an error, such as one ending
+  less than two hours after the revoked grant's end, which is now. The
+  plugin reads the grant back and throws an `Error` when its end is not
+  `until`; the payer then has no access from the grant. To end an access
+  now, call `revokeEntitlement`.
 
 ## Credits
 

@@ -28570,6 +28570,16 @@ Choice: amends D-461 point 5.
    succeeds.
 3. Each call reads the customer's subscriptions once more, and revokes
    only when a grant is held.
+4. After the grant, RevenueCat must list a grant of the entitlement that
+   gives access and ends within a minute of `until`. When none does, the
+   call syncs the payer, then throws an `Error` that names the entitlement
+   and `until`.
+   RevenueCat's sandbox ignored, without an error, a grant ending an hour
+   after the revoke: the revoked grant's end counts as the current one, so
+   a grant ending less than two hours from now can be ignored, and the
+   payer then has no access from the grant. The check reads the
+   customer's subscriptions once more: the rows keep only the entitlements
+   the model's enum takes, so they cannot tell every grant.
 
 Why: RevenueCat ignores a grant whose end is within two hours of the
 current one, and a grant never shortens one, without an error: `until`
@@ -28588,4 +28598,8 @@ await revenueCat.grantEntitlement({ payer, entitlement: 'pro', until: at18h })
 await revenueCat.grantEntitlement({ payer, entitlement: 'pro', until: at19h })
 // Before: the second grant is ignored, the access ends at 18:00
 // After:  the first is revoked, the access ends at 19:00
+
+await revenueCat.grantEntitlement({ payer, entitlement: 'pro', until: in1h })
+// Before (point 4): no error, and no access from the grant
+// After:            it throws, so the application knows
 ```

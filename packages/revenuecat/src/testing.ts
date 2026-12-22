@@ -123,6 +123,15 @@ export function fakeRevenueCat(): FakeRevenueCat {
 		const until = body['expires_at']
 		if (held === undefined || key === undefined) return missing
 		if (typeof until !== 'number') return { status: 400, body: {} }
+		// RevenueCat's sandbox ignores, as answered, a grant ending within
+		// two hours of a grant's end of the same entitlement (D-468 point 4).
+		const ignored = held.subscriptions.some(
+			(one) =>
+				one.store === 'promotional' &&
+				one.entitlements.includes(key) &&
+				until < (one.ends_at ?? 0) + 2 * 3_600_000,
+		)
+		if (ignored) return ok({ object: 'customer', id })
 		grants += 1
 		const now = Date.now()
 		held.subscriptions.push({

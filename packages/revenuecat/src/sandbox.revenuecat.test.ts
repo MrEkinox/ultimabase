@@ -164,8 +164,16 @@ describe('a payer at RevenueCat', () => {
 				amount: 0,
 			},
 		])
-		// A shorter grant replaces it, which RevenueCat alone ignores (D-468);
-		// one within two hours of the revoked grant's end it ignores still.
+		// One within two hours of the revoked grant's end RevenueCat ignores,
+		// and the call says so (D-468 point 4).
+		await expect(
+			revenueCat.grantEntitlement({
+				payer: ada,
+				entitlement: 'pro',
+				until: new Date(Date.now() + 60 * minute),
+			}),
+		).rejects.toThrow('RevenueCat ignored the grant of pro')
+		// A shorter grant replaces it, which RevenueCat alone ignores (D-468).
 		const sooner = new Date(Date.now() + 3 * 60 * minute)
 		await revenueCat.grantEntitlement({
 			payer: ada,
