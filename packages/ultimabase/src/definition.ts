@@ -277,9 +277,6 @@ function listable(
 			throw new Error('A list cannot be unique.')
 		}
 	}
-	if (options['unique'] === 'insensitive' && type !== 'string') {
-		throw new Error("unique: 'insensitive' takes a string field.")
-	}
 	if (options['search'] !== undefined && (list || type !== 'string')) {
 		throw new Error('search takes a string field that is not a list.')
 	}

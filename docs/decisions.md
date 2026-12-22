@@ -29791,6 +29791,7 @@ Choice: completes D-370 and D-152; amends D-247's message on an option.
    `mode` or a `where` it dropped before.
 3. An option whose value is `undefined` is taken as absent, whatever its name,
    so an option built from a condition stays possible.
+   `unique: 'insensitive'` is refused on every field but a string.
 4. It is a `Refused`, thrown when the model is defined. An application that
    started with such an option no longer does: the option did nothing, so what
    it asked for was never there. This is a fix, not a break (D-397).

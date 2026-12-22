@@ -115,6 +115,20 @@ describe('defineModel', () => {
 		expect(start(options)).toThrow(Refused)
 	})
 
+	it.each(['boolean', 'number', 'dateTime'])(
+		'refuses to ignore the case of an f.%s',
+		(kind) => {
+			expect(() =>
+				untyped({
+					name: 'Note',
+					fields: (f: { [kind: string]: (options: object) => object }) => ({
+						it: f[kind]?.({ unique: 'insensitive' }),
+					}),
+				}),
+			).toThrow("Note.it: unique: 'insensitive' takes a string field.")
+		},
+	)
+
 	it.each([
 		['enumOf', { onDelete: 'cascade' }, 'onDelete, only list, size,'],
 		['one', { onDelte: 'cascade' }, 'onDelte, only from, inverse, within,'],

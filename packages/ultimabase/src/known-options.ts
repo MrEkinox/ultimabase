@@ -46,6 +46,9 @@ export function knownOptions(at: string, field: FieldDefinition): void {
 					field.kind === 'aggregate' ? field.operation : field.kind,
 					others[field.kind] ?? [],
 				]
+	if (field.options['unique'] === 'insensitive' && builder !== 'string') {
+		throw new Refused(`${at}: unique: 'insensitive' takes a string field.`)
+	}
 	const option = unknownKey(field.options, known)
 	if (option === undefined) return
 	throw new Refused(
