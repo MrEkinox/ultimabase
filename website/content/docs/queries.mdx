@@ -283,6 +283,12 @@ its rows or none.
 - Each row's access rules and hooks run as for one write.
 - To write several models together, see
   [Transactions](/docs/next/transactions).
+- PostgreSQL checks a unique value at each row, not at the end of the write:
+  `updateMany({ data: { position: { increment: 1 } } })` fails with
+  `UNIQUE_VIOLATION` when a row takes the position another still has.
+  `memory()` accepts it. In a transaction, move the rows past the last
+  position first, with `{ increment: 1000 }`, then back with
+  `{ decrement: 999 }`.
 
 ## Concurrent writes
 

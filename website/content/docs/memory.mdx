@@ -57,6 +57,10 @@ Concurrent code is the exception. Here writes run one at a time, so no two of
 them deadlock, and none overwrites what another just read. Test a race between
 two requests on PostgreSQL.
 
+An `updateMany` that shifts a unique value is another one: PostgreSQL may
+refuse what passes here (see
+[Write many rows](/docs/next/queries#write-many-rows)).
+
 ### Sort order
 
 Strings sort by their bytes, as PostgreSQL's `"C"` collation does:
