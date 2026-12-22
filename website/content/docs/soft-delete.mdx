@@ -179,6 +179,9 @@ Only Master dates a row: a client deletes through the `delete` rule, and a
   `caller` is Master.
 - A hook tells it from an edit by its `data.deletedAt`: a date for a delete,
   `null` for a `restore`.
+- A payer in the trash keeps its [Stripe](/docs/next/stripe) or
+  [RevenueCat](/docs/next/revenuecat) subscription, which is still billed:
+  cancel it before the delete if the account ends.
 
 ## Reference
 

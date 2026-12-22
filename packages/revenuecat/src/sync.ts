@@ -304,6 +304,14 @@ async function readCustomer(
 	}
 }
 
+/** Whether an ordinary read finds the payer: one in the trash is hidden. */
+const isFound = async (
+	{ payer: model }: Running,
+	id: string,
+): Promise<boolean> =>
+	model === undefined ||
+	(await model.queries.findUnique({ where: { id } }, M)) !== null
+
 /**
  * Writes what RevenueCat holds of the payer. The sync takes the next number
  * of the customer's syncs, reads RevenueCat, then writes only when no sync
@@ -317,7 +325,9 @@ export async function syncPayer(payer: string): Promise<Date | null> {
 		{ where: { id: held.id }, data: { syncsBegun: { increment: 1 } } },
 		M,
 	)
-	if (begun === undefined) return null
+	// A payer in the trash connects to no row: the begun sync the count shows
+	// is written by the hourly job once the payer is back (D-503).
+	if (begun === undefined || !(await isFound(running, payer))) return null
 	const state = await readCustomer(running, client, begun)
 	const { readAt } = state
 	const renewsAt = renewsAtOf(state, readAt)

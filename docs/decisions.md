@@ -23010,7 +23010,7 @@ await applyStripeCatalog({
 
 ## D-373: The application's billing models: `defineSubscription`, `definePurchase`, `defineBalance`
 
-Amended by D-375, D-376, D-377, D-383, D-384, D-387, D-394, D-419, D-425, D-471 and D-486.
+Amended by D-375, D-376, D-377, D-383, D-384, D-387, D-394, D-419, D-425, D-471, D-486, D-503.
 
 Choice: what a payer bought lives in the application's own models, which
 the plugin fills, as `defineRole` builds a role model (D-13, D-123).
@@ -23205,7 +23205,7 @@ await transaction(async () => {
 
 ## D-375: Stripe's sync holds no lock across Stripe, and recovers from Stripe's events
 
-Amended by D-385.
+Amended by D-385, D-503.
 
 Choice: amends D-371 points 2, 4 and 6, and D-373 points 3, 4 and 6.
 
@@ -28229,7 +28229,7 @@ export const syncPurchases = defineFunction({
 
 ## D-461: RevenueCat's calls carry Stripe's names
 
-Amended by D-465, D-468, D-487, D-500.
+Amended by D-465, D-468, D-487, D-500, D-503.
 
 Choice: the plugin's calls are what RevenueCat's API lets a server do, named
 as `stripe`'s calls (D-371, D-373) where they do the same, so that an
@@ -30035,4 +30035,38 @@ Example:
 await User.sendVerificationEmail({ id: ada.id }, { as: ada })
 // Before: TOO_MANY_ATTEMPTS
 // After: sent
+```
+
+## D-503: A payer in the trash keeps its Stripe or RevenueCat customer
+
+Choice: amends D-373 point 3, D-375 and D-461 point 7.
+
+1. The Stripe and RevenueCat plugins close a customer only once its payer's
+   row is no longer stored. A payer that soft delete keeps in the trash
+   keeps its customer, its subscription and its card.
+2. A payer in the trash is not synced: no row can connect to it, so its sync
+   failed at every renewal. What changed meanwhile is synced by the first
+   hourly job after its return.
+3. "In the trash" is what an ordinary read, as Master, does not find while
+   the row is stored: the payment plugins name no other plugin (D-13).
+4. The subscription is still billed. An application that ends a paid account
+   cancels it before the delete, with `cancelAtPeriodEnd`.
+
+Why: the plugins read the payer by an ordinary query, which hides the trash,
+so the first hourly job after a soft delete canceled the subscription and
+deleted the customer at the provider, for good. `restore` then brought back
+an account without its subscription, against what soft delete promises.
+
+Rejected: closing the customer on a soft delete at once, as a delete does:
+nothing at the provider can be restored; an option for it: canceling is one
+call, and the application knows when to make it.
+
+Example:
+
+```ts
+await User.delete({ where: { id } }, { as: ada }) // softDelete()
+// an hour later
+await User.restore({ where: { id } }, { as: master })
+// Before: the customer was deleted, the subscription canceled
+// After: both are still there, and synced within the hour
 ```

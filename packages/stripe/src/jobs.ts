@@ -3,6 +3,7 @@
 // hourly reconciliation, which catches what a lost webhook or a failed job
 // left behind.
 import type { Job, RecurringJob } from '@ultimabase/jobs'
+import { payersAmong } from '@ultimabase/credits/internal'
 import { defineJob } from '@ultimabase/jobs'
 import { transaction } from 'ultimabase'
 import { auditJob } from './audit.ts'
@@ -88,7 +89,8 @@ export const eventJob: Job<'stripe.event', { readonly event: string }> =
 
 /**
  * Closes the customer of a deleted payer: Stripe deletes it, which ends its
- * subscriptions, and its row goes. A payer still there keeps it.
+ * subscriptions, and its row goes. A payer still stored, even in the trash,
+ * keeps it (D-503).
  */
 export const closeJob: Job<
 	'stripe.close',
@@ -100,13 +102,14 @@ export const closeJob: Job<
 	run: async ({ input, logger }) => {
 		const running = runningOf('stripe.close')
 		const { gateway } = stripeOf('stripe.close')
-		const payers = payersOf(running).get(input.model)
-		if (payers === undefined) {
+		const queries = payersOf(running).get(input.model)
+		if (queries === undefined) {
 			logger.warn(input, 'No billing model names this payer model.')
 			return
 		}
-		const where = { id: input.payer }
-		if ((await payers.findUnique({ where }, M)) !== null) return
+		const model = { name: input.model, queries }
+		const { gone } = await payersAmong(model, [input.payer])
+		if (!gone.has(input.payer)) return
 		const held = await StripeCustomer.findUnique({ where: input }, M)
 		if (held === null) return
 		await locked(held.id, async (row: Customer) => {
@@ -116,22 +119,28 @@ export const closeJob: Job<
 	},
 })
 
-/** Whether a customer's payer is gone, by its model's queries. */
+/** The customers among `rows` whose payer is gone, and those whose is hidden. */
 async function goneOf(
 	running: Running,
 	rows: readonly Customer[],
-): Promise<Set<string>> {
+): Promise<{
+	readonly gone: ReadonlySet<string>
+	readonly hidden: ReadonlySet<string>
+}> {
 	const payers = payersOf(running)
 	const gone = new Set<string>()
+	const hidden = new Set<string>()
 	for (const [model, held] of Map.groupBy(rows, (row) => row.model)) {
 		const queries = payers.get(model)
 		if (queries === undefined) continue
 		const ids = held.map(({ payer }) => payer)
-		const args = { where: { id: { in: ids } }, select: { id: true } }
-		const found = new Set((await queries.findMany(args, M)).map((r) => r.id))
-		for (const row of held) if (!found.has(row.payer)) gone.add(row.id)
+		const read = await payersAmong({ name: model, queries }, ids)
+		for (const row of held) {
+			if (read.gone.has(row.payer)) gone.add(row.id)
+			else if (!read.found.has(row.payer)) hidden.add(row.id)
+		}
 	}
-	return gone
+	return { gone, hidden }
 }
 
 /** Whether the customer needs a sync: its period ended since the last one. */
@@ -156,10 +165,12 @@ async function scanCustomers(running: Running, now: number): Promise<void> {
 			},
 			M,
 		)
-		const goneIds = await goneOf(running, rows)
+		const payers = await goneOf(running, rows)
 		for (const row of rows) {
-			if (goneIds.has(row.id)) gone.push(row)
-			else if (stale(row, now)) await syncJob.enqueue({ customer: row.id })
+			if (payers.gone.has(row.id)) gone.push(row)
+			else if (!payers.hidden.has(row.id) && stale(row, now)) {
+				await syncJob.enqueue({ customer: row.id })
+			}
 		}
 		cursor = rows.at(-1)?.id
 		if (rows.length < page) break

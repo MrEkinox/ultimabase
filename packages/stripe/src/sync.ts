@@ -17,7 +17,7 @@ import { duplicateJob, duplicatesOf } from './duplicates.ts'
 import { fits } from './enums.ts'
 import { M, StripeCustomer } from './models.ts'
 import type { Billing, Row, Running } from './running.ts'
-import { runningOf, stripeOf } from './running.ts'
+import { payersOf, runningOf, stripeOf } from './running.ts'
 
 const connect = (id: string) => ({ connect: { id } })
 
@@ -247,6 +247,18 @@ export async function syncCustomer(id: string): Promise<void> {
 	const stripeId = begun?.stripeId ?? null
 	if (begun === undefined || stripeId === null) return
 	const readAt = new Date()
+	const payers = payersOf(running).get(begun.model)
+	const where = { id: begun.payer }
+	if (
+		payers !== undefined &&
+		(await payers.findUnique({ where }, M)) === null
+	) {
+		// A payer in the trash connects to no row: the hourly job syncs it once
+		// it is back (D-503).
+		const data = { renewsAt: readAt }
+		await StripeCustomer.updateMany({ where: { id }, data }, M)
+		return
+	}
 	const invoices = readsInvoices(running)
 	// Only a catalog that sells once has Checkouts a discount made free.
 	const free = [...running.products.values()].some((one) => !('prices' in one))

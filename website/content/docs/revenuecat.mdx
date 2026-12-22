@@ -175,6 +175,10 @@ entitlement the catalog needs stops the application at start.
   customer; an App Store subscription is logged as a warning, as Apple
   still bills the payer. RevenueCat deletes the customer a little later,
   in its own queue.
+- A payer in the trash of [soft delete](/docs/next/soft-delete) keeps its
+  customer and its subscription, still billed: call
+  `revenueCat.cancelAtPeriodEnd` before the delete to end it. Once restored,
+  the payer is synced within the hour.
 
 ### Amounts in the payer's currency
 

@@ -133,6 +133,10 @@ npm install @ultimabase/jobs
   Checkout and closed when the payer's row is deleted. A payer's update
   that changes this profile sends it to Stripe, by a job: see
   [the billing models](#the-billing-models).
+- A payer in the trash of [soft delete](/docs/next/soft-delete) keeps its
+  customer and its subscription, still billed: call
+  `stripe.cancelAtPeriodEnd` before the delete to end it. Once restored, the
+  payer is synced within the hour.
 - Checkout and the portal speak the payer's `locale`: `fr-BE` when the page
   knows it, else `fr`, else the browser's language.
 - At start, the plugin compares the catalog with Stripe. With
