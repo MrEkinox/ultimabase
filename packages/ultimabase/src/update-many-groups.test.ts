@@ -15,6 +15,8 @@ const Task = defineModel({
 		text: f.string(),
 		done: f.boolean({ default: false }),
 		at: f.dateTime({ optional: true }),
+		tags: f.string({ list: true, default: [] }),
+		info: f.json({ optional: true }),
 	}),
 }).with({
 	hooks: {
@@ -76,6 +78,13 @@ describe('updateMany with a hook that stamps each row', () => {
 			['b', 1000],
 			['c', 1000],
 		])
+	})
+
+	it('writes rows whose list and json the hook left in one change', async () => {
+		stamp = () => new Date(1000)
+		const data = { tags: ['x'], info: { of: ['y'] } }
+		await Task.updateMany({ data }, M)
+		expect(updates).toHaveLength(1)
 	})
 
 	it('writes rows given different dates each with its own', async () => {

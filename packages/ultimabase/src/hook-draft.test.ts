@@ -125,6 +125,90 @@ it('keeps a json default as declared when a hook changes it', async () => {
 	}
 })
 
+/** Adds to `list` in place, which its type does not let a hook do. */
+const add = (list: unknown, value: string): void => {
+	if (Array.isArray(list)) list.push(value)
+}
+
+describe('the values a before* hook changes in place', () => {
+	const Entry = defineModel({
+		name: 'Entry',
+		fields: (f) => ({
+			name: f.string({ unique: true }),
+			tags: f.string({ list: true, default: ['base'] }),
+			meta: f.json({ optional: true }),
+			at: f.dateTime({ optional: true }),
+		}),
+	}).with({
+		hooks: {
+			beforeCreate: ({ data }) => add(data.tags, data.name),
+			beforeUpdate: ({ data, record }) => {
+				add(data.tags, record.name)
+				if (data.meta) Object.assign(Object(data.meta), { by: record.name })
+				data.at?.setUTCDate(record.name === 'a' ? 10 : 20)
+			},
+		},
+	})
+	let app: ReturnType<typeof defineApp>
+	beforeEach(async () => {
+		app = defineApp({ database: memory(), models: [Entry] })
+		await app.start()
+		for (const name of ['a', 'b']) await Entry.create({ data: { name } }, M)
+	})
+	afterEach(async () => app.stop())
+	const entries = async () =>
+		Entry.findMany(
+			{
+				orderBy: { name: 'asc' },
+				select: { tags: true, meta: true, at: true },
+			},
+			M,
+		)
+
+	it('keeps a list default as declared', async () => {
+		expect((await entries()).map(({ tags }) => tags)).toStrictEqual([
+			['base', 'a'],
+			['base', 'b'],
+		])
+	})
+
+	it('are those of its row in updateMany, and never the caller’s', async () => {
+		const data = {
+			tags: ['s'],
+			meta: { by: 'me' },
+			at: new Date('2026-01-01T00:00:00Z'),
+		}
+		await Entry.updateMany({ data }, M)
+		expect(await entries()).toStrictEqual([
+			{
+				tags: ['s', 'a'],
+				meta: { by: 'a' },
+				at: new Date('2026-01-10T00:00:00Z'),
+			},
+			{
+				tags: ['s', 'b'],
+				meta: { by: 'b' },
+				at: new Date('2026-01-20T00:00:00Z'),
+			},
+		])
+		expect(data).toStrictEqual({
+			tags: ['s'],
+			meta: { by: 'me' },
+			at: new Date('2026-01-01T00:00:00Z'),
+		})
+	})
+
+	it('add to a list the write pushes to, in each update', async () => {
+		const data = { tags: { push: 'p' } }
+		await Entry.update({ where: { name: 'a' }, data }, M)
+		await Entry.updateMany({ where: { name: 'b' }, data }, M)
+		expect((await entries()).map(({ tags }) => tags)).toStrictEqual([
+			['base', 'a', 'p', 'a'],
+			['base', 'b', 'p', 'b'],
+		])
+	})
+})
+
 describe('a before* draft', () => {
 	let app: ReturnType<typeof defineApp>
 	beforeEach(async () => {

@@ -1,9 +1,10 @@
 // The fixed hooks of D-15 at run time (D-71, D-88): the plugins', then the
 // model's `.with` (D-89), run with their facts; `after*` hooks in the
 // transaction, the `*Commit` hooks once it commits.
+import { isDeepStrictEqual } from 'node:util'
 import { and, recordOf } from './access.ts'
 import type { Filter, Row } from './adapter.ts'
-import { entriesCopied } from './copied.ts'
+import { copied, entriesCopied } from './copied.ts'
 import type { hookNames } from './plugin-code.ts'
 import { commandOf, outsideCommands } from './plugin-code.ts'
 import type { FindOperation } from './model.ts'
@@ -19,6 +20,7 @@ import { hooks as traces, traced } from './traced.ts'
 import type { Commit, Store } from './transaction.ts'
 import { changedSince } from './stale.ts'
 import { writesSoFar } from './transaction.ts'
+import type { Draft } from './write-data.ts'
 
 type HookName = (typeof hookNames)[number]
 
@@ -96,9 +98,26 @@ export function hasHook(model: ModelInfo, name: HookName): boolean {
 export async function runHook(
 	model: ModelInfo,
 	name: 'beforeCreate' | 'beforeUpdate' | 'beforeDelete',
-	facts: object,
+	facts: {
+		readonly caller: Caller
+		readonly record?: object
+		readonly data?: Draft
+	},
 ): Promise<void> {
-	for (const hook of hooksOf(model, name)) await hook.run(facts)
+	const hooks = hooksOf(model, name)
+	if (hooks.length === 0) return
+	const { data = {} } = facts
+	// A hook changes in place the values of its row, no one else's (D-133).
+	const given = Object.entries(data).filter(
+		([field, value]) =>
+			typeof value === 'object' && model.fields.get(field)?.kind === 'scalar',
+	)
+	for (const [field, value] of given) data[field] = copied(value)
+	for (const hook of hooks) await hook.run(facts)
+	// Left as it was, it stays the value that rows share (D-347).
+	for (const [field, value] of given) {
+		if (isDeepStrictEqual(data[field], value)) data[field] = value
+	}
 }
 
 /** The filters every `beforeFind` ANDs into each read of the model (D-71). */
