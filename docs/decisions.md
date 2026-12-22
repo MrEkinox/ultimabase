@@ -3184,7 +3184,7 @@ few lines.
 
 ## D-93: The default logger is readable in a terminal
 
-Amended by D-455.
+Amended by D-455, D-499.
 
 Choice: amends D-58. Without a `logger`, the kernel's console logger writes a
 readable line when the stream it writes to is a terminal (`isTTY`; stdout
@@ -27826,6 +27826,8 @@ await Complaint.create(
 
 ## D-455: The default logger's format, chosen in code
 
+Amended by D-499.
+
 Choice: amends D-93.
 
 1. `ultimabase` exports `consoleLogger(options?)`, the logger the kernel
@@ -29909,4 +29911,43 @@ await User.delete({ where: { id: ada.id } }, asMaster) // soft delete
 await User.revokeSessions({ id: ada.id }, asMaster)
 // Before: resolves, and `User.restore` brings the session back.
 // After: NOT_FOUND, "User … does not exist." Revoke, then delete.
+```
+
+## D-499: The default logger writes an error's code and the errors behind it
+
+Choice: amends D-93 and D-455.
+
+1. `consoleLogger` writes, with an error's type, message and stack, its
+   `code` when it is a string or a number, and the errors behind it: its
+   `cause` and an `AggregateError`'s `errors`, each written the same way. In
+   JSON they are the list `causes`; in text, `code:` and `cause:` lines
+   indented under the stack.
+2. An error's other properties are left out, and so is a cause that is not
+   an `Error`. An error that leads back to one already written is not
+   written again.
+
+Why: a database that is down fails with an `AggregateError` whose message is
+empty, and a kernel error wraps the driver's in `cause`: the line showed that
+something failed, not what. A driver's error also carries properties that
+hold a row's values, such as PostgreSQL's `detail`.
+
+Rejected: `inspect(error)`, and pino's serializer, which write every
+property; an option, since nobody wants the shorter line.
+
+Example:
+
+```text
+Before
+10:42:12 ERROR [ultimabase] A request failed.
+    AggregateError
+        at ...
+
+After
+10:42:12 ERROR [ultimabase] A request failed.
+    AggregateError
+        at ...
+    code: ECONNREFUSED
+    cause: Error: connect ECONNREFUSED 127.0.0.1:5432
+            at ...
+        code: ECONNREFUSED
 ```

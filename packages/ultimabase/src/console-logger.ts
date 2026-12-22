@@ -8,10 +8,56 @@ type Level = 'info' | 'warn' | 'error'
 
 const colors = { info: 'green', warn: 'yellow', error: 'red' } as const
 
-/** An error as pino's `err` serializer writes it. */
-function serialized(value: unknown): unknown {
+/**
+ * What an error carries that says why it was thrown: its code and the errors
+ * behind it, but those of `path`, which lead back to it. Its other properties
+ * may hold a row's values, and stay out (D-499).
+ */
+function behind(error: Error, path: readonly Error[]) {
+	const { code, cause, errors }: ErrorLike = error
+	const more: readonly unknown[] = Array.isArray(errors) ? errors : []
+	const causes = [cause, ...more]
+	return {
+		code:
+			typeof code === 'string' || typeof code === 'number' ? code : undefined,
+		causes: causes.filter(
+			(one): one is Error => one instanceof Error && !path.includes(one),
+		),
+	}
+}
+interface ErrorLike extends Error {
+	readonly code?: unknown
+	readonly errors?: unknown
+}
+
+/** An error as pino's `err` serializer writes it, with the errors behind it. */
+function serialized(value: unknown, path: readonly Error[] = []): unknown {
 	if (!(value instanceof Error)) return value
-	return { type: value.name, message: value.message, stack: value.stack }
+	const within = [...path, value]
+	const { code, causes } = behind(value, within)
+	return {
+		type: value.name,
+		message: value.message,
+		stack: value.stack,
+		code,
+		...(causes.length > 0 && {
+			causes: causes.map((one) => serialized(one, within)),
+		}),
+	}
+}
+
+/** An error's stack, then its code and the errors behind it, indented. */
+function stackOf(error: Error, path: readonly Error[] = []): string {
+	const within = [...path, error]
+	const { code, causes } = behind(error, within)
+	return [
+		error.stack ?? `${error.name}: ${error.message}`,
+		...(code === undefined ? [] : [`code: ${code}`]),
+		...causes.map((one) => `cause: ${stackOf(one, within)}`),
+	]
+		.join('\n')
+		.replaceAll(/^/gmu, '    ')
+		.slice(path.length === 0 ? 0 : 4)
 }
 
 /** A value JSON cannot hold, such as a BigInt or a cycle, as `inspect` shows it. */
@@ -67,12 +113,7 @@ function readable(
 		msg,
 		...details,
 	]
-	const stacks = errors.map((error) =>
-		(error.stack ?? `${error.name}: ${error.message}`).replaceAll(
-			/^/gmu,
-			'    ',
-		),
-	)
+	const stacks = errors.map((error) => stackOf(error))
 	return [line.filter((part) => part !== undefined).join(' '), ...stacks].join(
 		'\n',
 	)

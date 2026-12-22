@@ -37,6 +37,19 @@ const terminal = (stdout: boolean, stderr = stdout) => {
 	process.stderr.isTTY = stderr
 }
 
+/** An error whose cause is two others, one of which leads back to it. */
+function failure() {
+	const first = Object.assign(new Error('IPv6.'), { code: 57, detail: 'ada' })
+	const second = new Error('IPv4.')
+	const refused = Object.assign(
+		new AggregateError([first, second, 'text'], 'All failed.'),
+		{ code: 'ECONNREFUSED' },
+	)
+	const failed = new Error('No connection.', { cause: refused })
+	second.cause = failed
+	return { failed, refused, first, second }
+}
+
 beforeEach(() => {
 	for (const spy of Object.values(lines)) spy.mockClear()
 	terminal(false)
@@ -44,6 +57,14 @@ beforeEach(() => {
 afterEach(() => {
 	terminal(terminals.stdout, terminals.stderr)
 	vi.unstubAllEnvs()
+})
+
+/** An error as a JSON line holds it. */
+const entryOf = (one: Error, more: object) => ({
+	type: one.name,
+	message: one.message,
+	stack: one.stack,
+	...more,
 })
 
 describe('consoleLogger', () => {
@@ -66,6 +87,25 @@ describe('consoleLogger', () => {
 				level: 'error',
 				time: aTime,
 				err: { type: 'RangeError', message: 'Too far.', stack: err.stack },
+			},
+		])
+	})
+
+	it('writes the code and the errors behind an error, not its other properties (D-499)', () => {
+		const { failed, refused, first, second } = failure()
+		consoleLogger().error({ err: failed })
+		expect(entries('error')).toEqual([
+			{
+				level: 'error',
+				time: aTime,
+				err: entryOf(failed, {
+					causes: [
+						entryOf(refused, {
+							code: 'ECONNREFUSED',
+							causes: [entryOf(first, { code: 57 }), entryOf(second, {})],
+						}),
+					],
+				}),
 			},
 		])
 	})
@@ -136,6 +176,27 @@ describe('consoleLogger in a terminal', () => {
 		expect(stack).toEqual([
 			...(err.stack ?? '').split('\n').map((part) => `    ${part}`),
 			'    TypeError: No stack.',
+		])
+	})
+
+	it('writes the code and the errors behind an error under its stack (D-499)', () => {
+		terminal(true)
+		const { failed, refused, first, second } = failure()
+		for (const one of [failed, refused, first, second]) {
+			one.stack = `${one.name}: ${one.message}\n    at here`
+		}
+		consoleLogger().error({ err: failed }, 'Down.')
+		expect(written('error')[0]?.split('\n').slice(1)).toEqual([
+			'    Error: No connection.',
+			'        at here',
+			'    cause: AggregateError: All failed.',
+			'            at here',
+			'        code: ECONNREFUSED',
+			'        cause: Error: IPv6.',
+			'                at here',
+			'            code: 57',
+			'        cause: Error: IPv4.',
+			'                at here',
 		])
 	})
 
