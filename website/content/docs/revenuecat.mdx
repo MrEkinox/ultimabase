@@ -230,7 +230,9 @@ the path `/webhooks/revenuecat`, and give its signing secret to
   the event once, enqueues the sync of each payer it names and answers 200. A forged event gets 401, a body that is no event 400.
 - The sync reads the payer's subscriptions, purchases and events from
   RevenueCat, and writes the rows and credits. An
-  event is only a hint: late or out of order, it leaves nothing stale.
+  event is only a hint: early, late or out of order, it leaves nothing
+  stale. A period that ends within the hour is read again a minute after
+  its end.
 - An hourly job syncs each payer whose period ended more than an hour ago,
   which covers a renewal or an expiration whose event was lost, runs the
   events still waiting, and closes the customers of deleted payers.

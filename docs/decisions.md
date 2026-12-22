@@ -28128,7 +28128,7 @@ export const PackSubscription = defineSubscription({
 
 ## D-460: RevenueCat's sync reads a customer back, and catches up per customer
 
-Amended by D-465.
+Amended by D-465, D-470.
 
 Choice: like Stripe's (D-375), the sync holds no lock across RevenueCat and
 writes what RevenueCat holds; unlike Stripe, RevenueCat has no feed of all
@@ -28654,4 +28654,31 @@ await postEvent(test.url, envelope, { secret: project.webhookSecret })
 const sub = project.buy(ada, 'pro_month', { amount: 9_99, currency: 'GBP' })
 await project.deliver(test.url)
 project.renew(sub)
+```
+
+## D-470: A period about to end is read again just after its end
+
+Choice: amends D-460 point 6. When a payer's sync, run as a job, reads a
+period that ends within the hour, the job enqueues the payer's sync for a
+minute after that end. The hourly job stays, for a lost event.
+
+Why: RevenueCat sends the event before its API changes. On the sandbox, a
+trial that ended at 12:27:58 with a declined card sent `EXPIRATION` by
+12:27:28, while the API answered `trialing`, with access, until 12:27:58.
+The event's sync wrote that state, no other event came, and the row gave
+access until the hourly job, one to two hours later. A renewal announced
+early leaves a past `currentPeriodEnd` on a payer who paid, for as long.
+
+Rejected:
+
+- Trusting the event's type: events arrive late and out of order, which is
+  why the plugin reads the API (D-460).
+- Running the scan more often: it reads every customer row each time.
+
+Example:
+
+```ts
+// 12:27:28, EXPIRATION arrives: { status: 'trialing', givesAccess: true }
+// 12:28:58, before: the same row, until the hourly job
+// 12:28:58, after:  { status: 'in_billing_retry', givesAccess: false }
 ```

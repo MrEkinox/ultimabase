@@ -37,6 +37,7 @@ async function at(time: number) {
 	vi.setSystemTime(started + time)
 	await runJobs()
 }
+const row = async () => (await Subscriptions.findMany({}, M))[0]
 const logged = (level: string) =>
 	lines
 		.filter((line) => line.level === level)
@@ -130,6 +131,39 @@ describe('the hourly scan', () => {
 })
 
 describe("an event's job", () => {
+	it('reads the payer again after a period its event ended early', async () => {
+		// As the sandbox did: the expiration 30 seconds before the end, while
+		// the API still gives access.
+		const end = started + 30_000
+		const ada = await subscribed('ada@example.com', {
+			status: 'trialing',
+			current_period_ends_at: end,
+		})
+		const customers = JSON.stringify([ada.id])
+		const data = { revenueCatId: 'early', type: 'EXPIRATION', customers }
+		const { id } = await RevenueCatEvent.create({ data }, M)
+		await eventJob.enqueue({ event: id })
+		await runJobs()
+		const [held] = fake.customer(ada.id).subscriptions
+		if (held === undefined) throw new Error('No subscription.')
+		fake.customer(ada.id).subscriptions[0] = {
+			...held,
+			status: 'in_billing_retry',
+			gives_access: false,
+		}
+		await at(minute)
+		expect(await row()).toMatchObject({ status: 'trialing' })
+		await at(2 * minute)
+		expect(await row()).toMatchObject({
+			status: 'in_billing_retry',
+			givesAccess: false,
+		})
+		// Read once more, not on and on.
+		const { length } = fake.calls
+		await at(30 * minute)
+		expect(fake.calls).toHaveLength(length)
+	})
+
 	it('runs an event once, though enqueued again', async () => {
 		const ada = await subscribed('ada@example.com', {})
 		const data = {

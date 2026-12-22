@@ -21,14 +21,20 @@ const keepEvents = 7 * 24 * hour
 /** The customers the hourly job reads at once. */
 const page = 500
 
-/** Syncs one payer: an event's, a call's, or one past its period's end. */
+/**
+ * Syncs one payer: an event's, a call's, or one past its period's end.
+ * RevenueCat sends the event of a period's end before its API says so: a
+ * period that ends within the hour is read again just after (D-470).
+ */
 export const syncJob: Job<'revenuecat.sync', { readonly payer: string }> =
 	defineJob({
 		name: 'revenuecat.sync',
 		input: strings('payer'),
 		key: ({ payer }) => payer,
 		run: async ({ input }) => {
-			await syncPayer(input.payer)
+			const next = await syncPayer(input.payer)
+			const left = (next?.getTime() ?? Infinity) - Date.now()
+			if (left < hour) await syncJob.enqueue(input, { after: left + minute })
 		},
 	})
 

@@ -319,9 +319,9 @@ async function readCustomer(
 /**
  * Writes what RevenueCat holds of the payer. The sync takes the next number
  * of the customer's syncs, reads RevenueCat, then writes only when no sync
- * begun after it wrote first.
+ * begun after it wrote first. Returns when the payer is to be read again.
  */
-export async function syncPayer(payer: string): Promise<void> {
+export async function syncPayer(payer: string): Promise<Date | null> {
 	const running = runningOf('revenuecat.sync')
 	const client = clientOf('revenuecat.sync')
 	const held = await customerRow(payer)
@@ -329,15 +329,16 @@ export async function syncPayer(payer: string): Promise<void> {
 		{ where: { id: held.id }, data: { syncsBegun: { increment: 1 } } },
 		M,
 	)
-	if (begun === undefined) return
+	if (begun === undefined) return null
 	const readAt = Date.now()
 	const state = await readCustomer(running, client, begun)
+	const renewsAt = renewsAtOf(state, readAt)
 	await transaction(async () => {
 		const number = begun.syncsBegun
 		const data = {
 			syncWritten: number,
 			syncedAt: new Date(readAt),
-			renewsAt: renewsAtOf(state, readAt),
+			renewsAt,
 			...state.newest,
 		}
 		// The customer's lock, taken by the write.
@@ -353,4 +354,5 @@ export async function syncPayer(payer: string): Promise<void> {
 		await writePurchases(running, purchase, payer, state)
 		await writeCredits(running, payer, state)
 	})
+	return renewsAt
 }
