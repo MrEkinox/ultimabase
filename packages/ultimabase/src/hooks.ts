@@ -3,6 +3,7 @@
 // transaction, the `*Commit` hooks once it commits.
 import { and, recordOf } from './access.ts'
 import type { Filter, Row } from './adapter.ts'
+import { entriesCopied } from './copied.ts'
 import type { hookNames } from './plugin-code.ts'
 import { commandOf, outsideCommands } from './plugin-code.ts'
 import type { FindOperation } from './model.ts'
@@ -184,24 +185,6 @@ export function settles(events: readonly Event[]): boolean {
 type RowOf = (event: Event, at: number) => Promise<Row | undefined>
 /** The rows a write returned, and the count of writes they stand for. */
 type Seed = { readonly rows: readonly Row[]; stamp: number | undefined }
-
-/**
- * A copy of what a hook may change in place: a date, a list, a json object.
- * A frozen value or a class's, as a plugin's, stays the plugin's (D-429).
- */
-function copied(value: unknown): unknown {
-	if (typeof value !== 'object' || value === null) return value
-	if (Object.isFrozen(value)) return value
-	if (value instanceof Date) return new Date(value)
-	if (Array.isArray(value)) return value.map(copied)
-	if (Object.getPrototypeOf(value) !== Object.prototype) return value
-	return entriesCopied(value)
-}
-
-const entriesCopied = (value: object): { [key: string]: unknown } =>
-	Object.fromEntries(
-		Object.entries(value).map(([k, v]): [string, unknown] => [k, copied(v)]),
-	)
 
 /** The most rows read at once for the `after*` hooks (D-329). */
 const most = 1000

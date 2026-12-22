@@ -1,5 +1,6 @@
 // A write's `data` before its hooks (D-67): checked for shape, then given
 // its defaults, its types checked and its values validated (D-23, D-53).
+import { copied } from './copied.ts'
 import type { Issue } from './errors.ts'
 import { InvalidQuery, PublicError } from './errors.ts'
 import type { Caller } from './rules.ts'
@@ -204,7 +205,7 @@ function defaults(model: ModelInfo, draft: Draft, caller: Caller): void {
 		const value: unknown =
 			typeof fallback === 'function'
 				? Reflect.apply(fallback, undefined, [{ caller }])
-				: fallback
+				: copied(fallback)
 		if (value === undefined) continue
 		draft[field.name] =
 			field.kind === 'one'

@@ -103,6 +103,28 @@ describe('a beforeCreate draft', () => {
 	})
 })
 
+it('keeps a json default as declared when a hook changes it', async () => {
+	const Team = defineModel({
+		name: 'Team',
+		fields: (f) => ({ name: f.string(), meta: f.json({ default: {} }) }),
+	}).with({
+		hooks: {
+			beforeCreate: ({ data }) => {
+				if (data.name === 'first') Object.assign(Object(data.meta), { vip: 1 })
+			},
+		},
+	})
+	const app = defineApp({ database: memory(), models: [Team] })
+	await app.start()
+	try {
+		const first = await Team.create({ data: { name: 'first' } }, M)
+		const next = await Team.create({ data: { name: 'next' } }, M)
+		expect([first.meta, next.meta]).toStrictEqual([{ vip: 1 }, {}])
+	} finally {
+		await app.stop()
+	}
+})
+
 describe('a before* draft', () => {
 	let app: ReturnType<typeof defineApp>
 	beforeEach(async () => {
