@@ -39,6 +39,22 @@ function fail(message: string): never {
 	throw new Refused(message)
 }
 
+/** What deleting a relation's target does to its rows (D-54). */
+export function onDeleteOf(
+	where: string,
+	options: FieldOptions,
+	optional: boolean,
+): 'cascade' | 'restrict' | 'setNull' {
+	const asked = options['onDelete']
+	if (asked === 'setNull' && !optional) {
+		fail(`${where}: setNull needs an optional relation.`)
+	}
+	if (asked === 'cascade' || asked === 'restrict' || asked === 'setNull') {
+		return asked
+	}
+	return optional ? 'setNull' : 'restrict'
+}
+
 /**
  * The hidden `one` of each kind of `field`, its target resolved by
  * `targetOf`; stops startup on an option a `oneOf` does not take.
@@ -57,16 +73,7 @@ export function oneOfOf(
 		}
 	}
 	const optional = field.options['optional'] === true
-	const asked = field.options['onDelete']
-	if (asked === 'setNull' && !optional) {
-		fail(`${where}: setNull needs an optional relation.`)
-	}
-	const onDelete =
-		asked === 'cascade' || asked === 'restrict' || asked === 'setNull'
-			? asked
-			: optional
-				? 'setNull'
-				: 'restrict'
+	const onDelete = onDeleteOf(where, field.options, optional)
 	const kinds = new Map<string, { field: string; target: string }>()
 	const ones: Linked[] = []
 	for (const [kind, thunk] of field.targets) {

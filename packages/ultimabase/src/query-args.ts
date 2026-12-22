@@ -8,7 +8,6 @@ import { partialOf, plain, targetNames } from './partial-target.ts'
 import { concealed } from './one-sided.ts'
 import type { ModelInfo } from './schema.ts'
 import type { VirtualInfo } from './schema-virtuals.ts'
-import { isValueView } from './schema-virtuals.ts'
 import { countRead, isCount, tally } from './count-view.ts'
 import type { Tally } from './count-view.ts'
 import { counted } from './query-counted.ts'
@@ -23,6 +22,7 @@ import {
 	systemFields,
 	unknownKey,
 } from './query-where.ts'
+import { valued } from './relations.ts'
 
 /** What a query returns of each row, and of each relation it reads. */
 export type Shape = {
@@ -281,7 +281,7 @@ export function plan(
 	// A needed view is read as the caller, out of the row unless asked (D-456).
 	for (const name of new Set(needs)) {
 		const field = model.fields.get(name)
-		if (!isValueView(field)) continue
+		if (!valued(field)) continue
 		if (isCount(field)) tallies.set(name, tally(models, model, field, scope))
 		else related(name, oneId, at(name), false)
 	}
@@ -330,7 +330,7 @@ export function plan(
 		...virtuals.keys(),
 	]
 	if (!names.some((name) => scope?.ruled(model, name) === true)) {
-		const stored = needs.filter((name) => !isValueView(model.fields.get(name)))
+		const stored = needs.filter((name) => !valued(model.fields.get(name)))
 		read.fields = [...new Set(['id', ...shown, ...stored])]
 	}
 	return {

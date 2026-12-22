@@ -5,15 +5,9 @@ import type { ModelDefinition, Output } from './definition.ts'
 import { holdsPage, outputOf } from './definition.ts'
 import { Refused } from './errors.ts'
 import { isObject, systemFields } from './query-where.ts'
+import { valued } from './relations.ts'
 import type { Standard } from './validation.ts'
 import { standardOf } from './validation.ts'
-
-/** Whether `field` is a view read as a value: an exists, a count, an aggregate. */
-export const isValueView = (field: SchemaField | undefined): boolean =>
-	field?.kind === 'many' &&
-	(field.exists === true ||
-		field.count === true ||
-		field.aggregate !== undefined)
 
 export type VirtualInfo = {
 	readonly name: string
@@ -99,7 +93,7 @@ function readable(
 		systemFields.includes(name) ||
 		field?.kind === 'scalar' ||
 		(field?.kind === 'one' && field.stored) ||
-		isValueView(field)
+		valued(field)
 	)
 }
 

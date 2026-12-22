@@ -7,6 +7,7 @@ import type { FieldInfo, ModelInfo } from './schema.ts'
 import { readRules } from './access.ts'
 import { Refused } from './errors.ts'
 import { isObject, misfit } from './query-values.ts'
+import { systemFields } from './query-where.ts'
 
 type Fields = ReadonlyMap<string, FieldInfo>
 
@@ -68,10 +69,6 @@ function insensitiveIndex(
 	}
 }
 
-// The kernel's fields: in a non-unique index only, in no where (D-22, D-174,
-// D-215).
-const implicit = new Set(['id', 'createdAt', 'updatedAt'])
-
 /**
  * A partial unique index's filter: scalar fields that are no list, no json
  * and no plugin's field type, each equal to a value or `null`, or not
@@ -93,7 +90,7 @@ function whereOf(
 	}
 	const normal: { [field: string]: IndexWhere[string] } = {}
 	for (const [name, given] of Object.entries(where)) {
-		const field = implicit.has(name) ? undefined : fields.get(name)
+		const field = systemFields.includes(name) ? undefined : fields.get(name)
 		if (
 			field?.kind !== 'scalar' ||
 			field.list ||
@@ -135,7 +132,7 @@ export function checkIndexes(
 			throw new Refused(`${model}: an index names at least one field.`)
 		}
 		for (const name of index.fields) {
-			if (implicit.has(name)) {
+			if (systemFields.includes(name)) {
 				if (index.unique !== true) continue
 				throw new Refused(
 					`${model}: a unique index cannot name '${name}', which the kernel sets.`,

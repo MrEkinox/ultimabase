@@ -19,7 +19,7 @@ import type { Linked } from './pairing.ts'
 import { namedOf, pairsOf } from './pairing.ts'
 import { installedUses } from './plugin-use.ts'
 import type { OneOfInfo } from './one-of-schema.ts'
-import { facing, oneOfOf } from './one-of-schema.ts'
+import { facing, onDeleteOf, oneOfOf } from './one-of-schema.ts'
 import { oneSidedOf } from './one-sided.ts'
 import { checkOneViews, oneViewField } from './one-views.ts'
 import type { ViewKind } from './relations.ts'
@@ -90,20 +90,10 @@ function relationField(link: Linked, inverse: Linked | undefined): FieldInfo {
 	}
 	// The side of a one-to-one that names the other stores no key (D-237).
 	const stored = namedOf(link) === undefined
-	const asked = field.options['onDelete']
 	const theirs = inverse && `${inverse.model}.${inverse.name}`
-	if (!stored && asked !== undefined) {
+	if (!stored && field.options['onDelete'] !== undefined) {
 		fail(`${where}: onDelete belongs on ${theirs}, which stores the key.`)
 	}
-	if (asked === 'setNull' && !optional) {
-		throw new Refused(`${where}: setNull needs an optional relation.`)
-	}
-	const onDelete =
-		asked === 'cascade' || asked === 'restrict' || asked === 'setNull'
-			? asked
-			: optional
-				? 'setNull'
-				: 'restrict'
 	const dbName = field.options['dbName']
 	return {
 		kind: 'one',
@@ -114,7 +104,7 @@ function relationField(link: Linked, inverse: Linked | undefined): FieldInfo {
 			: { stored: false, inverse: inverse.name }),
 		unique: stored && inverse?.field.kind === 'one',
 		optional,
-		onDelete,
+		onDelete: onDeleteOf(where, field.options, optional),
 		...(typeof dbName === 'string' ? { dbName } : {}),
 		...withinOf(where, field.options, stored, theirs),
 		options: field.options,
