@@ -16,6 +16,11 @@ import { LiveError } from './error.ts'
 /** A live subscription's result, and what adds rows to its list. */
 export type LiveSubscriptionResult<TData> = useSubscription.Result<TData> & {
 	/**
+	 * The last `data` received, kept while `data` is undefined: the rows of new
+	 * variables load, or the subscription failed or waits on `skipToken`.
+	 */
+	readonly previousData: TData | undefined
+	/**
 	 * Adds `first` rows to the list, or a page of the first page's size;
 	 * resolves once they arrived. A call during a growth is ignored, and a
 	 * growth that fails goes to `error`, the list as it was.
@@ -96,6 +101,12 @@ export function useLiveSubscription<
 		options: SkipToken | useSubscription.Options<TData, TVariables>,
 	) => useSubscription.Result<TData> = useSubscription
 	const result = subscribed(subscription, given === skipToken ? given : asked)
+	// Written once shown, not a state: a message renders once (D-472).
+	const shown = useRef<TData>(undefined)
+	useEffect(() => {
+		if (result.data !== undefined) shown.current = result.data
+	}, [result.data])
+	const previousData = result.data ?? shown.current
 	// A growth's failure ends with its subscription: its variables changed, or
 	// it restarted, and the link set what grows the new one.
 	const failed = failure?.by === live.control.fetchMore ? failure : undefined
@@ -103,9 +114,10 @@ export function useLiveSubscription<
 		() => ({
 			...result,
 			...(failed && !result.error && { error: failed.error }),
+			previousData,
 			fetchMore: live.fetchMore,
 			fetchingMore,
 		}),
-		[result, live, failed, fetchingMore],
+		[result, previousData, live, failed, fetchingMore],
 	)
 }
