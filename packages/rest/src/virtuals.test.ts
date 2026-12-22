@@ -318,6 +318,21 @@ describe('a virtual over REST', () => {
 		)
 	})
 
+	it('counts the rows its type holds, as a function’s output', async () => {
+		const limits = { pagination: 'list', take: 10 } as const
+		const { url } = await serving({ ...limits, maxRows: 41 })
+		// Three stages, and for each its album, a cover, an image and 10 others.
+		const refused = await call(url, 'GET', threeWith({ album: true }))
+		expect(refused.status).toBe(400)
+		expect(at(refused.body, 'message')).toBe(
+			'The request asks for more than 41 rows. Ask for fewer with take.',
+		)
+		await stop?.()
+		const { url: larger } = await serving({ ...limits, maxRows: 42 })
+		const { status } = await call(larger, 'GET', threeWith({ album: true }))
+		expect(status).toBe(200)
+	})
+
 	it('holds no more than take rows under a selected relation', async () => {
 		const { url, lines } = await serving({ pagination: 'list', take: 2 })
 		expect((await call(url, 'GET', mapsWith({ url: true }))).status).toBe(200)

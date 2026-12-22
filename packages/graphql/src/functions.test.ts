@@ -677,6 +677,16 @@ describe('limits', () => {
 		)
 	})
 
+	it('counts take rows read for each row of a list (D-480)', async () => {
+		const { send } = await serving({ take: 5, maxRows: 10 })
+		// 5 posts, 5 authors, then 5 posts read, their authors and 5 posts more.
+		const nested = `{ recent { author { posts(first: 0) { edges { node {
+			author { posts(first: 0) { edges { cursor } } } } } } } } }`
+		expect(at(await send(nested), 'errors', 0, 'message')).toBe(
+			'The document reads more than 20 rows, the one past each page included. Nest fewer lists.',
+		)
+	})
+
 	it('refuses a list longer than take under a selected relation', async () => {
 		const { send, lines } = await serving({ take: 1 })
 		await seeded()

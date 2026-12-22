@@ -1148,6 +1148,42 @@ describe('a live row', () => {
 	})
 })
 
+/** A board's cards, 1 past a page of none, its board and that one's cards. */
+const cards = (first: number) =>
+	`{ cards(first: 0) { edges { node { board { cards(first: ${first}) { edges { cursor } } } } } } }`
+
+const boards = (first: number) =>
+	`subscription { boards(first: 1) { edges { node ${cards(first)} } } }`
+
+describe('a live read', () => {
+	it('is refused when it reads more than 50 times maxRows (D-480)', async () => {
+		const url = await started({
+			graphql: { maxRows: 1 },
+			models: [Task, Note, Board, Card],
+		})
+		const { id } = await Board.create({ data: {} }, M)
+		const refused = {
+			errors: [
+				containing({
+					message:
+						'The document reads more than 50 rows, the one past each page included. Nest fewer lists.',
+					extensions: { code: 'BAD_USER_INPUT' },
+				}),
+			],
+		}
+		const row = (first: number) =>
+			`subscription { board(where: { id: "${id}" }) ${cards(first)} }`
+		expect(await next(subscribed(url, row(48)))).toEqual(refused)
+		expect(await next(subscribed(url, row(47)))).toMatchObject({
+			data: { board: { cards: { edges: [] } } },
+		})
+		expect(await next(subscribed(url, boards(47)))).toEqual(refused)
+		expect(await next(subscribed(url, boards(46)))).toMatchObject({
+			data: { boards: { edges: [{ node: { cards: { edges: [] } } }] } },
+		})
+	})
+})
+
 describe('the subscriptions', () => {
 	it('are the live models’ and functions’ only', async () => {
 		await started()

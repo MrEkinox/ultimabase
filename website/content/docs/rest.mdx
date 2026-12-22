@@ -493,6 +493,9 @@ of a live model answers a stream of Server-Sent Events when the request sends
 
 - `maxRows` counts each list's `first` or `last` times the lists above it, or
   its `take` in list mode.
+- A request reads at most twice `maxRows` rows, a live one 50 times. Each connection
+  reads one row past its page, to know `hasNextPage`, and what is nested under it:
+  `first=0` reads one.
 - `maxDepth` counts the fields a request nests, and each relation its `orderBy`
   goes through.
 - Master is bounded by none of them.

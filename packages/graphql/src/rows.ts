@@ -54,8 +54,8 @@ function rootReads(registry: Registry): ReadonlyMap<string, Read> {
 	return reads
 }
 
-/** What a document, or a live list in it, returns. */
-type Tally = { rows: number; values: number }
+/** What a document, or a live list in it, returns; `reads`, the rows read for it. */
+type Tally = { rows: number; values: number; reads: number }
 
 export type Limits = { readonly maxRows: number; readonly maxDepth: number }
 
@@ -92,9 +92,15 @@ export function rowBudget(
 			fragments: args.fragmentDefinitions,
 			variableValues: args.variableValues,
 		}
-		const total: Tally = { rows: 0, values: 0 }
+		const total: Tally = { rows: 0, values: 0, reads: 0 }
 		let wide = false
+		const { operation } = args
 		const maxValues = maxRows * 50
+		// A connection reads one row past its page, whose relations are read too:
+		// each nested `first: 1` doubles the rows read, and `first: 0` hides
+		// them (D-480).
+		const maxReads =
+			operation.operation === 'subscription' ? maxValues : maxRows * 2
 		let rootFields = 0
 		let deepest = 0
 		// The function's or virtual's list above the row past `maxRows` (D-109).
@@ -108,11 +114,13 @@ export function rowBudget(
 			tally: Tally = total,
 			live = false,
 			through?: { name: string; size: number },
+			timesRead = times,
 		): void => {
 			for (const fields of grouped(info, nodes, responseKey).values()) {
 				if (total.rows > maxRows || tally.values > maxValues) return
-				// One per row above it, `__typename` included.
-				tally.values += times
+				// One per row above it, `__typename` included, and one under an empty
+				// page, whose fields are walked for the rows they read.
+				tally.values += times || 1
 				const [node] = fields
 				const field = type.getFields()[node.name.value]
 				if (field === undefined) continue
@@ -126,12 +134,14 @@ export function rowBudget(
 				if (kept?.kind === 'many' && isObjectType(named)) {
 					// One row it follows and the rows it nests, whatever its window:
 					// past `maxValues`, the count stops and the list is refused.
-					const own = { rows: 1, values: 0 }
+					const own = { rows: 1, values: 0, reads: 1 }
 					walk(named, fields, 1, '', level + 1, own)
 					wide = own.values > Math.min(own.rows * 50, maxValues)
+					total.reads += own.reads
 					continue
 				}
 				let each = times
+				let eachRead = timesRead
 				if (read?.kind === 'many') {
 					const asked = getArgumentValues(field, node, args.variableValues)
 					const size = sizeOf(
@@ -142,22 +152,36 @@ export function rowBudget(
 					deepest = Math.max(deepest, level + sortDepth(asked['orderBy']))
 					const counted = grouped(info, fields).has('totalCount')
 					each *= counted ? Math.max(size, read.entry.take) : size
+					eachRead *= list ? size : size + 1
 					if (counted && root !== '') rootFields += 1
-				} else if (read?.kind === 'list') each *= read.size
+				} else if (read?.kind === 'list') {
+					each *= read.size
+					eachRead *= read.size
+				}
 				const name =
 					root === '' ? `${type.name}.${node.name.value}` : node.name.value
 				const via = read?.kind === 'list' ? { name, size: read.size } : through
 				if (read !== undefined && !live) tally.rows += each
+				if (read !== undefined) tally.reads += eachRead
 				if (total.rows > maxRows) blamed ??= via
 				if (root !== '') rootFields += 1
 				// A connection's and an edge's fields are no level (D-185).
 				const below = registry.wrappers.has(type.name) ? level : level + 1
-				if (isObjectType(named) && each > 0) {
-					walk(named, fields, each, '', below, tally, live || liveRow, via)
+				if (isObjectType(named) && eachRead > 0) {
+					walk(
+						named,
+						fields,
+						each,
+						'',
+						below,
+						tally,
+						live || liveRow,
+						via,
+						eachRead,
+					)
 				}
 			}
 		}
-		const { operation } = args
 		const type = args.schema.getRootType(operation.operation)
 		// `validateExecutionArgs` refused an operation the schema has no root for.
 		if (type) walk(type, [operation], 1, operation.operation, 1)
@@ -180,6 +204,11 @@ export function rowBudget(
 			}
 			const fewer = list ? 'take' : 'first or last'
 			return new GraphQLError(`${asked} Ask for fewer with ${fewer}.`)
+		}
+		if (total.reads > maxReads) {
+			return new GraphQLError(
+				`The document reads more than ${maxReads.toLocaleString('en-US')} rows, the one past each page included. Nest fewer lists.`,
+			)
 		}
 		if (total.values > maxValues) {
 			return new GraphQLError(

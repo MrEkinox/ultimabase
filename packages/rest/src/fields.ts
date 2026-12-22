@@ -19,7 +19,7 @@ import type { Api, Args, Entry } from './entries.ts'
 import { entryOf, system } from './entries.ts'
 import { oneOfRead } from './one-ofs.ts'
 import type { Out, Shape } from './shapes.ts'
-import { shaped } from './shapes.ts'
+import { outputRows, shaped } from './shapes.ts'
 import { isArgs, unknownKey, whereOf } from './values.ts'
 
 /** A row's fields and its relations' reads, as the kernel takes them. */
@@ -256,7 +256,8 @@ class Reader {
 		const { name, output } = virtual
 		if (output.kind !== 'model') {
 			const toJSON = (given: unknown) => declared(this.#api, output, given)
-			return { read: value, field: { kind: 'scalar', name, toJSON } }
+			const rows = outputRows(output, this.#api.take)
+			return { read: value, field: { kind: 'scalar', name, toJSON, rows } }
 		}
 		if (value !== true && !isArgs(value)) {
 			throw new InvalidQuery(where, `${where} must be true or an object.`)

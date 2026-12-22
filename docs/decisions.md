@@ -4688,7 +4688,7 @@ curl -X POST localhost:3000/webhooks/stripe -d '{"id":"…"}' \
 
 ## D-107: `graphqlPlugin()`, the schema it generates and how it mounts
 
-Amended by D-125, D-128, D-132, D-153, D-185, D-206, D-227 and D-349.
+Amended by D-125, D-128, D-132, D-153, D-185, D-206, D-227, D-349 and D-480.
 
 Choice: completes D-16, D-34, D-41, D-45 and D-55.
 
@@ -29202,4 +29202,55 @@ await User.update({
 })
 // before: the open list kept the team's documents
 // after:  { changes: [{ remove: '…', gone: true }] }
+```
+
+## D-480: The rows read are bounded, not only the rows returned
+
+Choice: amends D-107 point 6 and D-154, over GraphQL and REST alike.
+
+1. A document or a request that reads more than twice `maxRows` rows, 40,000 by
+   default, is refused before it runs with `BAD_USER_INPUT`: "The document reads
+   more than 40,000 rows, the one past each page included. Nest fewer lists."
+   REST says "The request". The row a page reads to know `hasNextPage` counts,
+   and what is nested under it, whatever the page returns: `first: 0` reads one
+   row. A list with `pagination: 'list'` reads none past its own.
+2. A live read, whose rows `maxLive` bounds, is refused past 50 times `maxRows`
+   for one row it follows and the rows it nests, the bound of its values
+   (D-349).
+3. `maxRows` keeps its meaning and its message, the one sent when both are over.
+   Master is not counted. It is no option: `maxRows` sets both.
+4. Over REST, a virtual whose output is a `defineType` counts the rows the type
+   holds, as D-151 point 6 says and as GraphQL counts them.
+
+Why: the budget counted what each page returns, while each page reads one row
+more, whose relations are read too. Eight nested `first: 0` under five aliases,
+723 bytes of an anonymous caller, returned nothing, counted as nothing and held
+the server for 7 seconds; a REST address of 336 bytes, for 8 seconds.
+
+Rejected: not reading what is nested under the row past the page. The kernel
+reads relations with their page in one query, and would need a second one per
+list. Counting the row in `maxRows` itself: `first: 100` nested twice, 10,100
+rows, would count 10,302, and every limit an application chose would change.
+Once `maxRows`: a legal document of 20,000 rows reads a little more.
+
+Example:
+
+```graphql
+# graphqlPlugin({ maxRows: 10 })
+{
+	users(first: 0) {
+		edges {
+			node {
+				posts(first: 20) {
+					edges {
+						cursor
+					}
+				}
+			}
+		}
+	}
+}
+# before: runs, and reads 22 rows
+# after:  The document reads more than 20 rows, the one past each page
+#         included. Nest fewer lists.
 ```

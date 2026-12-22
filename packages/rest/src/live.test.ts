@@ -1060,6 +1060,15 @@ describe('a live function', () => {
 	})
 })
 
+/** A task, its project and its tasks, their projects and theirs. */
+const nestedWith = (tasks: object) => ({
+	project: {
+		include: {
+			tasks: { first: 3, include: { project: { include: { tasks } } } },
+		},
+	},
+})
+
 describe('the live reads', () => {
 	it('are the live models’ only', async () => {
 		const api = await started()
@@ -1122,6 +1131,29 @@ describe('the live reads', () => {
 		const reached = await answered(`${api}/tasks${include}`, asMaster)
 		expect(reached.status).toBe(400)
 		expect(JSON.stringify(reached.body)).toContain('Project')
+	})
+
+	it('refuse a row that reads more than 50 times maxRows (D-480)', async () => {
+		const api = await started({ rest: { maxRows: 1 } })
+		// 1 + 1 + 4 + 4 + 4 x 4 = 26, then 4 x 4 x 2 more.
+		const deep = {
+			first: 3,
+			include: { project: { include: { tasks: { first: 0 } } } },
+		}
+		for (const path of ['tasks', 'tasks/x']) {
+			const { status, body } = await answered(
+				`${api}/${path}${qs({ include: nestedWith(deep) })}`,
+			)
+			expect(status).toBe(400)
+			expect(JSON.stringify(body)).toContain(
+				'The request reads more than 50 rows, the one past each page included.',
+			)
+			// Under it, refused for what it reaches instead.
+			const under = await answered(
+				`${api}/${path}${qs({ include: nestedWith({ first: 3 }) })}`,
+			)
+			expect(JSON.stringify(under.body)).toContain('Project')
+		}
 	})
 
 	it('are gzipped when the client takes gzip, flushed after each event', async () => {

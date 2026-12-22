@@ -8,7 +8,7 @@ import {
 	rowOf,
 	rowsOf,
 } from '@ultimabase/http/internal'
-import type { Row } from 'ultimabase'
+import type { ExposedOutput, Row } from 'ultimabase'
 import { isArgs } from './values.ts'
 
 /** A field of the response, in the order the request wrote it. */
@@ -17,6 +17,8 @@ export type Out =
 			readonly kind: 'scalar'
 			readonly name: string
 			readonly toJSON: ((value: unknown) => unknown) | undefined
+			/** The rows a virtual's type counts (D-151). */
+			readonly rows?: number
 	  }
 	| { readonly kind: 'one'; readonly name: string; readonly shape: Shape }
 	| {
@@ -58,6 +60,23 @@ export type Shape = {
 	readonly sorted?: number
 }
 
+/**
+ * The rows `output` counts as GraphQL counts them, its pages aside (D-109):
+ * one for a row or a type, `take` for a list, times the lists above it.
+ */
+export function outputRows(
+	output: ExposedOutput | undefined,
+	take: number,
+	times = 1,
+): number {
+	if (output === undefined || output.kind === 'schema') return 0
+	if (output.kind === 'page') return 0
+	const each = output.form === 'list' ? times * take : times
+	if (output.kind === 'model') return each
+	const below = [...output.type.fields.values()]
+	return below.reduce((sum, field) => sum + outputRows(field, take, each), each)
+}
+
 /** The levels of relations a row nests, the row counting one. */
 export function depthOf(shape: Shape): number {
 	let deepest = shape.sorted ?? 0
@@ -74,20 +93,30 @@ export function depthOf(shape: Shape): number {
 	return 1 + deepest
 }
 
-/** The rows the relations of `times` rows may return, as D-107 counts them. */
-export function rowsBelow(shape: Shape, times: number): number {
+/**
+ * The rows the relations of `times` rows may return, as D-107 counts them;
+ * with `ahead`, those read for it, one past each page included (D-480).
+ */
+export function rowsBelow(shape: Shape, times: number, ahead = false): number {
 	let rows = 0
 	for (const field of shape.fields) {
-		if (field.kind === 'scalar') continue
+		if (field.kind === 'scalar') {
+			rows += times * (field.rows ?? 0)
+			continue
+		}
 		// A `oneOf` reads one row, of its kind that reads the most below.
 		if (field.kind === 'oneOf') {
-			const below = field.kinds.map(({ shape: kind }) => rowsBelow(kind, times))
+			const below = field.kinds.map(({ shape: kind }) =>
+				rowsBelow(kind, times, ahead),
+			)
 			rows += times + Math.max(0, ...below)
 			continue
 		}
-		const each = field.kind === 'one' ? times : times * field.size
+		const past = ahead && field.kind === 'many' && field.relay !== undefined
+		const size = field.kind === 'one' ? 1 : field.size + (past ? 1 : 0)
+		const each = times * size
 		rows += each
-		if (each > 0) rows += rowsBelow(field.shape, each)
+		if (each > 0) rows += rowsBelow(field.shape, each, ahead)
 	}
 	return rows
 }

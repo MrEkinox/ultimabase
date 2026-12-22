@@ -11,15 +11,9 @@ import { Refused } from 'ultimabase'
 import type { Api, Entry } from './entries.ts'
 import { checkName, entryOf } from './entries.ts'
 import { defaultShape, defaultVirtuals } from './fields.ts'
-import { shaped } from './shapes.ts'
+import { outputRows, shaped } from './shapes.ts'
 import type { Paging } from './function-pages.ts'
-import {
-	outputRows,
-	pageParams,
-	pagesOf,
-	pagingOf,
-	readPage,
-} from './function-pages.ts'
+import { pageParams, pagesOf, pagingOf, readPage } from './function-pages.ts'
 import { bounded } from './limits.ts'
 import { acceptsNull, isText, resolved } from './json-schema.ts'
 import { anyBody } from './models.ts'

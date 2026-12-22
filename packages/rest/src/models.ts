@@ -67,9 +67,9 @@ async function list(
 	const read = readerOf(api, caller.kind === 'master').list(entry, args, '')
 	// A count reads the rows it counts, however few the page returns.
 	const size = totalCount === true ? Math.max(read.size, entry.take) : read.size
-	bounded(api, caller, read.shape, size)
-	const { queries } = entry.exposed
 	const { relay } = read
+	bounded(api, caller, read.shape, size, size + (relay === undefined ? 0 : 1))
+	const { queries } = entry.exposed
 	const counting = () =>
 		queries.count(filterOf(api, entry, args['where'], 'where'), { as: caller })
 	// A count alone reads no row (D-226).
