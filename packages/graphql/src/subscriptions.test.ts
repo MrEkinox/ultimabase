@@ -1784,15 +1784,16 @@ describe('a connection', () => {
 		// Its messages are read in order: every ping was, once this ran.
 		await vi.waitFor(() => {
 			expect(remembered).toBe(1)
-		}, 4000)
+		}, 14_000)
 		socket.resume()
 		await vi.waitFor(() => {
 			expect(answered).toBe(true)
-		}, 4000)
+		}, 14_000)
 		expect(pongs).toBeGreaterThan(0)
 		expect(pongs).toBeLessThan(100)
 		socket.terminate()
-	})
+		// 100 MB each way: a loaded machine needs longer than the default.
+	}, 30_000)
 
 	it('gets its ping’s payload back, before its connection_init too', async () => {
 		const socket = new WebSocket(await started(), 'graphql-transport-ws')

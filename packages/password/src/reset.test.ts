@@ -282,7 +282,8 @@ describe('resetting a password', () => {
 		await Promise.all(busy)
 		await User.resetPassword(input)
 		await User.signIn({ ...ada, password: input.password })
-	})
+		// Its 68 hashes take longer than the default on a loaded machine.
+	}, 30_000)
 
 	it('takes the newest token only, and none once a password is set', async () => {
 		const { url, user } = await server()

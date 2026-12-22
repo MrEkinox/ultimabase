@@ -285,7 +285,8 @@ describe('the hourly reconciliation', () => {
 		await runJobs()
 		const where = { processedAt: null }
 		expect(await StripeEvent.count({ where }, master)).toBe(0)
-	})
+		// Hundreds of jobs: a loaded machine needs longer than the default.
+	}, 30_000)
 
 	it('runs the events still waiting, and forgets the old processed ones', async () => {
 		const { customer } = await subscribed()

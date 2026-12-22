@@ -128,31 +128,46 @@ export async function issueToken(
 export const invalidLink = (): PublicError =>
 	new PublicError('INVALID_CREDENTIALS', 'This link is invalid or has expired.')
 
-/**
- * The user a token of `kind` was issued to, and the address it was sent to;
- * a wrong, used or expired one fails. `accept` may refuse a valid one before
- * it is used, which keeps it.
- */
-export async function redeemToken(
+/** The user a token was issued to, and the address it was sent to. */
+export interface Redeemed {
+	readonly userId: string
+	readonly email: string | null
+}
+
+/** Whom a token of `kind` is for, kept; a wrong, used or expired one fails. */
+export async function validToken(
 	token: string,
 	kind: EmailKind,
-	accept?: (userId: string) => Promise<void>,
-): Promise<{ readonly userId: string; readonly email: string | null }> {
-	const hash = hashOf(token)
+): Promise<Redeemed> {
 	const stored = await PasswordToken.findUnique(
-		{ where: { hash }, include: { user: { select: { id: true } } } },
+		{
+			where: { hash: hashOf(token) },
+			include: { user: { select: { id: true } } },
+		},
 		M,
 	)
 	// A user in the trash has its links back once restored (D-333).
-	if (stored?.kind !== kind || stored.user === null) throw invalidLink()
-	const userId = stored.user.id
-	if (stored.expiresAt.getTime() > Date.now()) await accept?.(userId)
-	// One delete wins, so a token used twice at once works once.
-	const { count } = await PasswordToken.deleteMany({ where: { hash } }, M)
-	if (count === 0 || stored.expiresAt.getTime() <= Date.now()) {
+	if (
+		stored?.kind !== kind ||
+		stored.user === null ||
+		stored.expiresAt.getTime() <= Date.now()
+	) {
 		throw invalidLink()
 	}
-	return { userId, email: stored.email }
+	return { userId: stored.user.id, email: stored.email }
+}
+
+/** Whom a token of `kind` is for, used up. */
+export async function redeemToken(
+	token: string,
+	kind: EmailKind,
+): Promise<Redeemed> {
+	const redeemed = await validToken(token, kind)
+	// One delete wins, so a token used twice at once works once.
+	const where = { hash: hashOf(token) }
+	const { count } = await PasswordToken.deleteMany({ where }, M)
+	if (count === 0) throw invalidLink()
+	return redeemed
 }
 
 /**

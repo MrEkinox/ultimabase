@@ -17,4 +17,4 @@ Also fixed:
 - In the browser client, an upload aborted while it reads the answer rejects
   with the signal's reason, not `INTERNAL`; and an error `headers()` throws
   comes out as it is, not as `NETWORK`.
-- Signing the private URLs of `s3()` takes 17 µs each, not 117 µs.
+- Signing the private URLs of `s3()` takes a fifth of the time.

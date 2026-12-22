@@ -69,6 +69,38 @@ for (const url of urls) {
 		}
 	})
 
+	it(`counts the failures of a serializable transaction that rolls back on ${new URL(url).host}`, async () => {
+		const running = await started(undefined, database(url))
+		try {
+			const { id } = await User.signUp({ ...ada, data: { name: 'Ada' } })
+			const codes: unknown[] = []
+			const rolledBack = transaction(
+				async () => {
+					// It sees nothing committed after this read.
+					await User.count({}, M)
+					for (let tried = 0; tried < 11; tried += 1) {
+						await User.checkPassword(
+							{ id, password: 'wrong password' },
+							M,
+						).catch((error: unknown) =>
+							codes.push(Reflect.get(Object(error), 'code')),
+						)
+					}
+					throw new Error('A later step failed.')
+				},
+				{ isolation: 'serializable' },
+			)
+			await expect(rolledBack).rejects.toThrow('A later step failed.')
+			expect(codes.slice(9)).toEqual([
+				'INVALID_CREDENTIALS',
+				'TOO_MANY_ATTEMPTS',
+			])
+			expect(await PasswordAttempt.count({}, M)).toBe(10)
+		} finally {
+			await running.app.stop()
+		}
+	})
+
 	it(`resets a password on ${new URL(url).host}`, async () => {
 		const outbox: Email[] = []
 		const sendEmail = async (email: Email) => {
