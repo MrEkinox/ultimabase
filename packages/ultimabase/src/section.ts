@@ -1,8 +1,7 @@
 // A run that may race another on a unique index (D-417), and the statements
 // of its transaction that run beside it.
 import { AsyncLocalStorage } from 'node:async_hooks'
-import { partialOf } from './partial-target.ts'
-import { isObject } from './query-values.ts'
+import { partialOf, targetNames } from './partial-target.ts'
 import type { ModelInfo } from './schema.ts'
 
 /** A run that may race another on a unique index (D-417). */
@@ -28,8 +27,7 @@ export const keyOf = (model: string, fields: readonly string[]): string =>
 export function mayRace(model: ModelInfo, where: unknown): void {
 	// A partial index's violation names its fields, not its filter (D-454).
 	const fields =
-		partialOf(model, where, false)?.fields ??
-		Object.keys(isObject(where) ? where : {})
+		partialOf(model, where, false)?.fields ?? targetNames(model, where) ?? []
 	within.getStore()?.at(-1)?.keys.add(keyOf(model.name, fields))
 }
 
