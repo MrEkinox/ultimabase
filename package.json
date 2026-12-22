@@ -22,6 +22,7 @@
 		"postinstall": "husky",
 		"release:version": "changeset version && yarn install --mode=update-lockfile && yarn website:freeze && yarn format",
 		"test": "vitest run --project unit --project unit-mocking --coverage --passWithNoTests",
+		"test:fcm": "vitest run --project fcm",
 		"test:packed": "node scripts/test-packed.ts",
 		"test:postgres": "COVERAGE=postgres vitest run --project postgres --coverage --passWithNoTests",
 		"test:revenuecat": "vitest run --project revenuecat",

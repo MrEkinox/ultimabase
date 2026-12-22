@@ -1,0 +1,30 @@
+{
+	"name": "example-fcm",
+	"version": "0.0.0",
+	"private": true,
+	"description": "Push notifications: a browser or a phone registers for its signed-in user, and the server notifies each of the user's devices through Firebase.",
+	"type": "module",
+	"license": "Apache-2.0",
+	"engines": {
+		"node": ">=24.7.0"
+	},
+	"scripts": {
+		"start": "node src/server.ts"
+	},
+	"dependencies": {
+		"@ultimabase/auth": "workspace:*",
+		"@ultimabase/fcm": "workspace:*",
+		"@ultimabase/http": "workspace:*",
+		"@ultimabase/password": "workspace:*",
+		"@ultimabase/rest": "workspace:*",
+		"ultimabase": "workspace:*",
+		"zod": "4.6.7"
+	},
+	"devDependencies": {
+		"@ultimabase/testing": "workspace:*",
+		"firebase": "13.5.1",
+		"playwright": "1.66.1",
+		"vite": "8.3.7",
+		"vitest": "5.0.5"
+	}
+}

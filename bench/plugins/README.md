@@ -3,7 +3,7 @@
 Measures what each plugin's hot paths cost: their statements, BEGIN and COMMIT
 included, and their time on PostgreSQL. Each case runs next to the same
 operation on the same models in an application without the plugin, when one
-exists. An optimization of acl, files, jobs, maintenance, revenuecat, sentry,
+exists. An optimization of acl, fcm, files, jobs, maintenance, revenuecat, sentry,
 soft-delete or stripe is compared with the last run below.
 
 ## Running
@@ -30,6 +30,8 @@ node bench/plugins/bench.ts [--runs 200] [--url postgres://…]
   `@ultimabase/revenuecat/testing`, likewise. Its cases post an event to the
   webhook and run the sync its job starts: one that changes nothing, and a
   renewal that writes the subscription and gives its credits.
+- FCM runs on the `fakeFcm()` project from `@ultimabase/fcm/testing`: its
+  cases measure the plugin's reads and its messages, not Google's answers.
 - The `files, s3() URLs` suite stores in memory, but signs each URL as `s3()`
   does. The signing is local, so it needs no network.
 - The script prints a Markdown table to paste below, with the date, the Node
