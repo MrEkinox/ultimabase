@@ -30,6 +30,7 @@ import { listSizeOf, sizeOf } from './sizes.ts'
 import type { VirtualInfo } from './schema-virtuals.ts'
 import { virtualsOf } from './schema-virtuals.ts'
 import { checkWithin, withinManyOf, withinOf } from './within-schema.ts'
+import { issueOf } from './write-data.ts'
 
 /**
  * A field as the kernel reads it: its schema, its builder's options, a
@@ -129,7 +130,7 @@ function scalarField(
 	// stored field's fills the rows stored before it (D-122, D-152).
 	const fixed: unknown =
 		field.codec === undefined ? field.options['default'] : field.codec.filled
-	return {
+	const scalar: FieldInfo & { readonly kind: 'scalar' } = {
 		kind: 'scalar',
 		name,
 		type: field.type,
@@ -152,6 +153,13 @@ function scalarField(
 		...(field.codec === undefined ? {} : { codec: field.codec }),
 		...(field.enum === undefined ? {} : { enum: field.enum }),
 	}
+	const { codec, default: value } = scalar
+	const issue =
+		codec === undefined && value !== undefined
+			? issueOf(value, scalar)
+			: undefined
+	if (issue === undefined) return scalar
+	throw new Refused(`${model}.${name}: its default is refused. ${issue}`)
 }
 
 /** A string unique regardless of case (D-170). */
@@ -243,6 +251,7 @@ export function resolve(
 			targets(model, name, thunk())
 		const mine = new Map<string, OneOfInfo>()
 		oneOfs.set(model, mine)
+		const taken = new Set(definition.fields.keys())
 		for (const [name, field] of definition.fields) {
 			if (field.kind === 'scalar' || field.kind === 'virtual') continue
 			if (field.kind === 'oneOf') {
@@ -250,7 +259,7 @@ export function resolve(
 					model,
 					name,
 					field,
-					definition.fields,
+					taken,
 					(kind, thunk) => targetOf(`${name}.${kind}`, thunk),
 				)
 				mine.set(name, info)

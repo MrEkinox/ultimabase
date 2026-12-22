@@ -280,6 +280,27 @@ describe('schema resolution (D-37)', () => {
 		})
 	})
 
+	it('refuses a default its own field refuses', () => {
+		expect(() =>
+			resolve([
+				defineModel({
+					name: 'Bad',
+					fields: (f) => ({ pages: f.number({ integer: true, default: 1.5 }) }),
+				}),
+			]),
+		).toThrow('Bad.pages: its default is refused. Expected a whole number')
+		expect(() =>
+			resolve([
+				defineModel({
+					name: 'Bad',
+					fields: (f) => ({
+						tags: f.string({ list: true, default: ['a', ''] }),
+					}),
+				}),
+			]),
+		).toThrow('Bad.tags: its default is refused. Expected a list of')
+	})
+
 	it('keeps a default that is a value, which rows take when the field is added (D-105)', () => {
 		const Note = defineModel({
 			name: 'Note',

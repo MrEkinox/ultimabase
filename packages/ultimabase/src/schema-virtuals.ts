@@ -32,13 +32,18 @@ export type VirtualInfo = {
 const shaping = ['select', 'include', 'omit']
 
 /** An input's properties, from its JSON Schema export when it has one. */
-function propertiesOf(input: Standard): readonly string[] {
+function propertiesOf(input: Standard, where: string): readonly string[] {
 	const exporter: unknown = Reflect.get(input.self, 'jsonSchema')
 	const exported = isObject(exporter) ? exporter['input'] : undefined
 	if (typeof exported !== 'function') return []
-	const node: unknown = Reflect.apply(exported, exporter, [
-		{ target: 'draft-2020-12' },
-	])
+	let node: unknown
+	try {
+		node = Reflect.apply(exported, exporter, [{ target: 'draft-2020-12' }])
+	} catch (error) {
+		throw new Refused(
+			`${where}: its input has no JSON Schema: ${error instanceof Error ? error.message : String(error)}`,
+		)
+	}
 	const properties = isObject(node) ? node['properties'] : undefined
 	return isObject(properties) ? Object.keys(properties) : []
 }
@@ -132,7 +137,7 @@ export function virtualsOf(
 		if (schema !== undefined && input === undefined) {
 			throw new Refused(`${where}: input is a Standard Schema of an object.`)
 		}
-		for (const key of input === undefined ? [] : propertiesOf(input)) {
+		for (const key of input === undefined ? [] : propertiesOf(input, where)) {
 			if (shaping.includes(key)) {
 				throw new Refused(
 					`${where}: no input property is named ${key}, which shapes a model's rows.`,

@@ -63,7 +63,7 @@ export function oneOfOf(
 	model: string,
 	name: string,
 	field: OneOfDefinition,
-	declared: ReadonlyMap<string, unknown>,
+	taken: Set<string>,
 	targetOf: (kind: string, target: () => unknown) => string,
 ): { readonly info: OneOfInfo; readonly ones: readonly Linked[] } {
 	const where = `${model}.${name}`
@@ -79,11 +79,12 @@ export function oneOfOf(
 	for (const [kind, thunk] of field.targets) {
 		// Kind `post` of `target` stores its key as `targetPost`.
 		const hidden = `${name}${kind.charAt(0).toUpperCase()}${kind.slice(1)}`
-		if (declared.has(hidden)) {
+		if (taken.has(hidden)) {
 			fail(
-				`${where}: kind ${kind} stores its key as ${hidden}, a field of ${model}.`,
+				`${where}: kind ${kind} stores its key as ${hidden}, which another field or kind takes.`,
 			)
 		}
+		taken.add(hidden)
 		const target = targetOf(kind, thunk)
 		const twin = [...kinds].find(([, other]) => other.target === target)
 		if (twin !== undefined) {

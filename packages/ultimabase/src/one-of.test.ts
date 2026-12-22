@@ -11,6 +11,7 @@ import {
 import { query } from './engine.ts'
 import type { FieldShape } from './model.ts'
 import { allow, defineApp, defineModel, master, memory } from './index.ts'
+import { schemaOf } from './lifecycle.ts'
 
 const facts: unknown[] = []
 
@@ -598,6 +599,23 @@ describe('the start of a oneOf', () => {
 		await expect(
 			start({}, { inverse: 'on', size: { max: 2 } }),
 		).rejects.toThrow('Page.marks: a many facing a oneOf takes no size.')
+	})
+
+	it('refuses two kinds that store their key under one name', () => {
+		const Page = defineModel({ name: 'Page', fields: () => ({}) })
+		const Book = defineModel({ name: 'Book', fields: () => ({}) })
+		const Mark = defineModel({
+			name: 'Mark',
+			fields: (f) => ({
+				a: f.oneOf({ bC: () => Page, d: () => Book }),
+				aB: f.oneOf({ c: () => Page, d: () => Book }),
+			}),
+		})
+		expect(() =>
+			schemaOf({ database: memory(), models: [Mark, Page, Book] }),
+		).toThrow(
+			'Mark.aB: kind c stores its key as aBC, which another field or kind takes.',
+		)
 	})
 
 	it('takes two distinct kinds, none named as a filter key', () => {
