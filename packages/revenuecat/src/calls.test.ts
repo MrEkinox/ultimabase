@@ -137,7 +137,10 @@ describe('revenueCat.cancelAtPeriodEnd', () => {
 	})
 
 	it('changes nothing for a payer with no renewing subscription', async () => {
-		const ada = await subscribed({ auto_renewal_status: 'will_not_renew' })
+		const ada = await subscribed(
+			{ auto_renewal_status: 'will_not_renew' },
+			{ status: 'expired', auto_renewal_status: 'will_renew' },
+		)
 		const before = fake.calls.length
 		await revenueCat.cancelAtPeriodEnd(ada)
 		expect(fake.calls.slice(before).map(({ path }) => path)).toStrictEqual([
@@ -182,6 +185,12 @@ describe('revenueCat.grantEntitlement', () => {
 		expect(await Subscriptions.findMany({}, M)).toMatchObject([
 			{ store: 'promotional', givesAccess: false, status: 'expired' },
 		])
+	})
+
+	it('takes nothing back from a payer RevenueCat does not know', async () => {
+		const ada = await user()
+		await revenueCat.revokeEntitlement({ payer: ada, entitlement: 'premium' })
+		expect(await Subscriptions.count({}, M)).toBe(0)
 	})
 
 	it('replaces a grant it holds, so its end is the one given (D-468)', async () => {

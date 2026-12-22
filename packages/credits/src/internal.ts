@@ -19,6 +19,7 @@ export {
 	grantAs,
 	heldLedger,
 	holdLedger,
+	movesOf,
 	settleCredits,
 	spendAs,
 	totals,

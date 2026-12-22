@@ -5,9 +5,9 @@
 // newer one (D-375).
 import { transaction } from 'ultimabase'
 import type { CreditAmount } from '@ultimabase/credits'
-import { settleCredits, totals } from '@ultimabase/credits/internal'
+import { movesOf, settleCredits, totals } from '@ultimabase/credits/internal'
 import type { Purchase, Subscription } from './api.ts'
-import { environments } from './api.ts'
+import { environments, isRenewing } from './api.ts'
 import type { Paid, Read } from './amounts.ts'
 import {
 	byTransaction,
@@ -20,7 +20,8 @@ import type { RevenueCatClient } from './client.ts'
 import type { Customer } from './customer.ts'
 import { customerRow } from './customer.ts'
 import { M, RevenueCatCustomer } from './models.ts'
-import type { Billing, Row, Running } from './running.ts'
+import { rowsOf, save } from './rows.ts'
+import type { Billing, Running } from './running.ts'
 import { clientOf, runningOf, storeIdOf } from './running.ts'
 
 const hour = 60 * 60 * 1000
@@ -44,51 +45,10 @@ interface State {
 	readonly purchases: readonly Resolved<Purchase>[]
 	readonly read: readonly Read[]
 	readonly paid: ReadonlyMap<string, Paid>
+	readonly readAt: number
 }
 
-const connect = (id: string) => ({ connect: { id } })
-
-const same = (value: unknown, held: unknown): boolean => {
-	if (value instanceof Date && held instanceof Date) {
-		return value.getTime() === held.getTime()
-	}
-	if (Array.isArray(value) && Array.isArray(held)) {
-		return (
-			value.length === held.length && value.every((one, at) => one === held[at])
-		)
-	}
-	return value === held
-}
-
-const payerIdOf = (row: Row): unknown => Reflect.get(Object(row['payer']), 'id')
-
-/**
- * Creates the row of `revenueCatId`, or updates it when a value changed or
- * it moved to another payer: a sync that finds it unchanged writes nothing,
- * so the model's hooks run on a change only.
- */
-async function save(
-	model: Billing,
-	revenueCatId: string,
-	payer: string,
-	values: (row: Row | null) => Readonly<Record<string, unknown>>,
-): Promise<void> {
-	const where = { revenueCatId }
-	// The payer's id, to tell a transfer.
-	const include = { payer: { select: { id: true } } }
-	const row = await model.queries.findUnique({ where, include }, M)
-	const data = values(row)
-	if (row === null) {
-		const create = { ...data, revenueCatId, payer: connect(payer) }
-		await model.queries.create({ data: create }, M)
-		return
-	}
-	const moved = payerIdOf(row) !== payer
-	const changed = Object.entries(data).some(([k, v]) => !same(v, row[k]))
-	if (!moved && !changed) return
-	const update = moved ? { ...data, payer: connect(payer) } : data
-	await model.queries.update({ where: { id: row.id }, data: update }, M)
-}
+type Moves = Awaited<ReturnType<typeof movesOf>>
 
 /** The catalog's place of a store id, or null, logged once per sync. */
 function placeOf(running: Running, storeProduct: string, payer: string) {
@@ -127,6 +87,7 @@ async function writeSubscriptions(
 	payer: string,
 	state: State,
 ): Promise<void> {
+	const rows = await rowsOf(model, state.subscriptions)
 	for (const one of state.subscriptions) {
 		// A granted entitlement has no store product (D-465 point 9).
 		const store = one.storeProduct
@@ -161,7 +122,7 @@ async function writeSubscriptions(
 			// A row keeps its amount when no newer payment is read (D-465).
 			...(paid === null ? {} : paid),
 		}
-		await save(model, one.id, payer, () => values)
+		await save(model, one.id, rows.get(one.id), payer, state.readAt, values)
 	}
 	// A subscription RevenueCat no longer lists for the payer has ended.
 	const listed = state.subscriptions.map(({ id }) => id)
@@ -183,7 +144,9 @@ async function writePurchases(
 	model: Billing | undefined,
 	payer: string,
 	state: State,
+	moves: Moves,
 ): Promise<void> {
+	const rows = await rowsOf(model, state.purchases)
 	for (const one of state.purchases) {
 		const store = one.storeProduct
 		if (store === null) continue
@@ -202,32 +165,48 @@ async function writePurchases(
 			const sums = totals(placed.gives, one.quantity)
 			// Owned again after refunded: the store reversed it (D-466).
 			const settled = { id: transactionId, lost: refunded, restores: true }
-			await settleCredits(running.logger, payer, settled, sums, 'purchase')
+			await settleCredits(
+				running.logger,
+				payer,
+				settled,
+				sums,
+				'purchase',
+				moves,
+			)
 		}
 		if (model === undefined) continue
 		const paid = state.paid.get(transactionId) ?? null
-		await save(model, one.id, payer, (row) => {
-			const amount = paid?.amount ?? row?.['amount'] ?? null
-			return {
-				product: placed?.price === null ? placed.product.key : null,
-				storeProduct: store,
-				store: one.store,
-				environment: one.environment,
-				quantity: one.quantity,
-				...(paid === null ? {} : paid),
-				refunded: amount === null ? null : refunded ? amount : 0,
-				status: refunded ? 'refunded' : 'paid',
-				paidAt: new Date(one.purchased_at),
-			}
+		const row = rows.get(one.id)
+		const amount = paid?.amount ?? row?.['amount'] ?? null
+		await save(model, one.id, row, payer, state.readAt, {
+			product: placed?.price === null ? placed.product.key : null,
+			storeProduct: store,
+			store: one.store,
+			environment: one.environment,
+			quantity: one.quantity,
+			...(paid === null ? {} : paid),
+			refunded: amount === null ? null : refunded ? amount : 0,
+			status: refunded ? 'refunded' : 'paid',
+			paidAt: new Date(one.purchased_at),
 		})
 	}
 }
+
+/** The transactions whose credits the sync may settle. */
+const paymentsOf = ({ purchases, read }: State): readonly string[] => [
+	...purchases.map((one) => one.store_purchase_identifier),
+	...read
+		.flatMap(({ events }) => events)
+		.map(({ body }) => body.transaction_id)
+		.filter((id) => typeof id === 'string'),
+]
 
 /** Gives what each new payment of a subscription gives, once (D-465). */
 async function writeCredits(
 	running: Running,
 	payer: string,
 	state: State,
+	moves: Moves,
 ): Promise<void> {
 	for (const { events } of state.read) {
 		for (const event of events) {
@@ -241,6 +220,7 @@ async function writeCredits(
 					settled,
 					new Map(),
 					'subscription',
+					moves,
 				)
 				continue
 			}
@@ -256,6 +236,7 @@ async function writeCredits(
 				settled,
 				totals(gives),
 				'subscription',
+				moves,
 			)
 		}
 	}
@@ -268,12 +249,17 @@ async function writeCredits(
  */
 function renewsAtOf(state: State, readAt: number): Date | null {
 	const times = state.subscriptions
-		.filter((one) => one.gives_access)
+		.filter((one) => one.gives_access || isRenewing(one))
 		.flatMap((one) => [one.current_period_ends_at, one.ends_at])
 		.filter((time) => time !== null)
 		.map((time) => (time > readAt ? time : readAt + day))
 	return times.length === 0 ? null : new Date(Math.min(...times))
 }
+
+/** `records`, one of each id: a page read during a purchase repeats some. */
+const distinct = <T extends { readonly id: string }>(
+	records: readonly T[],
+): readonly T[] => [...new Map(records.map((one) => [one.id, one])).values()]
 
 /** Reads the customer: its rows whole, its events since the last read. */
 async function readCustomer(
@@ -281,6 +267,7 @@ async function readCustomer(
 	client: RevenueCatClient,
 	row: Customer,
 ): Promise<State & { readonly newest: Readonly<Record<string, string>> }> {
+	const readAt = Date.now()
 	const after = { production: row.productionEvent, sandbox: row.sandboxEvent }
 	const [subscriptions, purchases, ...lists] = await Promise.all([
 		client.subscriptions(row.payer),
@@ -297,20 +284,21 @@ async function readCustomer(
 	const store = (id: string | null) => storeIdOf(running, client, id)
 	return {
 		subscriptions: await Promise.all(
-			subscriptions.map(async (one) => ({
+			distinct(subscriptions).map(async (one) => ({
 				...one,
 				storeProduct: await store(one.product_id),
 				nextProduct: await store(one.next_product_id),
 			})),
 		),
 		purchases: await Promise.all(
-			purchases.map(async (one) => ({
+			distinct(purchases).map(async (one) => ({
 				...one,
 				storeProduct: await store(one.product_id),
 				nextProduct: null,
 			})),
 		),
 		read,
+		readAt,
 		paid: byTransaction(read),
 		newest,
 	}
@@ -330,8 +318,8 @@ export async function syncPayer(payer: string): Promise<Date | null> {
 		M,
 	)
 	if (begun === undefined) return null
-	const readAt = Date.now()
 	const state = await readCustomer(running, client, begun)
+	const { readAt } = state
 	const renewsAt = renewsAtOf(state, readAt)
 	await transaction(async () => {
 		const number = begun.syncsBegun
@@ -351,8 +339,9 @@ export async function syncPayer(payer: string): Promise<Date | null> {
 		if (subscription !== undefined) {
 			await writeSubscriptions(running, subscription, payer, state)
 		}
-		await writePurchases(running, purchase, payer, state)
-		await writeCredits(running, payer, state)
+		const moves = await movesOf(paymentsOf(state))
+		await writePurchases(running, purchase, payer, state, moves)
+		await writeCredits(running, payer, state, moves)
 	})
 	return renewsAt
 }

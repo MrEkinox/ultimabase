@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { revenueCat } from './calls.ts'
 import { eventJob } from './jobs.ts'
 import { RevenueCatCustomer, RevenueCatEvent } from './models.ts'
+import { clientOf } from './running.ts'
 import {
 	Balance,
 	CreditHistory,
@@ -86,6 +87,44 @@ describe('the hourly scan', () => {
 		expect(await RevenueCatCustomer.findMany({}, M)).toMatchObject([
 			{ renewsAt: new Date(renewed) },
 		])
+	})
+
+	it('reads a subscription in billing retry again, which may recover', async () => {
+		const ada = await subscribed('ada@example.com', {
+			store: 'play_store',
+			status: 'in_billing_retry',
+			gives_access: false,
+		})
+		const [held] = fake.customer(ada.id).subscriptions
+		if (held === undefined) throw new Error('No subscription.')
+		expect(await row()).toMatchObject({ givesAccess: false })
+		fake.customer(ada.id).subscriptions[0] = {
+			...held,
+			status: 'active',
+			gives_access: true,
+		}
+		await at(40 * day)
+		expect(await row()).toMatchObject({ givesAccess: true, status: 'active' })
+	})
+
+	it('syncs again a payer whose last sync wrote nothing', async () => {
+		const ada = await subscribed('ada@example.com', {})
+		fake
+			.customer(ada.id)
+			.subscriptions.push(
+				subscription(ada.id, 'pro_year', { id: 'bought_while_down' }),
+			)
+		const client = clientOf('test')
+		vi.spyOn(client, 'subscriptions').mockRejectedValueOnce(new Error('Down'))
+		await expect(revenueCat.sync(ada)).rejects.toThrow('Down')
+		expect(await Subscriptions.count({}, M)).toBe(1)
+		await at(61 * minute)
+		expect(await Subscriptions.count({}, M)).toBe(2)
+		const reads = () =>
+			fake.calls.filter(({ path }) => path.endsWith('/subscriptions')).length
+		const before = reads()
+		await at(122 * minute)
+		expect(reads()).toBe(before)
 	})
 
 	it('enqueues the events still waiting, and deletes the old ones', async () => {

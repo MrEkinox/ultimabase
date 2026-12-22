@@ -234,8 +234,9 @@ the path `/webhooks/revenuecat`, and give its signing secret to
   stale. A period that ends within the hour is read again a minute after
   its end.
 - An hourly job syncs each payer whose period ended more than an hour ago,
-  which covers a renewal or an expiration whose event was lost, runs the
-  events still waiting, and closes the customers of deleted payers.
+  which covers a renewal or an expiration whose event was lost, and each
+  whose last sync failed. It runs the events still waiting, and closes the
+  customers of deleted payers.
 - A daily job logs an error for each product active in RevenueCat that the
   catalog does not name (`A RevenueCat product is active and not in the
 catalog.`), and for each balance that is not the sum of its history.

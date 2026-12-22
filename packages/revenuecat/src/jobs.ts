@@ -5,6 +5,7 @@ import { defineJob } from '@ultimabase/jobs'
 import { transaction } from 'ultimabase'
 import { cancelable, isRenewing } from './api.ts'
 import { dailyJob } from './audit.ts'
+import type { Customer } from './customer.ts'
 import { strings } from './job-input.ts'
 import { M, RevenueCatCustomer, RevenueCatEvent } from './models.ts'
 import type { Running } from './running.ts'
@@ -89,6 +90,10 @@ export const closeJob: Job<'revenuecat.close', { readonly payer: string }> =
 		key: ({ payer }) => payer,
 		run: async ({ input, logger }) => {
 			const running = runningOf('revenuecat.close')
+			if (running.payer === undefined) {
+				logger.warn(input, 'No billing model names this payer model.')
+				return
+			}
 			if ((await payersAmong(running, [input.payer])).length > 0) return
 			const client = clientOf('revenuecat.close')
 			for (const one of await client.subscriptions(input.payer)) {
@@ -108,11 +113,21 @@ export const closeJob: Job<'revenuecat.close', { readonly payer: string }> =
 	})
 
 /**
- * Closes the customers of deleted payers, and syncs those whose period ended
- * more than an hour ago: a renewal or an expiration whose event was lost
- * (D-460 point 6). Pages by id from a cursor.
+ * Whether the customer needs a sync: its period ended more than an hour ago,
+ * and its renewal's or expiration's event was lost (D-460 point 6); or its
+ * last sync begun wrote nothing, RevenueCat being down through its attempts.
+ */
+const stale = (row: Customer, now: number): boolean =>
+	row.syncsBegun > row.syncWritten ||
+	(row.renewsAt !== null && row.renewsAt.getTime() <= now - hour)
+
+/**
+ * Closes the customers of deleted payers, and syncs the stale ones. Pages by
+ * id from a cursor. Without a billing model no payer can be read: every
+ * customer would pass for a deleted payer's.
  */
 async function scanCustomers(running: Running, now: number): Promise<void> {
+	if (running.payer === undefined) return
 	const gone: string[] = []
 	for (let cursor: string | undefined; ;) {
 		const rows = await RevenueCatCustomer.findMany(
@@ -131,9 +146,7 @@ async function scanCustomers(running: Running, now: number): Promise<void> {
 		)
 		for (const row of rows) {
 			if (!kept.has(row.payer)) gone.push(row.payer)
-			else if (row.renewsAt !== null && row.renewsAt.getTime() <= now - hour) {
-				await syncJob.enqueue({ payer: row.payer })
-			}
+			else if (stale(row, now)) await syncJob.enqueue({ payer: row.payer })
 		}
 		cursor = rows.at(-1)?.id
 		if (rows.length < page) break

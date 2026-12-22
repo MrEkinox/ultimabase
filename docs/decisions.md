@@ -28157,7 +28157,7 @@ export const PackSubscription = defineSubscription({
 
 ## D-460: RevenueCat's sync reads a customer back, and catches up per customer
 
-Amended by D-465, D-470.
+Amended by D-465, D-470, D-487.
 
 Choice: like Stripe's (D-375), the sync holds no lock across RevenueCat and
 writes what RevenueCat holds; unlike Stripe, RevenueCat has no feed of all
@@ -28209,7 +28209,7 @@ export const syncPurchases = defineFunction({
 
 ## D-461: RevenueCat's calls carry Stripe's names
 
-Amended by D-465, D-468.
+Amended by D-465, D-468, D-487.
 
 Choice: the plugin's calls are what RevenueCat's API lets a server do, named
 as `stripe`'s calls (D-371, D-373) where they do the same, so that an
@@ -28425,7 +28425,7 @@ defineApp({ plugins: [creditsPlugin()], models: [User, Balance, History] })
 
 ## D-465: How the RevenueCat plugin reads events, amounts and credits
 
-Amended by D-466.
+Amended by D-466, D-487.
 
 Choice: the internal details D-457 to D-461 leave open, and the points of theirs
 that the code shows wrong or impossible.
@@ -28529,7 +28529,7 @@ Rejected:
 
 ## D-466: A refund a store reverses gives back what it took
 
-Amended by D-486.
+Amended by D-486, D-487.
 
 Choice: amends D-462 point 1 and D-465 point 6. Until now, a payment
 whose credits a refund took back never gave again.
@@ -29485,3 +29485,41 @@ Example:
 // Before: [+1000 'purchase', -1000 'refund', -1000 'refund']
 // After:  [+1000 'purchase', -1000 'refund']
 ```
+
+## D-487: A RevenueCat sync never undoes a newer one, nor closes a payer it cannot read
+
+Choice: internal; amends D-460 point 6, D-461 point 7, D-465 points 5 and 7
+and D-466.
+
+1. Without a billing model the plugin closes no customer: the hourly scan
+   reads none, and a close enqueued before warns. No payer could be read,
+   so each passed for deleted: a deploy whose `models` lacked the billing
+   ones canceled every web subscription within the hour, and deleted every
+   customer at RevenueCat.
+2. A row's `amount` comes from a payment's event only: `INITIAL_PURCHASE`,
+   `RENEWAL` or `NON_RENEWING_PURCHASE`. The others name the transaction
+   too, at a price of 0.
+3. A sync does not take a row from another payer whose last sync began to
+   read after it did: that sync read the transfer, this one read what was
+   before it. The two payers' syncs share no lock, so their times decide.
+4. A subscription in billing retry gives its customer a date to be read
+   again, though it gives no access: the store may recover it weeks later.
+   The hourly scan also syncs a customer whose last sync begun wrote
+   nothing: RevenueCat was down through all its job's attempts.
+5. A sync reads the rows of its subscriptions, those of its purchases, and
+   the moves of all its payments, each in one query. A payment two records
+   name is read again for the second. A record RevenueCat's pages list
+   twice is written once.
+6. Taking an entitlement back from a payer RevenueCat does not know does
+   nothing, as deleting it does.
+
+Why: points 1 to 3 lost money or a payer's access with no error logged. Point
+5: a sync of a payer with 100 purchases took 220 ms on PostgreSQL, with its
+customer's row locked, and takes 14.
+
+Rejected:
+
+- Refusing to start without a billing model: a project that sells nothing yet
+  configures its plugin first.
+- One lock for both payers of a transfer: a sync does not know the other
+  payer before it reads the row.

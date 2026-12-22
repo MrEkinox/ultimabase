@@ -264,6 +264,7 @@ export function fakeStore(project: Project): FakeStore {
 				ends_at: held.current_period_ends_at,
 			}))
 			send(sold, one, 'CANCELLATION', {
+				...priced(0),
 				cancel_reason: 'UNSUBSCRIBE',
 				transaction_id: transactionOf(id, sold),
 			})
@@ -271,7 +272,10 @@ export function fakeStore(project: Project): FakeStore {
 		expire: (id) => {
 			const sold = soldOf(id)
 			const one = change(id, sold, ended)
-			send(sold, one, 'EXPIRATION', { transaction_id: transactionOf(id, sold) })
+			send(sold, one, 'EXPIRATION', {
+				...priced(0),
+				transaction_id: transactionOf(id, sold),
+			})
 		},
 		refund: (id) => {
 			const sold = soldOf(id)
