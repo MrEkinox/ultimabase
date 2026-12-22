@@ -324,6 +324,23 @@ describe('a oneOf over GraphQL', () => {
 		)
 	})
 
+	it('counts the row a oneOf reads for each row of a list (D-480)', async () => {
+		const asked = async (posts: number) =>
+			ask(
+				`{ posts(first: ${posts}) { edges { node { comments(first: 100) { edges { node { target { kind } } } } } } } }`,
+			)
+		// About 90 x 100 comments, and as many targets.
+		expect(await asked(90)).not.toHaveProperty('errors')
+		expect(await asked(100)).toMatchObject({
+			errors: [
+				{
+					message:
+						'The document asks for more than 20,000 rows. Ask for fewer with first or last.',
+				},
+			],
+		})
+	})
+
 	it('disconnects an optional oneOf', async () => {
 		const created = await ask(
 			`mutation { createNote(data: { text: "n", about: { connect: { photo: { id: "${photo}" } } } }) { id about { kind } } }`,

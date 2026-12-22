@@ -9494,7 +9494,7 @@ api: ({ plugins }) => plugins.http.mount(uploads, { bodyLimit: false })
 
 Amended by D-163, D-166, D-178, D-186, D-187, D-195, D-196, D-223, D-226,
 D-229, D-230, D-252, D-254, D-266, D-271, D-272, D-273, D-310,
-D-311, D-312, D-315, D-317, D-332, D-442, D-444, D-472 and D-479.
+D-311, D-312, D-315, D-317, D-332, D-442, D-444, D-472, D-479 and D-481.
 
 Choice: completes D-25; amends D-106 (WebSocket upgrades), D-107 (the
 `Subscription` type), D-109 (live functions) and D-129 (live reads over
@@ -9693,7 +9693,7 @@ maxConnectionRows })`; a subscribe past either fails with
    - The transport keeps every completed live list 10 seconds, with what it
      sent: `complete` carries nothing, so any may be resumed. A kept list
      still follows its changes, which wait, and still counts against the
-     connection's limits.
+     connection's limits, until a new live read needs its place (D-481).
    - A resume sends the changes that waited, then the new rows only, as a
      `changes` message; the revision goes on. A grow always sends that
      message, empty when no row follows, so that `fetchMore` knows it is
