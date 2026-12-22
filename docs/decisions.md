@@ -11358,7 +11358,7 @@ export const { plugin: archivePlugin, use: archive } = definePlugin<Archive>({
 
 ## D-173: `yarn validate` runs in 90 seconds at most
 
-Amended by D-210, D-304 and D-321.
+Amended by D-210, D-304, D-321, D-493.
 
 Choice: amends D-06. `yarn validate` stays under 90 seconds locally, instead
 of one minute. The other budgets of D-06 are unchanged: PostgreSQL tests in a
@@ -29695,3 +29695,17 @@ Rejected:
 - Asking the application which fields of the user its rules read: the server
   finds out by reading, and a forgotten field would leave a row unreadable by
   the caller on its screen.
+
+## D-493: `yarn validate` runs in 120 seconds at most
+
+Choice: amends D-173. `yarn validate` stays under 120 seconds locally, instead
+of 90. The rest of D-173, and what D-210, D-304 and D-321 did to hold it, are
+unchanged.
+Why: it takes 95 seconds with 4121 tests, and took 91 before the audit that
+added 211 of them; D-173 was taken with 1916 tests and 72 seconds. No step is
+slow by itself: the type check (15 seconds), lint (11) and the format check
+(7) take the same time before and after the audit. 120 seconds keep the
+margin D-173 gave itself, a quarter of the run.
+Rejected: fewer tests (each one added guards a defect found); 90 seconds (a
+limit `main` was already over says nothing of a new slowdown). D-173 rejected
+two minutes for a margin of 48 seconds, which is now 25.

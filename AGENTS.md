@@ -46,7 +46,7 @@ Tick a roadmap item in the commit that completes it.
 ## Validation
 
 `yarn validate` (format, types, lint, budgets, tests) must pass before a merge
-into `main` and must stay under 90 seconds (D-06, D-173). Tests that need
+into `main` and must stay under 120 seconds (D-06, D-493). Tests that need
 PostgreSQL are named `*.postgres.test.ts` and run with `yarn test:postgres`,
 outside `yarn validate`. Report any check that failed or was not run.
 
