@@ -105,6 +105,23 @@ const Poster = defineModel({
 	}),
 })
 
+/** A desk's team is one of its firm's: emptied before the firm (D-235). */
+const Firm = defineModel({
+	name: 'Firm',
+	fields: (f) => ({ name: f.string() }),
+}).with({ hooks: { beforeDelete: () => undefined } })
+const Team = defineModel({
+	name: 'Team',
+	fields: (f) => ({ firm: f.one(() => Firm, { onDelete: 'cascade' }) }),
+})
+const Desk = defineModel({
+	name: 'Desk',
+	fields: (f) => ({
+		firm: f.one(() => Firm, { optional: true }),
+		team: f.one(() => Team, { optional: true, within: 'firm' }),
+	}),
+})
+
 const by = (id: string) => ({ connect: { id } })
 const user = { as: suiteUser('00000000-0000-4000-8000-000000000000') }
 
@@ -149,7 +166,23 @@ export function cascades(create: () => Adapter): void {
 			Seat,
 			Wall,
 			Poster,
+			Firm,
+			Team,
+			Desk,
 		])
+
+		it('empties a relation before the one it is within', async () => {
+			const firm = by((await Firm.create({ data: { name: 'f' } }, M)).id)
+			const team = by((await Team.create({ data: { firm } }, M)).id)
+			await Desk.create({ data: { firm, team } }, M)
+			await Firm.delete({ where: { id: firm.connect.id } }, M)
+			const left = await Desk.findMany(
+				{ include: { firm: true, team: true } },
+				M,
+			)
+			expect(left).toMatchObject([{ firm: null, team: null }])
+			expect(await Team.count({}, M)).toBe(0)
+		})
 
 		it('deletes what a delete reaches, by every path, and returns the row as it was', async () => {
 			const reds = await stocked('reds')

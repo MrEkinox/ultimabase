@@ -51,9 +51,33 @@ const Note = defineModel({
 	},
 })
 
+const Page = defineModel({
+	name: 'Page',
+	fields: (f) => ({
+		title: f.string(),
+		parent: f.one(() => Page, { optional: true }),
+	}),
+})
+
 export function bulkReturns(create: () => Adapter): void {
 	describe('bulk returns', () => {
-		started(create, [Board, Ticket, Note])
+		started(create, [Board, Ticket, Note, Page])
+
+		it('returns a related row as the same write left it', async () => {
+			const parent = await Page.create({ data: { title: 'old' } }, M)
+			await Page.create(
+				{ data: { title: 'child', parent: { connect: { id: parent.id } } } },
+				M,
+			)
+			const rows = await Page.updateManyAndReturn(
+				{ data: { title: 'new' }, select: { parent: true } },
+				M,
+			)
+			expect(rows).toMatchObject([
+				{ parent: null },
+				{ parent: { title: 'new' } },
+			])
+		})
 
 		it('returns the rows created, in the order of data', async () => {
 			const board = await Board.create({ data: { name: 'b' } }, M)

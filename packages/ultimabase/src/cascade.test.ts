@@ -326,6 +326,23 @@ afterEach(async () => {
 })
 
 describe('a cascade', () => {
+	it('empties the other rows that name a row deleted from its relation', async () => {
+		const desk = await Desk.create({ data: { name: 'd' } }, M)
+		const lit = async (name: string) =>
+			Lamp.create({ data: { name, desk: by(desk.id) } }, M)
+		const one = await lit('one')
+		await lit('two')
+		log.length = 0
+		const data = { desk: { delete: true } } as const
+		await Lamp.update({ where: { id: one.id }, data }, M)
+		expect(log).toStrictEqual([
+			'Lamp beforeUpdate one',
+			'Lamp beforeUpdate two',
+		])
+		const left = await Lamp.findMany({ include: { desk: true } }, M)
+		expect(left.map((lamp) => lamp.desk)).toStrictEqual([null, null])
+	})
+
 	it('deletes the rows that reference the row, the deepest first', async () => {
 		const own = await post('own', ada, ada)
 		await comment('first', own)
