@@ -264,10 +264,18 @@ describe('a payer at RevenueCat', () => {
 			await expect
 				.poll(async () => (await rows(ada)).balances, month)
 				.toMatchObject([{ credit: 'gems', amount: 100 }])
-			const renewed = await rows(ada)
-			expect(
-				renewed.subscriptions[0]?.currentPeriodEnd?.getTime(),
-			).toBeGreaterThan(firstEnd.getTime())
+			// RevenueCat charges a renewal before the period ends, and its API moves
+			// the period only then: the sync just after the end reads it (D-470).
+			await expect
+				.poll(
+					async () =>
+						(await rows(ada)).subscriptions[0]?.currentPeriodEnd?.getTime(),
+					month,
+				)
+				.toBeGreaterThan(firstEnd.getTime())
+			expect((await rows(ada)).balances).toMatchObject([
+				{ credit: 'gems', amount: 100 },
+			])
 			await revenueCat.cancelAtPeriodEnd(ada)
 			expect((await rows(ada)).subscriptions).toMatchObject([
 				{
