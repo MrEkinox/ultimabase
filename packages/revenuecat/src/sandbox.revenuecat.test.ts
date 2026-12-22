@@ -164,10 +164,26 @@ describe('a payer at RevenueCat', () => {
 				amount: 0,
 			},
 		])
+		// A shorter grant replaces it, which RevenueCat alone ignores (D-468);
+		// one within two hours of the revoked grant's end it ignores still.
+		const sooner = new Date(Date.now() + 3 * 60 * minute)
+		await revenueCat.grantEntitlement({
+			payer: ada,
+			entitlement: 'pro',
+			until: sooner,
+		})
+		const ends = (await rows(ada)).subscriptions
+			.filter((row) => row.givesAccess)
+			.map((row) => row.currentPeriodEnd?.getTime())
+		expect(ends).toHaveLength(1)
+		expect(Math.abs((ends[0] ?? 0) - sooner.getTime())).toBeLessThan(minute)
 		await revenueCat.revokeEntitlement({ payer: ada, entitlement: 'pro' })
-		expect((await rows(ada)).subscriptions).toMatchObject([
-			{ store: 'promotional', givesAccess: false },
-		])
+		expect(
+			(await rows(ada)).subscriptions.map(({ store, givesAccess }) => ({
+				store,
+				givesAccess,
+			})),
+		).not.toContainEqual({ store: 'promotional', givesAccess: true })
 	})
 
 	it('buys gems once, in Web Billing, and is given them once', async () => {

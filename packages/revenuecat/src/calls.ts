@@ -157,7 +157,8 @@ async function entitlementOf(
 /**
  * Gives the payer an entitlement until `until`, without a payment, through
  * RevenueCat's promotional entitlements (D-461 point 5). Its row's store is
- * `promotional`.
+ * `promotional`. A grant of it the payer holds is revoked first, as
+ * RevenueCat would keep its end (D-468).
  */
 export async function grantEntitlement(
 	args: GrantEntitlementArgs,
@@ -169,7 +170,15 @@ export async function grantEntitlement(
 	}
 	const { running } = await subscriptionModel(entry, args.payer)
 	const id = await entitlementOf(running, entry, args.entitlement)
-	await clientOf(entry).grant(args.payer.id, id, until)
+	const client = clientOf(entry)
+	const held = (await client.subscriptions(args.payer.id)).some(
+		(one) =>
+			one.store === 'promotional' &&
+			one.gives_access &&
+			one.entitlements.includes(args.entitlement),
+	)
+	if (held) await client.revoke(args.payer.id, id)
+	await client.grant(args.payer.id, id, until)
 	await syncPayer(args.payer.id)
 }
 

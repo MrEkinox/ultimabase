@@ -28180,7 +28180,7 @@ export const syncPurchases = defineFunction({
 
 ## D-461: RevenueCat's calls carry Stripe's names
 
-Amended by D-465.
+Amended by D-465, D-468.
 
 Choice: the plugin's calls are what RevenueCat's API lets a server do, named
 as `stripe`'s calls (D-371, D-373) where they do the same, so that an
@@ -28557,3 +28557,35 @@ Rejected:
   restoration would break it.
 - Catching the violation and going on: PostgreSQL ends the transaction,
   and a savepoint per move counts against D-417's 64.
+
+## D-468: `revenueCat.grantEntitlement` replaces a grant of its entitlement
+
+Choice: amends D-461 point 5.
+
+1. When RevenueCat lists a grant of the entitlement that gives the payer
+   access, `grantEntitlement` revokes it, then grants until `until`. The
+   access ends at `until`, sooner or later than before.
+2. Between the two calls the payer has no access from the grant. When the
+   grant fails, the call throws and the payer has none until a call
+   succeeds.
+3. Each call reads the customer's subscriptions once more, and revokes
+   only when a grant is held.
+
+Why: RevenueCat ignores a grant whose end is within two hours of the
+current one, and a grant never shortens one, without an error: `until`
+could be false and nothing said so.
+
+Rejected:
+
+- Revoking only when the new end is sooner or within two hours: it copies
+  a rule of RevenueCat's that could change.
+- Documenting the rule only: the application cannot see it happen.
+
+Example:
+
+```ts
+await revenueCat.grantEntitlement({ payer, entitlement: 'pro', until: at18h })
+await revenueCat.grantEntitlement({ payer, entitlement: 'pro', until: at19h })
+// Before: the second grant is ignored, the access ends at 18:00
+// After:  the first is revoked, the access ends at 19:00
+```

@@ -146,6 +146,9 @@ describe('revenueCat.cancelAtPeriodEnd', () => {
 	})
 })
 
+/** The date `hours` from now. */
+const hoursOn = (hours: number) => new Date(Date.now() + hours * 3_600_000)
+
 describe('revenueCat.grantEntitlement', () => {
 	it('gives an access with no store, and takes it back', async () => {
 		const ada = await user()
@@ -172,6 +175,49 @@ describe('revenueCat.grantEntitlement', () => {
 		expect(await Subscriptions.findMany({}, M)).toMatchObject([
 			{ store: 'promotional', givesAccess: false, status: 'expired' },
 		])
+	})
+
+	it('replaces a grant it holds, so its end is the one given (D-468)', async () => {
+		// A paid subscription giving the entitlement is no grant to revoke.
+		const ada = await subscribed({})
+		const [at18h, at19h, at20h] = [hoursOn(18), hoursOn(19), hoursOn(20)]
+		const grantOf = async (until: Date) => {
+			const before = fake.calls.length
+			await revenueCat.grantEntitlement({
+				payer: ada,
+				entitlement: 'premium',
+				until,
+			})
+			// The calls up to the grant, the cached entitlements' and its
+			// sync's left out.
+			const made = fake.calls
+				.slice(before)
+				.map(({ method, path }) => `${method} ${path.split('/').pop()}`)
+				.filter((call) => call !== 'GET entitlements')
+			return made.slice(0, made.indexOf(grant) + 1)
+		}
+		const read = 'GET subscriptions'
+		const grant = 'POST grant_entitlement'
+		const revoke = 'POST revoke_granted_entitlement'
+		expect(await grantOf(at18h)).toStrictEqual([read, grant])
+		expect(await grantOf(at19h)).toStrictEqual([read, revoke, grant])
+		const promotional = { where: { store: 'promotional' } }
+		const rows = await Subscriptions.findMany(promotional, M)
+		expect(rows.map((row) => [row.givesAccess, row.currentPeriodEnd])).toEqual(
+			expect.arrayContaining([
+				[false, at18h],
+				[true, at19h],
+			]),
+		)
+		// Revoked: no grant is held any more, of `premium` or another.
+		await revenueCat.revokeEntitlement({ payer: ada, entitlement: 'premium' })
+		fake.entitlements.push({ id: 'entl_silver', lookup_key: 'silver' })
+		await revenueCat.grantEntitlement({
+			payer: ada,
+			entitlement: 'silver',
+			until: at20h,
+		})
+		expect(await grantOf(at20h)).toStrictEqual([read, grant])
 	})
 
 	it('is not a live subscription: no portal, nothing to cancel', async () => {

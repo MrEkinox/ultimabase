@@ -299,9 +299,10 @@ takes it back, and leaves a paid access. Stripe has no such call.
   the project's entitlements. Either wrong throws a `TypeError`, a bug.
 - A grant is no live subscription: `portal` and `cancelAtPeriodEnd` leave
   it alone.
-- RevenueCat ignores a grant whose `until` is within two hours of the
-  entitlement's current grant, and a grant never shortens one: to end an
-  access sooner, revoke it, then grant it again.
+- A grant replaces the payer's grant of that entitlement: the plugin
+  revokes it, then grants, so the access ends at `until`, sooner or later.
+  RevenueCat would keep the current end otherwise. Between the two calls
+  the payer has no access from the grant; a grant that fails throws.
 
 ## Credits
 
