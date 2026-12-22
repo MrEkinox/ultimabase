@@ -187,7 +187,9 @@ export type RelationArgs<X> =
 						? {
 								readonly where?: Where<TargetFields<TargetOf<X>>> | undefined
 								readonly orderBy?:
-									OrderBy<TargetFields<TargetOf<X>>> | undefined
+									| OrderBy<TargetFields<TargetOf<X>>>
+									| readonly OrderBy<TargetFields<TargetOf<X>>>[]
+									| undefined
 								readonly take?: number | undefined
 								readonly skip?: number | undefined
 								readonly cursor?:

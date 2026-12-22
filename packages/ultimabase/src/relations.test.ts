@@ -138,6 +138,38 @@ describe('a filtered relation', () => {
 		expect(titles(found.notes)).toStrictEqual(['Published two'])
 	})
 
+	it('sorts the rows it includes by a list', async () => {
+		const [found] = await Writer.findMany(
+			{
+				where: { id: ada },
+				include: {
+					notes: { orderBy: [{ published: 'asc' }, { title: 'desc' }] },
+				},
+			},
+			M,
+		)
+		expect(titles(found?.notes ?? [])).toStrictEqual([
+			'Published two',
+			'Published one',
+		])
+		await expect(
+			Writer.findMany(
+				{
+					include: {
+						notes: {
+							orderBy: [
+								{ title: 'asc' },
+								// @ts-expect-error -- a note has no `rank` field
+								{ rank: 'asc' },
+							],
+						},
+					},
+				},
+				M,
+			),
+		).rejects.toThrow('rank')
+	})
+
 	it('filters _count and sorts by it', async () => {
 		const counted = await Writer.findMany(
 			{
