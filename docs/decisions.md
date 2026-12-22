@@ -9495,9 +9495,7 @@ api: ({ plugins }) => plugins.http.mount(uploads, { bodyLimit: false })
 
 ## D-154: Realtime: live lists and live rows
 
-Amended by D-163, D-166, D-178, D-186, D-187, D-195, D-196, D-223, D-226,
-D-229, D-230, D-252, D-254, D-266, D-271, D-272, D-273, D-310,
-D-311, D-312, D-315, D-317, D-332, D-442, D-444, D-472, D-479 and D-481.
+Amended by D-163, D-166, D-178, D-186, D-187, D-195, D-196, D-223, D-226, D-229, D-230, D-252, D-254, D-266, D-271, D-272, D-273, D-310, D-311, D-312, D-315, D-317, D-332, D-442, D-444, D-472, D-479, D-481, D-492.
 
 Choice: completes D-25; amends D-106 (WebSocket upgrades), D-107 (the
 `Subscription` type), D-109 (live functions) and D-129 (live reads over
@@ -29675,3 +29673,25 @@ Rejected:
 
 - No limit: a `createMany` of 50,000 rows would hold them all, read back,
   until its last hook ends.
+
+## D-492: A caller who changed sends only the rows it reads otherwise
+
+Choice: internal; amends D-154 point 11.
+
+1. When a caller is built again with other values and a live read's plan (its
+   filter, its rights and its order) stays the same, the server reads the rows
+   shown again as that caller and sends those that differ, as a write does
+   (D-252). None differs: nothing is sent.
+2. A changed plan still sends the whole window, and so does a list of 1000 rows
+   or more, whose reads wait their turn (D-254).
+
+Why: point 11 sent every open list whole each time the user's row changed, even
+for a field no rule reads, such as "last seen". One viewer of 20 lists of 50
+rows, whose user row is written 20 times: 400 messages and 7 MB before, none
+after, and 15 % less CPU.
+
+Rejected:
+
+- Asking the application which fields of the user its rules read: the server
+  finds out by reading, and a forgotten field would leave a row unreadable by
+  the caller on its screen.

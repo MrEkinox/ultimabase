@@ -18,6 +18,10 @@ import { modelsOf } from './reach.ts'
 import { possible } from './needs.ts'
 import type { Keys, Window } from './window.ts'
 
+/** Whether two plans or two callers hold the same values. */
+export const alike = (a: unknown, b: unknown): boolean =>
+	JSON.stringify(a) === JSON.stringify(b)
+
 /**
  * Finds root rows of `model`, read once per flush for every live read that
  * asks (D-252); past what one read holds, one query for the rows of a window.

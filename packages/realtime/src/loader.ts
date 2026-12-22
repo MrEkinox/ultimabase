@@ -5,6 +5,7 @@ import type { LivePlan, SharedReads } from 'ultimabase/internal'
 import { afterKeys, storedRows } from 'ultimabase/internal'
 import { Held, keyOf } from './needs.ts'
 import type { Step } from './reach.ts'
+import { named } from './reach.ts'
 
 /** A filter on the root that holds when `steps` reach a row passing `inner`. */
 export const through = (steps: readonly Step[], inner: Filter): Filter =>
@@ -25,9 +26,6 @@ export const both = (
 	a: Filter | undefined,
 	b: Filter | undefined,
 ): Filter | undefined => (a && b ? { AND: [a, b] } : (a ?? b))
-
-const named = (steps: readonly Step[]): string =>
-	steps.map(({ relation }) => relation).join('.')
 
 /** The root rows a flush reads for all its live reads, at most. */
 const sharedRows = 10_000

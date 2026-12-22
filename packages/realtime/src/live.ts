@@ -18,7 +18,7 @@ import { passing } from './levels.ts'
 import type { Reach } from './reach.ts'
 import { modelsOf } from './reach.ts'
 import { Loader } from './loader.ts'
-import { finderOf, judgeOf, pass, following } from './reads.ts'
+import { alike, finderOf, judgeOf, pass, following } from './reads.ts'
 import type { Spec } from './messages.ts'
 import type { Waited } from './tasks.ts'
 import { Tasks } from './tasks.ts'
@@ -69,22 +69,27 @@ export class Live {
 	 * write out of its reach costs nothing, unless a task may yet read it.
 	 */
 	apply(batch: Batch, loader: Loader, missed: boolean): Waited {
-		if (missed) return this.#waited(this.#reread())
+		if (missed) return this.#waited(this.resend())
 		const unseen = this.#tasks.resting && !wrote(batch, this.#reach.models)
 		if (unseen && !this.#virtuals.mayChange(batch)) return undefined
 		const [, settled] = this.#enqueue(() => this.#apply(batch, loader))
 		return this.#waited(settled)
 	}
 
-	/** Takes the caller's new plan; a changed one reads the window again. */
+	/** Takes the caller's new plan; a changed one sends the window whole. */
 	async replan(caller: Caller, plan: LivePlan): Promise<void> {
 		const [, settled] = this.#enqueue(async () => {
-			const same =
-				JSON.stringify(plan) === JSON.stringify(this.#plan) &&
-				JSON.stringify(caller) === JSON.stringify(this.caller)
+			const kept = alike(plan, this.#plan)
+			const same = kept && alike(caller, this.caller)
 			this.caller = caller
 			this.#reader = undefined
 			if (same) return
+			// The same rows, some of which the caller may now read otherwise.
+			if (kept && this.#window.first < bigRead) {
+				this.#window.mark()
+				const shown = new Set(this.#window.shown())
+				return this.#send(shown, new Set(), this.#spec.totalCount)
+			}
 			this.#plan = plan
 			this.#reach = this.#spec.readers.followPlan(this.#spec, this, plan)
 			await this.#again()
@@ -109,19 +114,14 @@ export class Live {
 		return this.#window.first < this.#spec.limit && this.#window.hasMore()
 	}
 
-	/** Reads the window again and sends it whole. */
-	async resend(): Promise<void> {
-		return this.#reread()
-	}
-
 	close(): void {
 		this.#closed = true
 		this.#virtuals.clear()
 		this.#spec.readers.forget(this)
 	}
 
-	/** Queues a read of the whole window. */
-	async #reread(): Promise<void> {
+	/** Queues a read of the whole window, which sends it whole. */
+	async resend(): Promise<void> {
 		return this.#tasks.reread(
 			() => (this.#closed ? undefined : this.#reset()),
 			async (error) => this.#recover(error),
@@ -131,7 +131,7 @@ export class Live {
 	/** Reads the window from a task: a big read queues, for no flush to wait. */
 	async #again(): Promise<void> {
 		if (this.#window.first < bigRead) return this.#reset()
-		void this.#reread()
+		void this.resend()
 	}
 
 	/** What a flush waits for: `settled`, but no big read (D-254). */
