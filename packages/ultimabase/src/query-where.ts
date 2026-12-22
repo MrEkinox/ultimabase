@@ -376,8 +376,10 @@ export function normalizeWhere(
 	}
 	const [only, ...others] = relations
 	if (only === undefined) return filter
-	// One relation filter stays in place; more join `AND`.
-	if (others.length === 0 && filter['AND'] === undefined) {
+	// One relation filter stays in place; more join `AND`, and so does one
+	// whose key the `where` holds: the `OR` of a `oneOf`'s `is` (D-247).
+	const apart = Object.keys(only).every((key) => filter[key] === undefined)
+	if (others.length === 0 && apart && filter['AND'] === undefined) {
 		return { ...filter, ...only }
 	}
 	const and = filter['AND']
