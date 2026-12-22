@@ -31,7 +31,7 @@ The user names one of three scopes:
   they added or changed. Code the commits did not touch is read only to
   judge the change. This scope adds the [release check](#release-check).
 
-## Five questions
+## Six questions
 
 In this order:
 
@@ -64,20 +64,32 @@ In this order:
    question is whether the decision was wrong, not only whether the code
    follows it.
 
+6. **Code that works but could be better.** Knowing what the code must do,
+   would one write it this way today? A simpler algorithm, a state that need
+   not exist, two passes that are one, a special case the general one already
+   covers, a query the database does better, a type that would make a check
+   useless. The proof is the rewrite itself: the same tests pass, and it is
+   faster by a measure, or removes branches, states or lines that can be
+   counted. "Cleaner" with no number is an opinion.
+
 A finding is a concrete case that fails, leaks, costs, duplicates, protects
-nothing, or shows a decision missing its goal. Opinions on style, naming or
-structure are not findings.
+nothing, shows a decision missing its goal, or has a better rewrite that a
+number proves. Opinions on style, naming or structure are not findings.
 
 ## Rules
 
 - One unit at a time: a package, a slice of one, or the changes of one
   package since the tag. When its report holds no public choice, the next
   starts at once; when it holds one, the user decides before the next
-  starts, while the context is fresh, and the chosen fix is made then.
+  starts, while the context is fresh, and the chosen fix is made then. The
+  user may ask for all the public choices at the end instead.
 - A unit of more than about 8,000 lines to read is split in slices of
-  related files, one agent per slice, one after the other. In the scope
-  since a release, the small changes of several small packages may share
-  one agent.
+  related files, one agent per slice. In the scope since a release, the
+  small changes of several small packages may share one agent.
+- Agents run one after the other, or up to four at once when the user agrees
+  to the cost. In parallel, each has a checkout of its own
+  (`git worktree add --detach`), since a mutation in a shared one would
+  break the tests of the others, and the kernel's units come first.
 - A recorded decision (`docs/decisions.md`) is never a code finding: code
   that follows it is right. Whether the decision itself is right is question 5. When changing it changes the public API, or trades security against
   performance, the answer goes to the user, with the decision's text, the
@@ -128,7 +140,7 @@ structure are not findings.
 
 ## 2. The agent's report
 
-Start one agent (a single heavy agent at a time) with this brief, filled in:
+Start each agent with this brief, filled in:
 
 > Audit `<unit>` of UltimaBase, read-only, in `<checkout>`. You may run its
 > tests (`yarn vitest run packages/<package> --coverage.enabled=false`), try
@@ -171,6 +183,11 @@ Start one agent (a single heavy agent at a time) with this brief, filled in:
 >    or a measure show it reaches its stated goal? Do the examples, the
 >    documentation or a later decision work around it? Does its "Why" still
 >    hold? Quote the decision's line and the evidence.
+> 6. Code that works but could be better: a simpler algorithm, a state or a
+>    branch that need not exist, passes that merge, a special case the
+>    general one covers. Write the rewrite, run the tests on it, restore the
+>    file, and give the numbers: lines, branches, queries or allocations. No
+>    number, no finding.
 >
 > Code that follows a recorded decision is not a finding against the code;
 > the decision itself may be one, under 5. What the tools check (types,
@@ -208,6 +225,8 @@ The main session checks each finding before the user sees it:
   package's tests and `yarn validate`.
 - A performance lead: a measure, as in step 4. Unmeasured, it stays
   "plausible".
+- Code that could be better: apply the rewrite, run the package's tests, and
+  count or measure what it gains.
 - A decision to revisit: the decision's text, and the probe, measure or
   quote that shows its goal missed or its "Why" gone.
 
