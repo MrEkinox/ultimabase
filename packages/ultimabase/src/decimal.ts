@@ -47,9 +47,8 @@ export function decimalIssue(
 	if (typeof value !== 'string' || !decimalShape.test(value)) return expected
 	const [whole = '', fraction = ''] = value.replace('-', '').split('.')
 	const significant = whole.replace(/^0+/, '').length
-	const decimals = fraction.replace(/0+$/, '').length
-	return significant > digits.precision - digits.scale ||
-		decimals > digits.scale
+	const finer = /[1-9]/.test(fraction.slice(digits.scale))
+	return significant > digits.precision - digits.scale || finer
 		? expected
 		: undefined
 }

@@ -93,6 +93,15 @@ describe('a decimal field', () => {
 		expect(fits.total).toBe('-9999.99')
 	})
 
+	it('refuses a very long value at once', async () => {
+		const value = `0.${'0'.repeat(60_000)}1`
+		const sent = performance.now()
+		await expect(
+			Invoice.create({ data: { total: value } }, M),
+		).rejects.toMatchObject(refused('total', total))
+		expect(performance.now() - sent).toBeLessThan(1000)
+	})
+
 	it('runs its validator on the value as sent', async () => {
 		await expect(
 			Invoice.create({ data: { total: '1', rate: '100' } }, M),
