@@ -207,11 +207,18 @@ export class SharedReads {
 			const found = read([...missing]).then(
 				(rows) => new Map(rows.map((row) => [row.id, row])),
 			)
+			// Its asker may fail on another reading before it waits for this one.
+			found.catch(() => undefined)
 			for (const id of missing) known.set(id, found)
 		}
 		const rows: Row[] = []
+		let reading: Promise<ReadonlyMap<string, Row>> | undefined
+		let found: ReadonlyMap<string, Row> | undefined
 		for (const id of ids) {
-			const row = (await known.get(id))?.get(id)
+			const next = known.get(id)
+			// Most ids come from one reading: one wait for it, not one per row.
+			if (next !== reading) found = await (reading = next)
+			const row = found?.get(id)
 			if (row !== undefined) rows.push(row)
 		}
 		return rows

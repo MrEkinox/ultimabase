@@ -188,6 +188,12 @@ const deep = {
 	},
 }
 
+/** A read of a lost database, which fails after `wait` ms. */
+const lost = (wait: number) => async (): Promise<never> => {
+	await new Promise((done) => setTimeout(done, wait))
+	throw new Error(`Lost after ${wait} ms.`)
+}
+
 describe('a relation rule repeating its parent', () => {
 	it('leaves the read, which one statement answers for every viewer', async () => {
 		const reads = new SharedReads()
@@ -338,7 +344,10 @@ describe('the reads of one flush', () => {
 		const asked: (readonly string[])[] = []
 		reads.expect('Room', ['a', 'b'])
 		await reads.rows('k', 'Room', ['a'], false, reader(asked))
-		await reads.rows('k', 'Room', ['a', 'b'], false, reader(asked))
+		// The rows of two readings, each from its own.
+		expect(
+			await reads.rows('k', 'Room', ['a', 'b'], false, reader(asked)),
+		).toEqual([row('a'), row('b')])
 		expect(asked).toEqual([['a'], ['b']])
 	})
 
@@ -401,6 +410,26 @@ describe('the same read in one statement', () => {
 			await over.find({ ...read, where: { value: { equals: value } } })
 		}
 		expect(find).toHaveBeenCalledTimes(6)
+	})
+
+	it('fails whoever asks for rows a lost database has not read, alone', async () => {
+		const unhandled = vi.fn<(error: unknown) => void>()
+		const listeners = process.listeners('unhandledRejection')
+		process.removeAllListeners('unhandledRejection')
+		process.on('unhandledRejection', unhandled)
+		const shared = new SharedReads()
+		// The second fails on the first's reading, before its own fails.
+		const asked = await Promise.allSettled([
+			shared.rows('key', 'Thing', ['a'], false, lost(1)),
+			shared.rows('key', 'Thing', ['a', 'b'], false, lost(20)),
+		])
+		const reason = new Error('Lost after 1 ms.')
+		const failure = { status: 'rejected', reason }
+		expect(asked).toEqual([failure, failure])
+		await new Promise((done) => setTimeout(done, 40))
+		process.off('unhandledRejection', unhandled)
+		for (const each of listeners) process.on('unhandledRejection', each)
+		expect(unhandled).not.toHaveBeenCalled()
 	})
 
 	it('gives each reader a copy of its own', async () => {

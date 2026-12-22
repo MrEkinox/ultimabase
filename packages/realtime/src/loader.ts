@@ -228,6 +228,8 @@ export class Loader {
 					[...wanted].map((id) => [id, new Held(groups.get(id) ?? [])]),
 				)
 			})
+			// Its asker may fail on another reading before it waits for this one.
+			read.catch(() => undefined)
 			for (const id of wanted) known.set(id, read)
 		}
 		const found = new Map<string, Held | undefined>()
@@ -306,6 +308,8 @@ export class Loader {
 				}
 				return found
 			})
+			// Its asker may fail on another reading before it waits for this one.
+			read.catch(() => undefined)
 			for (const id of missing) known.set(id, read)
 		}
 		const found = new Map<string, Row>()
