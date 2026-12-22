@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest'
 import { gatewayOf } from './accounts.ts'
 import { type Catalog, applyCatalog, planCatalog } from './catalog.ts'
-import { defineCredit } from './credit.ts'
+import { defineCredit } from './index.ts'
 import { describeStep } from './describe.ts'
 import type { StripePrice } from './gateway.ts'
 import { defineProduct } from './product.ts'

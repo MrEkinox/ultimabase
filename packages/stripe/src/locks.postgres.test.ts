@@ -1,15 +1,24 @@
 // The plugin's locks on PostgreSQL, where transactions run at once: the
 // writes about a payer run one at a time under its customer's row (D-419),
-// and concurrent spends and grants keep a balance at its history, never
-// below zero (D-374, D-424).
+// concurrent spends and grants keep a balance at its history, never below
+// zero (D-374, D-424), and a payment two syncs settle at once gives once
+// (D-467).
 import { setTimeout } from 'node:timers/promises'
 import { httpPlugin } from '@ultimabase/http'
 import { jobsPlugin } from '@ultimabase/jobs'
-import { defineApp, defineModel, master, PublicError } from 'ultimabase'
+import { settleCredits } from '@ultimabase/credits/internal'
+import type { Logger } from 'ultimabase'
+import {
+	defineApp,
+	defineModel,
+	master,
+	PublicError,
+	transaction,
+} from 'ultimabase'
 import { afterEach, expect, it } from 'vitest'
 import { defineBalance, defineCreditHistory } from './billing.ts'
 import { stripe } from './calls.ts'
-import { defineCredit } from './credit.ts'
+import { defineCredit } from './index.ts'
 import { customerRow, locked } from './customer.ts'
 import { stripePayer, stripePlugin } from './plugin.ts'
 import { database, urls } from './test/postgres.ts'
@@ -108,5 +117,35 @@ for (const url of urls) {
 		expect(amounts).toStrictEqual([sum])
 		expect(sum).toBeGreaterThanOrEqual(0)
 		expect(sum).toBe(20 - 3 * spent)
+	})
+
+	it(`gives a payment's credits once when two syncs settle it at once on ${host}`, async () => {
+		await start(url)
+		const user = await User.create({ data: { email: 'c@x.test' } }, M)
+		const logger: Logger = {
+			info: () => undefined,
+			warn: () => undefined,
+			error: () => undefined,
+			child: () => logger,
+		}
+		const sums = new Map([['gems', 10]])
+		// Each reads no move, gives, and holds its transaction open a while.
+		const outcomes = await Promise.all(
+			['a', 'b'].map(async () =>
+				outcome(
+					transaction(async () => {
+						const paid = { id: 'pi_race', lost: false }
+						await settleCredits(logger, user.id, paid, sums, 'purchase')
+						await setTimeout(100)
+					}),
+				),
+			),
+		)
+		const owner = { owner: { is: { id: user.id } } }
+		const balances = await Balance.findMany({ where: owner }, M)
+		const moves = await History.findMany({ where: owner }, M)
+		expect(outcomes.toSorted()).toStrictEqual(['UNIQUE_VIOLATION', 'ok'])
+		expect(balances.map(({ amount }) => amount)).toStrictEqual([10])
+		expect(moves.map(({ change }) => change)).toStrictEqual([10])
 	})
 }

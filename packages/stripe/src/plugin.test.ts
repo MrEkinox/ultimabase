@@ -185,20 +185,31 @@ describe('stripePlugin’s start', () => {
 	})
 
 	it('refuses a billing model whose access opens a create or an update', async () => {
-		const opened = {
-			OpenAll: defineSubscription({ name: 'OpenAll', payer }).with({
-				access: allow.public,
-			}),
-			OpenWrite: definePurchase({ name: 'OpenWrite', payer }).with({
-				access: { read: allow.public, write: allow.public },
-			}),
-			OpenUpdate: defineBalance({ name: 'OpenUpdate', owner: payer }).with({
-				access: { update: ({ caller }) => caller.kind === 'user' },
-			}),
-		}
-		for (const [name, model] of Object.entries(opened)) {
+		const stripeOnly = 'only the Stripe plugin creates and updates it'
+		const opened = [
+			[
+				defineSubscription({ name: 'OpenAll', payer }).with({
+					access: allow.public,
+				}),
+				`OpenAll: ${stripeOnly}`,
+			],
+			[
+				definePurchase({ name: 'OpenWrite', payer }).with({
+					access: { read: allow.public, write: allow.public },
+				}),
+				`OpenWrite: ${stripeOnly}`,
+			],
+			[
+				defineBalance({ name: 'OpenUpdate', owner: payer }).with({
+					access: { update: ({ caller }) => caller.kind === 'user' },
+				}),
+				// The ledger's models are every plugin's that gives credits (D-462).
+				'OpenUpdate: only grant, spend and the payment plugins write it',
+			],
+		] as const
+		for (const [model, refusal] of opened) {
 			await expect(started([User, model])).rejects.toThrow(
-				`${name}: only the Stripe plugin creates and updates it, so its access has no create, update or write rule, as { read: … }.`,
+				`${refusal}, so its access has no create, update or write rule, as { read: … }.`,
 			)
 		}
 		// Reading and deleting stay the application's rules (D-425).

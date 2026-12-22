@@ -366,7 +366,13 @@ them, each in the caller's transaction when there is one.
 - A full refund or a lost dispute takes back what the payment gave; those
   already spent stay spent, and the plugin warns.
 - Each move is a row of the history, with its `reason`: the
-  application's, or the plugin's `purchase`, `subscription` and `refund`.
+  application's, or the plugin's `purchase`, `subscription` and `refund`;
+  RevenueCat's also `restored`.
+- A payment gives each credit once, which two unique indexes of the
+  history hold, even when two syncs of a payment run at once.
+- An application that also sells in its apps through
+  [RevenueCat](/docs/next/revenuecat#both-plugins) keeps one balance and
+  one history for both plugins.
 
 ## React to changes
 

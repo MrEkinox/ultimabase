@@ -1,6 +1,6 @@
-// `defineCredit` (D-372): a kind of credit, as blue gems. It is a function:
-// `blueGems(500)` is 500 of them, a value a product gives and, later, the
-// application spends.
+// `defineCredit` (D-372, D-462): a kind of credit, as blue gems. It is a
+// function: `blueGems(500)` is 500 of them, a value a product gives or the
+// application grants, and later spends.
 import { Refused } from 'ultimabase'
 import { checkKey, ownKeys } from './keys.ts'
 

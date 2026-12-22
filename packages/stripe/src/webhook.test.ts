@@ -272,6 +272,21 @@ describe('the hourly reconciliation', () => {
 		expect(left.map(({ model }) => model)).not.toContain('User')
 	})
 
+	it('runs a backlog of events longer than a page', async () => {
+		const data = Array.from({ length: 501 }, (_, index) => ({
+			stripeId: `evt_waiting_${String(index)}`,
+			type: 'account.updated',
+			objectType: '',
+			objectId: '',
+		}))
+		await StripeEvent.createMany({ data }, master)
+		vi.useFakeTimers({ toFake: ['Date'] })
+		vi.setSystemTime(Date.now() + hour)
+		await runJobs()
+		const where = { processedAt: null }
+		expect(await StripeEvent.count({ where }, master)).toBe(0)
+	})
+
 	it('runs the events still waiting, and forgets the old processed ones', async () => {
 		const { customer } = await subscribed()
 		const waiting = await StripeEvent.create(

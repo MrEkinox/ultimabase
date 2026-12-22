@@ -44,6 +44,9 @@
 			"./testing": "./dist/testing.js"
 		}
 	},
+	"dependencies": {
+		"@ultimabase/credits": "workspace:^"
+	},
 	"peerDependencies": {
 		"@ultimabase/http": "^1.3.0",
 		"@ultimabase/jobs": "^1.3.0",

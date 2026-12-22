@@ -1,0 +1,27 @@
+{
+	"name": "example-revenuecat",
+	"version": "0.0.0",
+	"private": true,
+	"description": "RevenueCat: a catalog of store product ids declared in code; subscriptions, gem packs and a lifetime purchase sold in the stores, kept in step by the webhook.",
+	"type": "module",
+	"license": "Apache-2.0",
+	"engines": {
+		"node": ">=24.7.0"
+	},
+	"scripts": {
+		"start": "node src/server.ts",
+		"deploy": "node src/deploy.ts"
+	},
+	"dependencies": {
+		"@ultimabase/auth": "workspace:*",
+		"@ultimabase/http": "workspace:*",
+		"@ultimabase/jobs": "workspace:*",
+		"@ultimabase/revenuecat": "workspace:*",
+		"ultimabase": "workspace:*"
+	},
+	"devDependencies": {
+		"@ultimabase/testing": "workspace:*",
+		"vite": "8.3.7",
+		"vitest": "5.0.5"
+	}
+}

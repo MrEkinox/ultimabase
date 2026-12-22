@@ -7,9 +7,17 @@ const postgresTests = '**/*.postgres.test.ts'
 const s3Tests = '**/*.s3.test.ts'
 // Stripe tests need a sandbox's key, and CI runs none of them (D-371).
 const stripeTests = '**/*.stripe.test.ts'
+// RevenueCat tests need a sandbox's key, and buy in a browser (D-463).
+const revenueCatTests = '**/*.revenuecat.test.ts'
 // Unit tests share their modules within a worker (D-304), except those that
 // replace a module: they need their own copy of it.
-const unitExcluded = ['**/node_modules/**', postgresTests, s3Tests, stripeTests]
+const unitExcluded = [
+	'**/node_modules/**',
+	postgresTests,
+	s3Tests,
+	stripeTests,
+	revenueCatTests,
+]
 const mocking = globSync('**/*.test.ts', { exclude: unitExcluded }).filter(
 	(file) => /\bvi\.(?:do)?[mM]ock\(/.test(readFileSync(file, 'utf8')),
 )
@@ -78,6 +86,16 @@ export default defineConfig({
 					// its catalog deployed (D-401).
 					exclude: ['**/node_modules/**', 'examples/**'],
 					// Each test waits for Stripe's events.
+					testTimeout: 120_000,
+					hookTimeout: 120_000,
+				},
+			},
+			{
+				test: {
+					name: 'revenuecat',
+					include: [revenueCatTests],
+					exclude: ['**/node_modules/**', 'examples/**'],
+					// A purchase in a browser; a renewal waits for a sandbox month.
 					testTimeout: 120_000,
 					hookTimeout: 120_000,
 				},

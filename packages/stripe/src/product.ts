@@ -2,7 +2,7 @@
 // with its recurring prices or a one-time product with the credits it gives.
 // The catalog writes it to Stripe; the product's key never changes.
 import { Refused } from 'ultimabase'
-import type { CreditAmount } from './credit.ts'
+import type { CreditAmount } from '@ultimabase/credits'
 import { checkKey, ownKeys, whereOf } from './keys.ts'
 
 /** How often a recurring price bills. */

@@ -209,11 +209,25 @@ async function reconcile(): Promise<void> {
 	if (running.stripe === undefined) return
 	const now = Date.now()
 	await scanCustomers(running, now)
-	const waiting = await StripeEvent.findMany(
-		{ where: { processedAt: null }, select: { id: true } },
-		M,
-	)
-	for (const { id } of waiting) await eventJob.enqueue({ event: id })
+	// A page at a time, so that a backlog never loads whole. No `skip`: a
+	// cursor row processed meanwhile no longer matches, and would make it
+	// skip a waiting one. The job, keyed by its event, runs the cursor row
+	// once.
+	for (let after: string | undefined; ;) {
+		const waiting = await StripeEvent.findMany(
+			{
+				where: { processedAt: null },
+				select: { id: true },
+				orderBy: { id: 'asc' },
+				take: page,
+				...(after === undefined ? {} : { cursor: { id: after } }),
+			},
+			M,
+		)
+		for (const { id } of waiting) await eventJob.enqueue({ event: id })
+		after = waiting.at(-1)?.id
+		if (waiting.length < page) break
+	}
 	const old = new Date(now - keepEvents)
 	await StripeEvent.deleteMany({ where: { processedAt: { lt: old } } }, M)
 	// Last, so that an unreachable Stripe leaves the rest done.

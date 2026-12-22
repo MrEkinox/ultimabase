@@ -4,12 +4,14 @@
 // `node bench/plugins/bench.ts --help`.
 import { parseArgs } from 'node:util'
 import { aclSuite } from './acl.ts'
+import { creditsSuite } from './credits.ts'
 import { filesSuite, s3UrlsSuite } from './files.ts'
 import { jobsSuite } from './jobs.ts'
 import { maintenanceSuite } from './maintenance.ts'
 import { sentrySuite } from './sentry.ts'
 import type { Result, Suite } from './shared.ts'
 import { measured, query } from './shared.ts'
+import { revenueCatSuite } from './revenuecat.ts'
 import { softDeleteSuite } from './soft-delete.ts'
 import { stripeSuite } from './stripe.ts'
 
@@ -27,7 +29,9 @@ const suites: readonly Suite[] = [
 	jobsSuite,
 	filesSuite,
 	s3UrlsSuite,
+	creditsSuite,
 	stripeSuite,
+	revenueCatSuite,
 	sentrySuite,
 ]
 

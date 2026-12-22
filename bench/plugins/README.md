@@ -3,8 +3,8 @@
 Measures what each plugin's hot paths cost: their statements, BEGIN and COMMIT
 included, and their time on PostgreSQL. Each case runs next to the same
 operation on the same models in an application without the plugin, when one
-exists. An optimization of acl, files, jobs, maintenance, sentry, soft-delete or
-stripe is compared with the last run below.
+exists. An optimization of acl, files, jobs, maintenance, revenuecat, sentry,
+soft-delete or stripe is compared with the last run below.
 
 ## Running
 
@@ -26,6 +26,10 @@ node bench/plugins/bench.ts [--runs 200] [--url postgres://…]
 - Stripe runs on the `fakeStripe()` account from `@ultimabase/stripe/testing`:
   no key, no network. Its webhook case delivers a subscription update to the
   application's route and runs the job it enqueued.
+- RevenueCat runs on the `fakeRevenueCat()` project from
+  `@ultimabase/revenuecat/testing`, likewise. Its cases post an event to the
+  webhook and run the sync its job starts: one that changes nothing, and a
+  renewal that writes the subscription and gives its credits.
 - The `files, s3() URLs` suite stores in memory, but signs each URL as `s3()`
   does. The signing is local, so it needs no network.
 - The script prints a Markdown table to paste below, with the date, the Node

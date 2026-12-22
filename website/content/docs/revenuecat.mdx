@@ -1,0 +1,506 @@
+---
+title: RevenueCat
+description: Sell in the App Store, Google Play and Web Billing through RevenueCat, and keep subscriptions, purchases, credits and their history in the application's own models.
+---
+
+`@ultimabase/revenuecat` keeps what an application sells in its apps in
+step with [RevenueCat](https://www.revenuecat.com): purchases made in the
+App Store, Google Play and RevenueCat's Web Billing. The stores take the
+payments; the code names the products, and RevenueCat's events keep the
+application's billing models in step.
+
+```npm
+npm install @ultimabase/revenuecat
+```
+
+## The catalog
+
+A product is a subscription, with its prices by name, or a product paid
+once. Each names its products in the stores by `ids`: the identifier the
+store and RevenueCat's dashboard show, as `gems_500`. The stores hold the
+amounts, a price per country: the catalog has none. `gives` adds credits,
+as with Stripe.
+
+<include cwd meta='title="src/catalog.ts"'>
+	../examples/revenuecat/src/catalog.ts#catalog
+</include>
+
+<include cwd meta='title="src/catalog.ts"'>
+	../examples/revenuecat/src/catalog.ts#once
+</include>
+
+- A price lists every store product that bills it: one per store when the
+  identifiers differ, and one per price change. Rows keep the same
+  `product` and `price` keys whichever id the payer bought.
+- An id in two prices or two products, or a key used twice, stops the
+  application at start.
+- A product that only unlocks an access, as `lifetime`, needs no `gives`:
+  its access is an entitlement, set up in RevenueCat.
+
+### Change a price
+
+A store cannot always change a product's price, and Web Billing never
+does: a new price is a new product, with a new id. Step by step:
+
+1. Add the new id to the price's `ids`, and deploy:
+   `ids: ['pro_month', 'pro_month_v2']`.
+2. Create `pro_month_v2` in the store and in RevenueCat, give it the
+   price's entitlements, and put it in the offering in place of
+   `pro_month`.
+3. Keep `pro_month` active in the store, and in `ids`, as long as a
+   subscriber holds it. A subscriber keeps the price they subscribed at.
+
+Step 2 waits for step 1's deploy: a subscription paid while the servers
+do not know its id syncs with `product` and `price` null, and its period
+never gives credits, even after the deploy. A purchase catches up, as it
+is read again whole. Never remove an id a subscriber still holds, for the
+same reason.
+
+## Deploy
+
+The plugin creates nothing in RevenueCat and reads nothing at start. The
+deploy script runs `checkRevenueCatCatalog`, which compares the catalog
+with the project's products.
+
+<include cwd meta='title="src/revenuecat.ts"'>
+	../examples/revenuecat/src/revenuecat.ts#selling
+</include>
+
+<include cwd meta='title="src/deploy.ts"'>
+	../examples/revenuecat/src/deploy.ts#script
+</include>
+
+- An id of the catalog the project lacks is printed as a warning,
+  `⚠ pro_month_v2 is in the catalog and not in RevenueCat yet`: a new id
+  can be deployed before it is created.
+- A product active in the project that no price names is printed with `✖`,
+  and the script throws: the deploy stops, as a payer could buy it and get
+  nothing. The running servers keep serving.
+- Without a difference, it prints `RevenueCat catalog: up to date.`
+
+## The plugin
+
+`revenueCatPlugin` keeps the catalog in step. It needs `httpPlugin`, for
+RevenueCat's webhook, and `jobsPlugin`, whose jobs read RevenueCat and
+write the models.
+
+```npm
+npm install @ultimabase/jobs
+```
+
+<include cwd meta='title="src/app.ts"'>
+	../examples/revenuecat/src/app.ts#plugin
+</include>
+
+<include cwd meta='title="src/app.ts"'>
+	../examples/revenuecat/src/app.ts#app
+</include>
+
+- `projectId` is the project's id, `proj…`, in the dashboard's address.
+- `keys` holds a secret API key of RevenueCat's v2 API, `sk_…`, and the
+  webhook's signing secret, from the dashboard. Without them, the
+  application starts, every call that needs RevenueCat throws
+  `PAYMENT_UNAVAILABLE`, and the webhook answers 503.
+- `webhookPath` is `/webhooks/revenuecat` unless set.
+- `catalog: true` adds the public query `revenueCatCatalog`, in GraphQL
+  and at `GET /api/functions/revenueCatCatalog`: each subscription's
+  prices, with their `ids` and credits, then the products paid once. It
+  has no amount: the app shows the store's price, from RevenueCat's SDK.
+  `revenueCat.catalog()` returns the same on the server.
+
+<include cwd meta='title="src/shop.ts"'>
+	../examples/revenuecat/src/shop.ts#catalog
+</include>
+
+<include cwd meta='title="src/app.test.ts"'>
+	../examples/revenuecat/src/app.test.ts#catalog
+</include>
+
+## The billing models
+
+Four functions declare the models the plugin writes, each with its fields;
+the application adds its own. Only the plugin creates and updates them:
+their `access` gives no `create`, `update` or `write` rule, or the
+application does not start. Reads follow the application's rules: here,
+each user reads their own rows.
+
+The payer is any model: its id is RevenueCat's App User ID.
+
+<include cwd meta='title="src/models.ts"'>
+	../examples/revenuecat/src/models.ts#payer
+</include>
+
+<include cwd meta='title="src/models.ts"'>
+	../examples/revenuecat/src/models.ts#models
+</include>
+
+<include cwd meta='title="src/models.ts"'>
+	../examples/revenuecat/src/models.ts#credits
+</include>
+
+- `defineSubscription`: `payer`, `revenueCatId`, `product`, `price`,
+  `storeProduct`, the id in its store, `store` (`app_store`,
+  `play_store`, `rc_billing`, `promotional`…), `environment`
+  (`'production'` or `'sandbox'`), `status`, `givesAccess`,
+  `entitlements`, `willRenew`, `startedAt`, `currentPeriodEnd`,
+  `cancelAt`, the change waiting for the period's end, `scheduledProduct`
+  and `scheduledPrice`, and `amount` and `currency`, what the last period
+  cost.
+- `definePurchase`: `payer`, `revenueCatId`, `product`, `storeProduct`,
+  `store`, `environment`, `quantity`, `amount`, `refunded`, `currency`,
+  `status` (`'paid'` or `'refunded'`), `paidAt`.
+- `defineBalance` and `defineCreditHistory`: as in
+  [Credits](/docs/next/credits).
+- An application has at most one model of each, with one payer model; a
+  subscription product needs a `defineSubscription` model, and credits a
+  balance with its history: the application does not start without them.
+- Sandbox purchases are written, with `environment: 'sandbox'`, and give
+  their credits and access: a store's reviewer buys in the sandbox against
+  the production server.
+
+`product` and `price`, and `entitlements`, are strings or the
+application's enums. An enum that misses a key, a price name or an
+entitlement the catalog needs stops the application at start.
+
+<include cwd meta='title="src/models.ts"'>
+	../examples/revenuecat/src/models.ts#enums
+</include>
+
+- A store id no price names still syncs: its row has `product` and `price`
+  null, its `entitlements` still give access, and the sync logs the error
+  `A RevenueCat product is not in the catalog.`
+- An entitlement the enum misses is logged as an error.
+- Deleting a payer, under its own rules, takes its rows with it. A job
+  then cancels what the server can cancel and deletes the RevenueCat
+  customer; an App Store subscription is logged as a warning, as Apple
+  still bills the payer. RevenueCat deletes the customer a little later,
+  in its own queue.
+
+### Amounts in the payer's currency
+
+The stores set a price per country, and Web Billing one per currency: a
+row's `amount` and `currency` are what the payer paid, read from the
+payment's event. A payer in the UK pays in pounds, so the row holds
+`999` and `'GBP'`, not the US dollars RevenueCat also reports. An amount
+is an integer in the currency's smallest unit.
+
+<include cwd meta='title="src/shop.ts"'>
+	../examples/revenuecat/src/shop.ts#money
+</include>
+
+<include cwd meta='title="src/shop.ts"'>
+	../examples/revenuecat/src/shop.ts#page
+</include>
+
+<include cwd meta='title="src/app.test.ts"'>
+	../examples/revenuecat/src/app.test.ts#page
+</include>
+
+- A subscription's amount is its last period's; a purchase's, its payment.
+  Both are null until the plugin reads the payment's event.
+- One application holds several currencies: a sum of amounts groups them
+  by `currency`.
+
+## The app's SDK
+
+The apps buy through RevenueCat's SDK; the server never starts a payment.
+The app logs the SDK in with the signed-in user's id before it shows the
+shop: `Purchases.logIn(user.id)`, or `appUserID: user.id` when it
+configures the SDK. That id is how the plugin finds the payer.
+
+- An anonymous id, `$RCAnonymousID:…`, names no payer: its purchases give
+  nothing until RevenueCat merges it into the user's id at `logIn`, and the
+  payer is synced.
+- Once the SDK's purchase resolved, the app calls a function of the
+  application that runs `revenueCat.sync`: the rows and credits are there
+  at once, before RevenueCat's event, and a lost event misses nothing.
+
+<include cwd meta='title="src/shop.ts"'>
+	../examples/revenuecat/src/shop.ts#sync
+</include>
+
+## The webhook
+
+In RevenueCat's dashboard, add a webhook to the application's URL, with
+the path `/webhooks/revenuecat`, and give its signing secret to
+`keys.webhook`.
+
+- The plugin checks the `X-RevenueCat-Webhook-Signature` header, an
+  HMAC-SHA256 of the raw body and its time, within 5 minutes. It stores
+  the event once, enqueues the sync of each payer it names and answers 200. A forged event gets 401, a body that is no event 400.
+- The sync reads the payer's subscriptions, purchases and events from
+  RevenueCat, and writes the rows and credits. An
+  event is only a hint: early, late or out of order, it leaves nothing
+  stale. A period that ends within the hour is read again a minute after
+  its end.
+- An hourly job syncs each payer whose period ended more than an hour ago,
+  which covers a renewal or an expiration whose event was lost, runs the
+  events still waiting, and closes the customers of deleted payers.
+- A daily job logs an error for each product active in RevenueCat that the
+  catalog does not name (`A RevenueCat product is active and not in the
+catalog.`), and for each balance that is not the sum of its history.
+
+## Manage and end a subscription
+
+`revenueCat.portal` returns where the payer manages a live subscription: a
+single-use Web Billing link, a Paddle portal link valid for a day, the
+store's page, or null for a store that has none. It throws
+`NOT_SUBSCRIBED` without one, and takes `subscription`, a row's id, when
+the payer has several.
+
+Hand the link to the payer at once: it signs them in, so it is never
+stored.
+
+<include cwd meta='title="src/shop.ts"'>
+	../examples/revenuecat/src/shop.ts#portal
+</include>
+
+`revenueCat.cancelAtPeriodEnd` ends the payer's renewing subscriptions at
+the end of the period they paid, with no refund, as a ban does, then syncs
+the payer. Renewing is any that would bill again: one changing product at
+its renewal, paused, or retrying a failed payment included.
+
+<include cwd meta='title="src/shop.ts"'>
+	../examples/revenuecat/src/shop.ts#cancel
+</include>
+
+<include cwd meta='title="src/app.test.ts"'>
+	../examples/revenuecat/src/app.test.ts#cancel
+</include>
+
+- Only Web Billing (`rc_billing`) and Google Play (`play_store`)
+  subscriptions can be ended by the server. One of another store, the App
+  Store or Amazon among them, throws `NOT_CANCELABLE`, with `{ store }`,
+  before any is canceled: only the payer cancels it, on the store's page
+  `portal` returns.
+- A payer with nothing renewing changes nothing; `subscription` of another
+  payer is `NOT_FOUND`.
+
+<include cwd meta='title="src/app.test.ts"'>
+	../examples/revenuecat/src/app.test.ts#app-store
+</include>
+
+## Access without a payment
+
+`revenueCat.grantEntitlement` gives a payer an entitlement until a date,
+through RevenueCat's promotional entitlements; `revenueCat.revokeEntitlement`
+takes it back, and leaves a paid access. Stripe has no such call.
+
+<include cwd meta='title="src/shop.ts"'>
+	../examples/revenuecat/src/shop.ts#entitlement
+</include>
+
+<include cwd meta='title="src/app.test.ts"'>
+	../examples/revenuecat/src/app.test.ts#grant
+</include>
+
+- The access is a subscription row of store `promotional`, with no
+  `product`, `price` nor `storeProduct`. Its amount is 0, as RevenueCat's
+  event reads it, or null until that event is read.
+- `until` is a date to come; the entitlement is the identifier of one of
+  the project's entitlements. Either wrong throws a `TypeError`, a bug.
+- A grant is no live subscription: `portal` and `cancelAtPeriodEnd` leave
+  it alone.
+- A grant replaces the payer's grant of that entitlement: the plugin
+  revokes it, then grants, so the access ends at `until`, sooner or later.
+  RevenueCat would keep the current end otherwise. Between the two calls
+  the payer has no access from the grant; a grant that fails throws.
+- RevenueCat ignores some grants without an error, such as one ending
+  less than two hours after the revoked grant's end, which is now. The
+  plugin reads the grant back and throws an `Error` when its end is not
+  `until`; the payer then has no access from the grant. To end an access
+  now, call `revokeEntitlement`.
+
+## Credits
+
+Credits are the ones of [Credits](/docs/next/credits), shared with the
+Stripe plugin: one balance and one history per payer. A payment adds
+what its product gives, once:
+
+- a purchase, times its quantity;
+- a subscription, at each paid period: its first payment and each
+  renewal. A change of product gives at the payment that follows it, the
+  new product's credits. A trial pays nothing and gives nothing.
+- A refund takes back what the payment gave, from the payer it gave to,
+  down to zero: a purchase refunded, or a subscription's latest period,
+  which RevenueCat reports as refunded. RevenueCat sends nothing for the
+  refund of an earlier period, whose credits stay.
+- A refund the App Store reverses gives back what it took, as a
+  `restored` move: a purchase owned again, or a subscription's
+  `REFUND_REVERSED` event. Credits spent before the refund stay spent.
+
+`revenueCat.grant` adds credits without a payment, and `revenueCat.spend`
+takes them, each in the caller's transaction when there is one. They are
+`stripe.grant` and `stripe.spend`.
+
+<include cwd meta='title="src/shop.ts"'>
+	../examples/revenuecat/src/shop.ts#grant
+</include>
+
+<include cwd meta='title="src/shop.ts"'>
+	../examples/revenuecat/src/shop.ts#spend
+</include>
+
+<include cwd meta='title="src/app.test.ts"'>
+	../examples/revenuecat/src/app.test.ts#spend
+</include>
+
+- A balance lacking the credits throws `NOT_ENOUGH_CREDITS`, with
+  `{ credit, balance, needed }`, and changes nothing.
+- Each move is a row of the history, with its `reason`: the
+  application's, or the plugin's `purchase` and `subscription`.
+
+## Both plugins
+
+An application may sell on the web through [Stripe](/docs/next/stripe)
+and in its apps through RevenueCat, with both plugins in its `plugins`.
+
+- One balance and one history hold the credits of both: `defineBalance`
+  and `defineCreditHistory` from either package build the same models,
+  and `revenueCat.spend` is `stripe.spend`.
+- Each plugin has its own subscription and purchase models, with their
+  own names, as `WebPurchase` and `AppPurchase`. A page reads both, as a
+  payer may pay on either.
+- The payer model lists `stripePayer()` in its `use`, for Stripe.
+
+Caution: whether RevenueCat's Stripe integration reports a Stripe payment
+under the id the Stripe plugin keys it by is not verified yet. An
+application on both plugins should not also connect that Stripe account to
+RevenueCat: its payers could be credited twice.
+
+## Move between Stripe and RevenueCat
+
+The calls keep their names: `portal`, `cancelAtPeriodEnd`, `grant`,
+`spend` and `catalog`, and the same error codes. The credits' models and
+their rows stay. What changes:
+
+- the catalog: `ids` in place of amounts and intervals, and
+  `checkRevenueCatCatalog` in place of `applyStripeCatalog`;
+- no `checkout`: the app buys through the SDK, and `revenueCat.sync`
+  plays the part of `stripe.syncCheckout`;
+- the subscription and purchase models: new ones, with RevenueCat's
+  fields, as `store`, `entitlements` and `currency`;
+- `portal` takes no `open`; an App Store subscription is `NOT_CANCELABLE`.
+
+From Stripe to RevenueCat, for each live Stripe subscription, give its
+access with `revenueCat.grantEntitlement` until its `currentPeriodEnd`,
+then end it with `stripe.cancelAtPeriodEnd`. The payer keeps the access,
+is billed once, and subscribes in the app when the period ends.
+
+From RevenueCat to Stripe, Stripe has no access without a payment. End
+each Web Billing or Google Play subscription with
+`revenueCat.cancelAtPeriodEnd`, and offer Stripe's Checkout with
+`trialDays` until its `currentPeriodEnd`. An App Store subscriber cancels
+on the store's page, which `revenueCat.portal` returns.
+
+## Errors
+
+| Code                  | When                                                        |
+| --------------------- | ----------------------------------------------------------- |
+| `PAYMENT_UNAVAILABLE` | The plugin has no keys, or RevenueCat does not answer.      |
+| `NOT_SUBSCRIBED`      | `revenueCat.portal` without a live subscription.            |
+| `NOT_CANCELABLE`      | `cancelAtPeriodEnd` outside Web Billing and Google Play.    |
+| `NOT_ENOUGH_CREDITS`  | `revenueCat.spend` takes more than the balance holds.       |
+| `NOT_FOUND`           | A payer that is no row, or `subscription` of another payer. |
+
+## Testing
+
+`fakeRevenueCat()` from `@ultimabase/revenuecat/testing` is a RevenueCat
+project in memory, reached by its `secret`: no test reaches RevenueCat.
+The application gets its keys.
+
+<include cwd meta='title="src/app.test.ts"'>
+	../examples/revenuecat/src/app.test.ts#keys
+</include>
+
+A test sets the project up as its dashboard is: `products`, with the
+stores' ids, and `entitlements`.
+
+<include cwd meta='title="src/app.test.ts"'>
+	../examples/revenuecat/src/app.test.ts#project
+</include>
+
+`buy` does what a payer does in a store, and returns the id of the
+subscription or of the purchase. `deliver` posts RevenueCat's events to the
+webhook, each once, signed; `runJobs` runs their jobs.
+
+<include cwd meta='title="src/app.test.ts"'>
+	../examples/revenuecat/src/app.test.ts#event
+</include>
+
+`buy` charges 9.99 US dollars in the App Store, for 30 days, unless it is
+told otherwise:
+
+| Option         | What it sets                                            |
+| -------------- | ------------------------------------------------------- |
+| `amount`       | The price, in the currency's smallest unit.             |
+| `currency`     | The payer's currency.                                   |
+| `entitlements` | The entitlements a subscription gives; none by default. |
+| `store`        | `'app_store'`, `'play_store'`, `'rc_billing'`…          |
+| `environment`  | `'production'` or `'sandbox'`.                          |
+| `trial`        | A free trial: it pays nothing until `renew`.            |
+| `until`        | The end of a subscription's period, a `Date`.           |
+| `quantity`     | How many a purchase buys.                               |
+
+Then the subscription lives as in a store:
+
+| Call         | What happens                                                                |
+| ------------ | --------------------------------------------------------------------------- |
+| `renew(id)`  | The next period is paid; after a trial, the first one.                      |
+| `cancel(id)` | It no longer renews, and gives access until its period's end.               |
+| `expire(id)` | It ends now.                                                                |
+| `refund(id)` | Its latest payment is refunded and its access ends; a purchase is refunded. |
+
+<include cwd meta='title="src/app.test.ts"'>
+	../examples/revenuecat/src/app.test.ts#renew
+</include>
+
+For any other state, as a billing retry, `customer(id)` holds what
+RevenueCat holds of a payer, which a test may change: `subscriptions`,
+`purchases` and `events`. `postEvent` posts a body of the test's own to the
+webhook, signed with the secret it is given.
+
+<include cwd meta='title="src/app.test.ts"'>
+	../examples/revenuecat/src/app.test.ts#signature
+</include>
+
+### Against a RevenueCat sandbox
+
+`@ultimabase/revenuecat/sandbox` runs tests against a RevenueCat project
+and its sandbox, where Web Billing sells with Stripe's test cards. It takes
+the project's secret key, refuses one unset, and the webhook secret the
+application's `revenueCatPlugin` reads, which signs what it posts.
+
+<include cwd meta='title="src/app.revenuecat.test.ts"'>
+	../examples/revenuecat/src/app.revenuecat.test.ts#sandbox
+</include>
+
+<include cwd meta='title="src/app.revenuecat.test.ts"'>
+	../examples/revenuecat/src/app.revenuecat.test.ts#app
+</include>
+
+`expectCatalog` fails when the project sells a product the catalog does
+not name, or the catalog names one the project lacks.
+
+<include cwd meta='title="src/app.revenuecat.test.ts"'>
+	../examples/revenuecat/src/app.revenuecat.test.ts#catalog
+</include>
+
+`customer` registers a payer of the run and returns its App User ID;
+`purchaseUrl` is where it buys in Web Billing's sandbox, from
+`purchaseLink`.
+
+<include cwd meta='title="src/app.revenuecat.test.ts"'>
+	../examples/revenuecat/src/app.revenuecat.test.ts#payer
+</include>
+
+`deliver` posts the events of the run's payers to the webhook, each once,
+signed, then runs their jobs. `cleanup` deletes their customers from the
+project. The helpers need no `this`: `const { deliver, cleanup } =
+sandbox` works.
+
+<include cwd meta='title="src/app.revenuecat.test.ts"'>
+	../examples/revenuecat/src/app.revenuecat.test.ts#deliver
+</include>
+
+The full example, with its tests: [`examples/revenuecat`](https://github.com/MrEkinox/ultimabase/tree/main/examples/revenuecat).
