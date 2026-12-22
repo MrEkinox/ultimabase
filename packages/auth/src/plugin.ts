@@ -206,6 +206,13 @@ async function guarded(
 	})
 }
 
+/** Freezes a row and the `json` its fields hold (D-332). */
+function freeze(value: unknown): void {
+	if (typeof value !== 'object' || value === null) return
+	Object.freeze(value)
+	for (const held of Object.values(value)) freeze(held)
+}
+
 /** A session token's caller, read; `undefined` for an unknown one. */
 async function readCaller(
 	token: string,
@@ -220,7 +227,7 @@ async function readCaller(
 	)
 	if (user === null || typeof user !== 'object') return undefined
 	// Every request the cache gives it to reads the same row (D-332).
-	Object.freeze(user)
+	freeze(user)
 	const { id, userId, expiresAt, renewAt } = session
 	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the user model is the one the application registers (D-62, D-80).
 	const row = user as UserOf<Register>

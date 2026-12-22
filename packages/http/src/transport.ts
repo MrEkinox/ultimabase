@@ -161,12 +161,13 @@ export const iso: RegExp =
 
 /** The relations an `orderBy` goes through, the deepest path's. */
 export function sortDepth(orderBy: unknown): number {
-	if (Array.isArray(orderBy)) return Math.max(0, ...orderBy.map(sortDepth))
 	if (typeof orderBy !== 'object' || orderBy === null) return 0
-	return Math.max(
-		0,
-		...Object.values(orderBy).map((value: unknown) =>
-			typeof value === 'object' && value !== null ? 1 + sortDepth(value) : 0,
-		),
-	)
+	const step = Array.isArray(orderBy) ? 0 : 1
+	let deepest = 0
+	// Not spread: a client's list may hold more than a call takes arguments.
+	for (const value of Object.values(orderBy)) {
+		if (typeof value !== 'object' || value === null) continue
+		deepest = Math.max(deepest, step + sortDepth(value))
+	}
+	return deepest
 }

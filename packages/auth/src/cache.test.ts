@@ -6,7 +6,7 @@ import type { Adapter, Changed, Feed } from 'ultimabase'
 import { memory } from 'ultimabase'
 import { recording } from 'ultimabase/internal'
 import { kept } from './cache.ts'
-import { AuthSession } from './sessions.ts'
+import { AuthSession, closeSession } from './sessions.ts'
 import {
 	bearer,
 	callerOf,
@@ -23,8 +23,11 @@ import {
 /** Lets held reads go, so a failed test still stops its server. */
 let released: (() => void) | undefined
 
-/** A memory database that counts its reads by model, and hands out its feed. */
-function watched() {
+/**
+ * A memory database that counts its reads by model, and hands out its feed;
+ * `late`, its changes never come, as a real feed's after the next request.
+ */
+function watched(late = false) {
 	const database = memory()
 	const reads = new Map<string, number>()
 	let feed: Feed | undefined
@@ -42,7 +45,11 @@ function watched() {
 		...database,
 		start: async (schema, logger, fed) => {
 			feed = fed
-			await database.start(schema, logger, fed)
+			await database.start(
+				schema,
+				logger,
+				late && fed ? { ...fed, changed: () => undefined } : fed,
+			)
 		},
 		find: async (read) => counted(read, database.find),
 		begin: async () => {
@@ -80,8 +87,8 @@ afterEach(async () => {
 	stop = undefined
 })
 
-async function server() {
-	const database = watched()
+async function server(late = false) {
+	const database = watched(late)
 	const running = await started(database.adapter)
 	stop = async () => running.app.stop()
 	const { token } = await signIn(running.url, running.ada.id)
@@ -94,6 +101,19 @@ async function server() {
 const delivered = async () => new Promise((resolve) => setImmediate(resolve))
 
 describe('a kept caller', () => {
+	it('is frozen, what its fields hold too', async () => {
+		const { url, ada, token } = await server()
+		const data = { prefs: { roles: ['reader'] } }
+		await User.update({ where: { id: ada.id }, data }, M)
+		const asking = new Request(url, { headers: bearer(token) })
+		const caller = await given.identify?.(asking)
+		if (caller?.kind !== 'user') throw new Error('No user.')
+		const prefs: unknown = Reflect.get(caller.user, 'prefs')
+		expect(prefs).toStrictEqual({ roles: ['reader'] })
+		expect(prefs).toSatisfy(Object.isFrozen)
+		expect(prefs).toHaveProperty('roles', expect.toSatisfy(Object.isFrozen))
+	})
+
 	it('reads neither the session nor the user again', async () => {
 		const { url, token, read } = await server()
 		const first = await callerOf(url, bearer(token))
@@ -107,7 +127,7 @@ describe('a kept caller', () => {
 	})
 
 	it('is given up when its sessions are revoked', async () => {
-		const { url, ada, status } = await server()
+		const { url, ada, status } = await server(true)
 		expect(await status()).toBe(200)
 		await fetch(`${url}/revoke`, {
 			method: 'POST',
@@ -117,7 +137,7 @@ describe('a kept caller', () => {
 	})
 
 	it('is given up when signed out, as a Bearer or a cookie', async () => {
-		const { url, ada, status } = await server()
+		const { url, ada, status } = await server(true)
 		const signedOut = async (
 			carry: (token: string) => Record<string, string>,
 		) => {
@@ -129,6 +149,18 @@ describe('a kept caller', () => {
 		expect((await signedOut(bearer)).status).toBe(401)
 		// A stale cookie is anonymous (D-112).
 		expect((await signedOut(cookie)).body).toStrictEqual({ kind: 'anonymous' })
+	})
+
+	it('is not kept when signed out while it was read', async () => {
+		const { token, status, hold, read } = await server(true)
+		const release = hold()
+		const before = read('AuthSession')
+		const reading = status()
+		await vi.waitFor(() => expect(read('AuthSession')).toBe(before + 1))
+		await closeSession(token)
+		release()
+		await reading
+		expect(await status()).toBe(401)
 	})
 
 	it('is read again once its user changes', async () => {
@@ -145,7 +177,7 @@ describe('a kept caller', () => {
 	})
 
 	it('is given up once its user is deleted', async () => {
-		const { ada, status } = await server()
+		const { ada, status } = await server(true)
 		expect(await status()).toBe(200)
 		await User.delete({ where: { id: ada.id } }, M)
 		expect(await status()).toBe(401)

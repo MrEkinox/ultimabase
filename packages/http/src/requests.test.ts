@@ -288,13 +288,19 @@ describe('a client that leaves before its body ends', () => {
 					await left(c.req.raw.signal)
 					throw new TypeError('a bug in the route')
 				})
+				// As a service the route calls, cutting its connection.
+				.get('/reset', async (c) => {
+					await left(c.req.raw.signal)
+					const reset = { code: 'ECONNRESET', syscall: 'read' }
+					throw Object.assign(new Error('read ECONNRESET'), reset)
+				})
 				// As a `fetch` given the request's signal throws.
 				.get('/forwarded', async (c) => {
 					await left(c.req.raw.signal)
 					throw c.req.raw.signal.reason
 				}),
 		)
-		for (const path of ['/bug', '/forwarded']) {
+		for (const path of ['/bug', '/reset', '/forwarded']) {
 			const socket = connect(Number(new URL(url).port), 'localhost', () => {
 				socket.write(`GET ${path} HTTP/1.1\r\nHost: localhost\r\n\r\n`)
 				setTimeout(() => socket.destroy(), 20)
@@ -303,10 +309,21 @@ describe('a client that leaves before its body ends', () => {
 		await vi.waitFor(() => {
 			const logged = lines.map((line) => String(line.first))
 			expect(logged).toContainEqual(expect.stringMatching(/^GET \/bug 500 /))
+			expect(logged).toContainEqual(expect.stringMatching(/^GET \/reset 500 /))
 			expect(logged).toContainEqual(
 				expect.stringMatching(/^GET \/forwarded 499 /),
 			)
 		})
+		expect(lines.filter((line) => line.level === 'error')).toHaveLength(2)
+	})
+
+	it('logs a reset of the server’s own while the client waits', async () => {
+		const { url, lines } = await serving(
+			routes().get('/reset', () => {
+				throw Object.assign(new Error('aborted'), { code: 'ECONNRESET' })
+			}),
+		)
+		expect((await fetch(`${url}/reset`)).status).toBe(500)
 		expect(lines.filter((line) => line.level === 'error')).toHaveLength(1)
 	})
 })

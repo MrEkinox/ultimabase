@@ -71,18 +71,27 @@ export function limiter(
 	const limit = limitOf(option)
 	const counts = new Map<string, number>()
 	const guessed = new Set<string>()
+	/** The network of each address seen, `''` for one never counted. */
+	const networks = new Map<string, string>()
+	const counted = (address: string): string => {
+		const known = networks.get(address)
+		if (known !== undefined) return known
+		const network = isNearby(address) ? '' : networkOf(address)
+		if (networks.size < 10_000) networks.set(address, network)
+		return network
+	}
 	let ends = 0
 	return async (request, address) => {
-		if (limit === false || address === '' || isNearby(address)) {
-			return undefined
-		}
+		if (limit === false || address === '') return undefined
+		const network = counted(address)
+		if (network === '') return undefined
 		const now = Date.now()
 		if (now >= ends) {
 			counts.clear()
 			guessed.clear()
+			networks.clear()
 			ends = now + limit.window
 		}
-		const network = networkOf(address)
 		const count = (counts.get(network) ?? 0) + 1
 		counts.set(network, count)
 		if (count <= limit.requests) return undefined
