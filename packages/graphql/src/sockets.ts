@@ -329,20 +329,29 @@ export function serveSockets(
 			alive = false
 			socket.ping()
 		})
+		const write = (data: string) => {
+			if (socket.readyState !== socket.OPEN) return
+			const send = sends.get(socket)
+			if (send === undefined) socket.send(data)
+			else send(data)
+		}
 		const closed = server.opened(
 			{
 				protocol: socket.protocol,
-				send: async (data) => {
-					if (socket.readyState !== socket.OPEN) return
-					const send = sends.get(socket)
-					if (send === undefined) socket.send(data)
-					else send(data)
-				},
+				send: async (data) => write(data),
 				// A reason can name the client's id, and a frame holds 123 bytes of it.
 				close: (code, reason = '') =>
 					socket.close(code, Buffer.byteLength(reason) > 123 ? '' : reason),
+				// Not counted (D-230): a client that reads no answer is owed no more.
+				onPing: (payload) => {
+					const full =
+						extra.channel?.full() ?? socket.bufferedAmount > maxBuffer
+					if (!full) write(JSON.stringify({ type: 'pong', payload }))
+				},
 				onMessage: (received) => {
 					socket.on('message', (data: RawData) => {
+						// Closed here, a client may go on sending until it answers.
+						if (socket.readyState !== socket.OPEN) return
 						received(text(data)).catch((error: unknown) => {
 							logFailure(logger, error, 'A WebSocket message failed.')
 							socket.close(CloseCode.InternalServerError, 'Internal error')

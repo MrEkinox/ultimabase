@@ -43,6 +43,17 @@ const sizeOf = (entry: Entry, asked: unknown): number =>
 		? Math.min(asked, entry.maxTake)
 		: entry.take
 
+/** Whether a field is asked for twice under other names, at any depth. */
+function repeated(info: Info, nodes: readonly Selecting[]): boolean {
+	const names = new Set<string>()
+	for (const fields of grouped(info, nodes, responseKey).values()) {
+		const name = fields[0].name.value
+		if (names.has(name) || repeated(info, fields)) return true
+		names.add(name)
+	}
+	return false
+}
+
 /** The reads of the root query, by field name. */
 function rootReads(registry: Registry): ReadonlyMap<string, Read> {
 	const reads = new Map<string, Read>()
@@ -51,6 +62,23 @@ function rootReads(registry: Registry): ReadonlyMap<string, Read> {
 		reads.set(entry.single, one)
 		reads.set(entry.list, { kind: 'many', entry })
 	}
+	return reads
+}
+
+/** The reads of a model's type, by field name. */
+function modelReads(registry: Registry, { model }: Entry) {
+	const reads = new Map<string, Read>()
+	for (const field of model.fields) {
+		if (field.kind === 'scalar') continue
+		reads.set(
+			field.name,
+			field.kind === 'one' || valued(field)
+				? one
+				: { kind: 'many', entry: registry.entry(field.target) },
+		)
+	}
+	// A `oneOf` reads one row, of one of its kinds (D-247).
+	for (const { name } of oneOfsOf(model)) reads.set(name, one)
 	return reads
 }
 
@@ -66,6 +94,12 @@ export function rowBudget(
 	functions: ReadonlyMap<string, ReadonlyMap<string, Read>>,
 ): (args: ValidatedExecutionArgs) => GraphQLError | undefined {
 	const roots = rootReads(registry)
+	const models = new Map(
+		[...registry.entries].map(([name, entry]) => [
+			name,
+			modelReads(registry, entry),
+		]),
+	)
 	const list = registry.settings.pagination === 'list'
 	const readOf = (
 		type: GraphQLObjectType,
@@ -76,16 +110,7 @@ export function rowBudget(
 		if (called?.has(name) === true) return called.get(name)
 		if (root === 'mutation') return one
 		if (root === 'query') return roots.get(name)
-		const entry = registry.entries.get(type.name)
-		if (entry === undefined) return undefined
-		// A `oneOf` reads one row, of one of its kinds (D-247).
-		if (oneOfsOf(entry.model).some((o) => o.name === name)) return one
-		const field = entry.model.fields.find((f) => f.name === name)
-		if (field === undefined || field.kind === 'scalar') return undefined
-		if (field.kind === 'one' || valued(field)) {
-			return one
-		}
-		return { kind: 'many', entry: registry.entry(field.target) }
+		return models.get(type.name)?.get(name)
 	}
 	return (args) => {
 		const info: Info = {
@@ -103,6 +128,9 @@ export function rowBudget(
 			operation.operation === 'subscription' ? maxValues : maxRows * 2
 		let rootFields = 0
 		let deepest = 0
+		// Each alias of an introspection's list multiplies its answer (D-481).
+		let schemas = 0
+		let again = false
 		// The function's or virtual's list above the row past `maxRows` (D-109).
 		let blamed: { name: string; size: number } | undefined
 		const walk = (
@@ -123,7 +151,13 @@ export function rowBudget(
 				tally.values += times || 1
 				const [node] = fields
 				const field = type.getFields()[node.name.value]
-				if (field === undefined) continue
+				if (field === undefined) {
+					if (node.selectionSet === undefined) continue
+					rootFields += 1
+					if (node.name.value === '__schema') schemas += 1
+					again ||= schemas > 1 || repeated(info, fields)
+					continue
+				}
 				const read = readOf(type, root, node.name.value)
 				// A live row's and list's rows are bounded by `maxLive` instead
 				// (D-154); a live row's values count, a live list returns at most 50
@@ -193,6 +227,11 @@ export function rowBudget(
 		if (rootFields > maxRoots) {
 			return new GraphQLError(
 				`The document asks for more than ${maxRoots} root fields, a totalCount counted as one more. Send several documents.`,
+			)
+		}
+		if (again) {
+			return new GraphQLError(
+				'The introspection asks for a field twice under other names. Ask for it once.',
 			)
 		}
 		if (total.rows > maxRows) {

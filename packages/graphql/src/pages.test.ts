@@ -180,6 +180,12 @@ describe('a function returning a page (D-182)', () => {
 					data: { paged: { a: 2, b: 2 } },
 				})
 				expect(counts).toBe(1)
+				const both = await post(
+					url,
+					`{ paged(status: draft) { edges { cursor } a: totalCount b: totalCount } }`,
+				)
+				expect(at(both, 'data', 'paged')).toMatchObject({ a: 2, b: 2 })
+				expect(counts).toBe(2)
 			},
 			counting,
 		)

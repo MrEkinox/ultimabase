@@ -11,6 +11,7 @@ import type {
 import { Kind, visit } from 'graphql'
 import { Backlog } from '@ultimabase/http/internal'
 import type { LiveHandle, LiveMessage, Viewer } from '@ultimabase/realtime'
+import { PublicError } from 'ultimabase'
 import type { Pieces } from './pieces.ts'
 
 /**
@@ -287,7 +288,14 @@ export async function liveStream(
 		}
 		push(event(message))
 	}
-	const opened = await open(send)
+	const opened = await open(send).catch(async (error: unknown) => {
+		const refused =
+			error instanceof PublicError && error.code === 'VALIDATION_FAILED'
+		if (!refused || channel.kept.size === 0) throw error
+		// A completed list never costs a new read its place (D-481).
+		forgotten(channel)
+		return open(send)
+	})
 	handle = opened
 	if (owed) void opened.resend()
 	const own: AsyncIterableIterator<LiveEvent> = {

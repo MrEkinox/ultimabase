@@ -4688,7 +4688,8 @@ curl -X POST localhost:3000/webhooks/stripe -d '{"id":"…"}' \
 
 ## D-107: `graphqlPlugin()`, the schema it generates and how it mounts
 
-Amended by D-125, D-128, D-132, D-153, D-185, D-206, D-227, D-349 and D-480.
+Amended by D-125, D-128, D-132, D-153, D-185, D-206, D-227, D-349, D-480
+and D-481.
 
 Choice: completes D-16, D-34, D-41, D-45 and D-55.
 
@@ -15591,6 +15592,8 @@ wakes); counting a model's live list in `maxRows` (its own limits bound it,
 and REST does not count it).
 
 ## D-230: Each operation over a WebSocket counts as a request
+
+Amended by D-481.
 
 Choice: amends D-218 point 1 and D-154 point 5.
 
@@ -29253,4 +29256,50 @@ Example:
 # before: runs, and reads 22 rows
 # after:  The document reads more than 20 rows, the one past each page
 #         included. Nest fewer lists.
+```
+
+## D-481: What a GraphQL client costs without asking for a row
+
+Choice: amends D-107 point 6, D-230 point 1 and D-154.
+
+1. An introspection that asks for one field twice at one place under other
+   names, or for `__schema` twice, is refused with `BAD_USER_INPUT`: "The
+   introspection asks for a field twice under other names. Ask for it once."
+   `__type` may be asked for several times, each one of the 20 root fields.
+   Master is not limited.
+2. A client that has over 1 MB of answers to read gets no `pong` until it has
+   read some. A ping still counts as no request.
+3. A message that comes after the server closed the socket is dropped, though
+   the client has 30 seconds to answer the close.
+4. A live read refused for a limit of its connection ends the completed lists
+   the connection keeps for a resume, then is opened again. A list kept for 10
+   seconds, which nobody shows, never costs a new page its place.
+
+Why: with the introspection open, 2 KB of aliases returned 104 MB, since it
+reads no row that `maxRows` counts. Pings alone filled the server's memory,
+600 MB in seconds, as a pong waited for no reader. Under maintenance, a client
+that did not answer the close went on writing. And a page of 60 live lists left
+for another one of 60 was refused past 100 reads, for 10 seconds.
+
+Rejected: counting the values of an introspection against the schema. The
+standard query of a large application is itself large, and a limit that lets it
+through lets its aliases through. Counting pings as requests: a client's keep
+alive would use up its limit.
+
+Example, on a development server:
+
+```graphql
+{
+	__schema {
+		a: types {
+			name
+		}
+		b: types {
+			name
+		}
+	}
+}
+# before: every type, once per alias
+# after:  The introspection asks for a field twice under other names.
+#         Ask for it once.
 ```

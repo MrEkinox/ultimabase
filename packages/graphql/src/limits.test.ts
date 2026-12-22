@@ -347,6 +347,42 @@ describe('the introspection depth limit', () => {
 		})
 	})
 
+	it('refuses a field asked twice under other names (D-481)', async () => {
+		await serving({ introspection: true }, async (url) => {
+			const refused = [
+				'The introspection asks for a field twice under other names. Ask for it once.',
+			]
+			for (const twice of [
+				'{ __schema { a: types { name } b: types { name } } }',
+				'{ __schema { types { fields { a: name b: name } } } }',
+				'{ a: __schema { types { name } } b: __schema { types { name } } }',
+				'{ __schema { ...A b: types { name } } } fragment A on __Schema { a: types { name } }',
+			]) {
+				expect(messages(await post(url, twice))).toStrictEqual(refused)
+			}
+			// Another name alone, or two types, multiply nothing.
+			for (const once of [
+				'{ s: __schema { t: types { name } } }',
+				'{ a: __type(name: "User") { name } b: __type(name: "Post") { name } }',
+				'{ a: __typename b: __typename }',
+			]) {
+				expect((await post(url, once)).errors).toBeUndefined()
+			}
+			const names = Array.from({ length: 21 }, (_, n) => `n${n}: __typename`)
+			const named = await post(url, `{ ${names.join(' ')} }`)
+			expect(named.errors).toBeUndefined()
+			const types = Array.from(
+				{ length: 21 },
+				(_, index) => `t${index}: __type(name: "User") { name }`,
+			)
+			expect(messages(await post(url, `{ ${types.join(' ')} }`))).toStrictEqual(
+				[
+					'The document asks for more than 20 root fields, a totalCount counted as one more. Send several documents.',
+				],
+			)
+		})
+	})
+
 	it('measures each fragment once, in production too', async () => {
 		vi.stubEnv('NODE_ENV', 'production')
 		await serving({}, async (url) => {

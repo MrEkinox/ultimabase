@@ -5,7 +5,7 @@
 	"maintenance": 281,
 	"postgres": 6096,
 	"http": 2157,
-	"graphql": 6007,
+	"graphql": 6063,
 	"auth": 1160,
 	"password": 2347,
 	"roles": 373,
