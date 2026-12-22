@@ -58,6 +58,10 @@ export const isRefund = (event: CustomerEvent): boolean =>
 	event.body.cancel_reason === 'CUSTOMER_SUPPORT' &&
 	(priceOf(event) ?? 0) < 0
 
+/** Whether the event reverses its transaction's refund (D-466). */
+export const isReversal = (event: CustomerEvent): boolean =>
+	event.type === 'REFUND_REVERSED'
+
 /** The events of one environment, oldest first, with their payments. */
 export interface Read {
 	readonly environment: Environment

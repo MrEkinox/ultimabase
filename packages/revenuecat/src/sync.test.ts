@@ -196,6 +196,16 @@ describe('a subscription', () => {
 			cancel_reason: 'CUSTOMER_SUPPORT',
 		})
 		expect(await gemsOf(ada)).toBe(200)
+		// The App Store reverses that refund: its gems come back (D-466).
+		await happened(ada.id, 'REFUND_REVERSED', {
+			...paid,
+			transaction_id: 'tx_2',
+		})
+		expect(await gemsOf(ada)).toBe(300)
+		expect((await moves()).slice(-2)).toStrictEqual([
+			'refund -100',
+			'restored 100',
+		])
 	})
 
 	it('records a cancellation at the period end, and its end', async () => {
@@ -334,6 +344,19 @@ describe('a gem pack', () => {
 		// The refund's negative price leaves the amount paid.
 		expect(await Purchases.findMany({}, M)).toMatchObject([
 			{ amount: 7_98, refunded: 7_98, status: 'refunded' },
+		])
+		// The store reverses the refund: owned again, its gems come back.
+		held.purchases[0] = purchase(ada.id, 'gems_500', { quantity: 2 })
+		await revenueCat.sync(ada)
+		await revenueCat.sync(ada)
+		expect(await gemsOf(ada)).toBe(1_000)
+		expect(await moves()).toStrictEqual([
+			'purchase 1000',
+			'refund -1000',
+			'restored 1000',
+		])
+		expect(await Purchases.findMany({}, M)).toMatchObject([
+			{ amount: 7_98, refunded: 0, status: 'paid' },
 		])
 	})
 	it('leaves a purchase whose status it does not know as it was', async () => {

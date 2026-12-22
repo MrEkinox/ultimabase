@@ -317,6 +317,9 @@ what its product gives, once:
   down to zero: a purchase refunded, or a subscription's latest period,
   which RevenueCat reports as refunded. RevenueCat sends nothing for the
   refund of an earlier period, whose credits stay.
+- A refund the App Store reverses gives back what it took, as a
+  `restored` move: a purchase owned again, or a subscription's
+  `REFUND_REVERSED` event. Credits spent before the refund stay spent.
 
 `revenueCat.grant` adds credits without a payment, and `revenueCat.spend`
 takes them, each in the caller's transaction when there is one. They are

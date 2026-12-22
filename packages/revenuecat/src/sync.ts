@@ -9,7 +9,13 @@ import { settleCredits, totals } from '@ultimabase/credits/internal'
 import type { Purchase, Subscription } from './api.ts'
 import { environments } from './api.ts'
 import type { Paid, Read } from './amounts.ts'
-import { byTransaction, isPayment, isRefund, newestOf } from './amounts.ts'
+import {
+	byTransaction,
+	isPayment,
+	isRefund,
+	isReversal,
+	newestOf,
+} from './amounts.ts'
 import type { RevenueCatClient } from './client.ts'
 import type { Customer } from './customer.ts'
 import { customerRow } from './customer.ts'
@@ -194,7 +200,8 @@ async function writePurchases(
 		const refunded = one.status === 'refunded'
 		if (placed !== undefined && placed.price === null) {
 			const sums = totals(placed.gives, one.quantity)
-			const settled = { id: transactionId, lost: refunded }
+			// Owned again after refunded: the store reversed it (D-466).
+			const settled = { id: transactionId, lost: refunded, restores: true }
 			await settleCredits(running.logger, payer, settled, sums, 'purchase')
 		}
 		if (model === undefined) continue
@@ -226,8 +233,8 @@ async function writeCredits(
 		for (const event of events) {
 			const { transaction_id: id, product_id: product } = event.body
 			if (typeof id !== 'string') continue
-			if (isRefund(event)) {
-				const settled = { id, lost: true }
+			if (isRefund(event) || isReversal(event)) {
+				const settled = { id, lost: isRefund(event), restores: true }
 				await settleCredits(
 					running.logger,
 					payer,
