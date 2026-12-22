@@ -100,6 +100,8 @@ export function completer(
 ): Completer {
 	let pending = new WeakMap<object, Promise<Caller>>()
 	let done = new WeakSet<object>()
+	/** What each completed caller was completed from (D-478). */
+	const origins = new WeakMap<object, Identity>()
 	let generation = 0
 	let blind = false
 	const forget = (): void => {
@@ -118,7 +120,10 @@ export function completer(
 		const known = anew ? undefined : pending.get(identity)
 		if (known !== undefined) return known
 		const at = generation
-		const caller = completed(identity, plugins).then((result) => {
+		// Not from its own keys: one taken away since would stay on it.
+		const origin = origins.get(identity) ?? identity
+		const caller = completed(origin, plugins).then((result) => {
+			origins.set(result, origin)
 			// Read before a change that forgot the others: it may be stale.
 			if (generation === at && !blind) done.add(result)
 			return result

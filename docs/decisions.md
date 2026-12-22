@@ -6087,7 +6087,7 @@ await Post.findMany({ where: { tags: { hasSome: ['ts', 'node'] } } })
 
 ## D-121: Plugins complete a user caller
 
-Amended by D-126 and D-332.
+Amended by D-126, D-332 and D-478.
 
 Choice: completes D-15 and D-19, which promise plugin keys on the caller.
 
@@ -20357,7 +20357,7 @@ await database.sql`select pg_sleep(3600)`
 
 ## D-332: A signed-in caller is kept until something changes it
 
-Amended by D-343.
+Amended by D-343 and D-478.
 
 Choice: amends D-121 (point 4) and D-154 (the feed's signals).
 
@@ -29127,4 +29127,36 @@ hooks: {
 // after:  the promise rejects: "The write or transaction this query belongs
 //         to has ended: ..."
 // to run it after the write, start it from `afterCreateCommit`
+```
+
+## D-478: A held caller is completed again from who it was
+
+Choice: amends D-121 (point 4) and D-332 (its last limit).
+
+1. When a change makes the kernel forget its completed callers, one that code
+   still holds, such as the `caller` a hook passes to a later query, is
+   completed again the next time the kernel receives it.
+2. It is completed from the identity it was first completed from, `{ kind,
+user }`, never from its own keys: a plugin's `caller` sees what it saw the
+   first time, and a key it no longer gives is gone.
+
+Why: D-332 forgets every completed caller, the held ones included, so they
+were already completed again, against the sentence of D-121 that D-332 kept.
+But they were completed from themselves: `{ ...identity, ...keys }` kept a key
+the plugin no longer gave. A member removed from the staff kept `staff: true`
+for as long as the code held the caller, a job or a long request.
+
+Rejected: never completing a completed caller again, as D-121 said: a held
+caller would keep the rights it lost for as long as something holds it.
+
+Example, a plugin that gives `staff` to the members only:
+
+```ts
+caller: async ({ user }) => ((await isMember(user.id)) ? { staff: true } : {})
+
+const held = event.caller // { kind: 'user', user, staff: true }
+await Member.delete({ where: { userId: held.user.id } }, { as: master })
+await Secret.findMany({}, { as: held })
+// before: the staff's rows: the caller kept `staff: true`
+// after:  none
 ```

@@ -122,7 +122,8 @@ their names. Bob sends the request, and gets his own roles:
 
 - The plugin reads a user's roles once per request, before any rule runs, so
   a rule asking for a role runs no query.
-- A role given during a request counts from the next one.
+- A role given or taken away during a request counts from the next one, at the
+  latest: a query that the same request makes after it may already see it.
 
 ## Reference
 

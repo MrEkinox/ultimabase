@@ -2,7 +2,14 @@
 // to a model a plugin with `caller` owns or is used by, links to or from it
 // included, completes it again; a lost feed keeps nothing until `missed`.
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { Adapter, Changed, Feed, Identity, PluginTypes } from './index.ts'
+import type {
+	Adapter,
+	Caller,
+	Changed,
+	Feed,
+	Identity,
+	PluginTypes,
+} from './index.ts'
 import {
 	defineApp,
 	defineModel,
@@ -15,6 +22,9 @@ const M = { as: master }
 let calls = 0
 /** While set, `caller` waits for it. */
 let hold: Promise<void> | undefined
+/** Whether `caller` gives `ada` her key, and the keys of who it is asked for. */
+let member = true
+let asked: string[] = []
 
 interface Teams extends PluginTypes {
 	readonly name: 'teams'
@@ -27,10 +37,11 @@ const teams = definePlugin<Teams>({
 	name: 'teams',
 	manifest: { name: 'teams', version: '1.0.0' },
 	models: [Grant],
-	caller: async () => {
+	caller: async (identity) => {
 		calls += 1
+		asked = Object.keys(identity)
 		if (hold !== undefined) await hold
-		return { teams: calls }
+		return member ? { teams: calls } : {}
 	},
 })
 
@@ -43,9 +54,17 @@ const Member = defineModel({
 	name: 'Member',
 	fields: (f) => ({ teams: f.many(() => Team, { inverse: false }) }),
 })
+/** The completed caller of the last read of a note. */
+let seen: Caller | undefined
 const Note = defineModel({
 	name: 'Note',
 	fields: (f) => ({ title: f.string() }),
+}).with({
+	hooks: {
+		beforeFind: ({ caller }) => {
+			seen = caller
+		},
+	},
 })
 
 let feed: Feed | undefined
@@ -64,6 +83,12 @@ const app = defineApp({
 })
 
 const ada: Identity = { kind: 'user', user: { id: 'ada' } }
+/** `ada` as the kernel completes her, as a hook or a job may keep her. */
+async function completedAda(): Promise<Caller> {
+	await Note.findMany({}, { as: ada })
+	if (seen === undefined) throw new Error('The hook sees the caller.')
+	return seen
+}
 /** How many times `ada` was completed, after a read as her. */
 async function completions(): Promise<number> {
 	await Note.findMany({}, { as: ada })
@@ -77,6 +102,7 @@ const delivered = async () => new Promise((resolve) => setImmediate(resolve))
 
 afterEach(async () => {
 	hold = undefined
+	member = true
 	await app.stop()
 })
 
@@ -143,6 +169,38 @@ describe('a completed caller', () => {
 		hold = undefined
 		resolve()
 		const count = await reading
-		expect(await completions()).toBe(count + 1)
+		// Itself included: it may hold what the change took away.
+		if (seen === undefined) throw new Error('The hook sees the caller.')
+		await Note.findMany({}, { as: seen })
+		expect(calls).toBe(count + 1)
+		expect(await completions()).toBe(count + 2)
+	})
+
+	it('loses a key taken away since, though its holder kept it', async () => {
+		await app.start()
+		const held = await completedAda()
+		expect(held).toHaveProperty('teams')
+		await Note.findMany({}, { as: held })
+		expect(seen).toBe(held)
+		member = false
+		fed().changed([{ kind: 'delete', model: 'Grant' }])
+		await Note.findMany({}, { as: held })
+		expect(asked).toEqual(['kind', 'user'])
+		expect(seen).toEqual(ada)
+		// Again from the caller that replaced it.
+		member = true
+		fed().changed([{ kind: 'insert', model: 'Grant' }])
+		if (seen !== undefined) await Note.findMany({}, { as: seen })
+		expect(asked).toEqual(['kind', 'user'])
+		expect(seen).toHaveProperty('teams')
+	})
+
+	it('is completed again when it was on a lost feed', async () => {
+		await app.start()
+		fed().lost()
+		const held = await completedAda()
+		const count = calls
+		await Note.findMany({}, { as: held })
+		expect(calls).toBe(count + 1)
 	})
 })
