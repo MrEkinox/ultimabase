@@ -1,7 +1,7 @@
 // `s3()` (D-152): any S3-compatible storage (AWS, DigitalOcean Spaces,
 // MinIO, SeaweedFS), path-style, each request presigned with SigV4.
 import type { Signer } from './sigv4.ts'
-import { presign } from './sigv4.ts'
+import { presign, presigner } from './sigv4.ts'
 import type { FileStorage } from './storage.ts'
 import { isPublic, keyPattern, windowOf } from './storage.ts'
 
@@ -85,6 +85,8 @@ function pageOf(xml: string): {
 export function s3(options: S3Options): FileStorage {
 	let config: Config | undefined
 	const configured = (): Config => (config ??= configOf(options))
+	let reads:
+		{ start: number; path: string; sign: (path: string) => string } | undefined
 	const objectUrl = (key: string) => new URL(`${configured().base}/${key}`)
 	const signed = (
 		method: string,
@@ -165,8 +167,14 @@ export function s3(options: S3Options): FileStorage {
 		url: (key) => {
 			if (!isPublic(key)) {
 				// The same URL for a whole window, valid one more (D-200).
-				const start = new Date(windowOf(Date.now()))
-				return signed('GET', objectUrl(key), 1800, {}, start)
+				const start = windowOf(Date.now())
+				if (reads?.start !== start) {
+					const url = new URL(configured().base)
+					const request = { method: 'GET', url, expires: 1800, headers: {} }
+					const sign = presigner(configured(), request, new Date(start))
+					reads = { start, path: url.pathname, sign }
+				}
+				return reads.sign(`${reads.path}/${key}`)
 			}
 			const { publicUrl } = options
 			return publicUrl === undefined

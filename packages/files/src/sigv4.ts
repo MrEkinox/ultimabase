@@ -1,7 +1,8 @@
 // AWS Signature Version 4, query presigning (D-152): on `node:crypto`, which
 // is synchronous, so a read signs its URLs while it decodes. The payload is
 // unsigned, as presigned URLs are.
-import { createHash, createHmac } from 'node:crypto'
+import type { KeyObject } from 'node:crypto'
+import { createHmac, createSecretKey, hash } from 'node:crypto'
 
 export interface Signer {
 	readonly region: string
@@ -31,16 +32,19 @@ const hmac = (key: string | Buffer, value: string): Buffer =>
 /** Each signer's key of its last day: four HMACs, half a signature (D-351). */
 const keys = new WeakMap<
 	Signer,
-	{ readonly day: string; readonly key: Buffer }
+	{ readonly day: string; readonly key: KeyObject }
 >()
 
 /** The signing key of `day`, derived once a day per signer. */
-export function keyOf(signer: Signer, day: string): Buffer {
+export function keyOf(signer: Signer, day: string): KeyObject {
 	const last = keys.get(signer)
 	if (last?.day === day) return last.key
-	const key = ['s3', 'aws4_request'].reduce(
-		hmac,
-		hmac(hmac(`AWS4${signer.secretAccessKey}`, day), signer.region),
+	// A Buffer is imported again at each HMAC; a KeyObject once.
+	const key = createSecretKey(
+		['s3', 'aws4_request'].reduce(
+			hmac,
+			hmac(hmac(`AWS4${signer.secretAccessKey}`, day), signer.region),
+		),
 	)
 	keys.set(signer, { day, key })
 	return key
@@ -54,11 +58,18 @@ const stampOf = (now: Date): string =>
 		.replace(/\.\d{3}/, '')
 
 /** The URL that runs the request until `expires` seconds after `at`. */
-export function presign(
+export const presign = (
 	signer: Signer,
 	request: Presigned,
 	at: Date = new Date(),
-): string {
+): string => presigner(signer, request, at)(request.url.pathname)
+
+/** `presign` for any path of the request's host, the rest computed once. */
+export function presigner(
+	signer: Signer,
+	request: Presigned,
+	at: Date,
+): (pathname: string) => string {
 	const { method, url, expires } = request
 	const stamp = stampOf(at)
 	const day = stamp.slice(0, 8)
@@ -81,21 +92,23 @@ export function presign(
 		.toSorted(([a = ''], [b = '']) => (a < b ? -1 : a > b ? 1 : 0))
 		.map(([key, value]) => `${key}=${value}`)
 		.join('&')
-	const path = url.pathname
-		.split('/')
-		.map((part) => encoded(decodeURIComponent(part)))
-	const canonical = [
-		method,
-		path.join('/'),
+	const rest = [
 		canonicalQuery,
 		names.map((name) => `${name}:${headers.get(name)}\n`).join(''),
 		signed,
 		'UNSIGNED-PAYLOAD',
 	].join('\n')
-	const digest = createHash('sha256').update(canonical).digest('hex')
-	const toSign = ['AWS4-HMAC-SHA256', stamp, scope, digest].join('\n')
-	const signature = createHmac('sha256', keyOf(signer, day))
-		.update(toSign)
-		.digest('hex')
-	return `${url.origin}${path.join('/')}?${canonicalQuery}&X-Amz-Signature=${signature}`
+	const toSign = `AWS4-HMAC-SHA256\n${stamp}\n${scope}\n`
+	const { origin } = url
+	return (pathname) => {
+		const path = pathname
+			.split('/')
+			.map((part) => encoded(decodeURIComponent(part)))
+			.join('/')
+		const digest = hash('sha256', `${method}\n${path}\n${rest}`)
+		const signature = createHmac('sha256', keyOf(signer, day))
+			.update(toSign + digest)
+			.digest('hex')
+		return `${origin}${path}?${canonicalQuery}&X-Amz-Signature=${signature}`
+	}
 }

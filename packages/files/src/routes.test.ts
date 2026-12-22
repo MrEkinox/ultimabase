@@ -3,6 +3,7 @@
 // `GET /files/<key>`, which serves `memoryFiles()` (D-202).
 import { allow } from 'ultimabase'
 import { afterEach, describe, expect, it } from 'vitest'
+import { memoryFiles } from './memory.ts'
 import { files } from './plugin.ts'
 import { M, masterKey, pdf, png, Post, started } from './test/app.ts'
 
@@ -158,6 +159,24 @@ describe('GET /files/<key>', () => {
 		expect(await document.text()).toBe(new TextDecoder().decode(pdf))
 		signed.searchParams.set('signature', 'forged')
 		expect((await fetch(signed)).status).toBe(403)
+	})
+
+	it('answers a HEAD without a body, and closes the file it opened', async () => {
+		const storage = memoryFiles()
+		let closed = 0
+		storage.serve = async () =>
+			Promise.resolve(
+				new Response(new ReadableStream({ cancel: () => void closed++ }), {
+					headers: { 'content-length': '3', 'content-type': 'image/png' },
+				}),
+			)
+		const url = await start({ storage })
+		const path = 'public/00000000-0000-4000-8000-000000000000'
+		const answer = await fetch(`${url}/files/${path}`, { method: 'HEAD' })
+		expect(answer.status).toBe(200)
+		expect(answer.headers.get('content-length')).toBe('3')
+		expect(answer.headers.get('content-type')).toBe('image/png')
+		expect(closed).toBe(1)
 	})
 
 	it('answers 404 for a key it does not hold, or that is not a key', async () => {

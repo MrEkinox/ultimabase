@@ -21453,6 +21453,8 @@ restPlugin() // NODE_ENV=production
 
 ## D-351: files after its audit
 
+Amended by D-482.
+
 Choice: amends D-152 point 5.
 
 1. Only a detected image other than SVG, audio, video or PDF is served
@@ -29302,4 +29304,38 @@ Example, on a development server:
 # before: every type, once per alias
 # after:  The introspection asks for a field twice under other names.
 #         Ask for it once.
+```
+
+## D-482: A file the storage refuses, and the types a file's bytes do not say
+
+Choice: amends D-351 point 4 and D-152 point 5.
+
+1. A deletion the storage refuses no longer ends the sweep: its row stays, the
+   sweep goes on with the other files, and logs one warning at its end. 500
+   refusals end it: the storage is down.
+2. A file detected as `application/xml` and declared as a type of XML, one that
+   ends with `+xml`, takes its declared type when `accept` lists it as is. It
+   is served as a download, as every declared type is.
+3. A detected type is stored and compared without its parameters:
+   `audio/ogg`, not `audio/ogg; codecs=opus`.
+4. A TIFF is detected by its first four bytes when `file-type` cannot tell:
+   it reads the directory of the image, which most writers put at the end of
+   the file, past the 4,100 bytes a type is read from.
+
+Why: one object its bucket locks kept every file released after it: each sweep
+deleted one page, then stopped. `accept: ['image/svg+xml']` took an SVG without
+an XML prolog and refused the same one with it, which most editors write.
+`accept: ['audio/ogg']` refused every voice message recorded in Opus, and
+`accept: ['image/tiff']` nearly every TIFF.
+
+Rejected: sniffing `<svg` in the XML, as D-351 did: the declared type changes
+only the label of a download. Skipping refused rows for good: the refusal may
+end.
+
+Example:
+
+```ts
+logo: file({ accept: ['image/svg+xml'] })
+// before: <?xml version="1.0"?><svg …> is refused: application/xml is not accepted.
+// after:  it is stored as image/svg+xml, and served as a download
 ```

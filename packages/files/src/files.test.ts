@@ -16,7 +16,7 @@ import {
 	started,
 	text,
 } from './test/app.ts'
-import { shown } from './media.ts'
+import { shown, typeOf } from './media.ts'
 import { upload } from './upload.ts'
 
 type Started = Awaited<ReturnType<typeof started>>
@@ -328,6 +328,47 @@ describe('an upload', () => {
 		})
 		const types = (await blobs()).map(({ type }) => type)
 		expect(types).toStrictEqual(['application/octet-stream', 'application/pdf'])
+	})
+
+	it('takes an SVG with an XML prolog when accept lists it, as a download (D-482)', async () => {
+		const svg = new TextEncoder().encode(
+			'<?xml version="1.0"?>\n<svg xmlns="http://www.w3.org/2000/svg"/>',
+		)
+		const listed = ['image/*', 'image/svg+xml']
+		expect(await typeOf(svg, 'image/svg+xml', listed)).toStrictEqual({
+			type: 'image/svg+xml',
+			attachment: true,
+		})
+		const refused = { code: 'UNSUPPORTED_MEDIA_TYPE' }
+		await expect(
+			typeOf(svg, 'image/svg+xml', ['image/*']),
+		).rejects.toMatchObject(refused)
+		// Its bytes say XML: no other type is believed.
+		await expect(
+			typeOf(svg, 'text/plain', ['text/plain']),
+		).rejects.toMatchObject(refused)
+	})
+
+	it('detects a type without its parameters, and a TIFF from its first bytes (D-482)', async () => {
+		// The first page of an Ogg stream that holds Opus.
+		const opus = new Uint8Array(64)
+		opus.set(new TextEncoder().encode('OggS'))
+		opus.set(new TextEncoder().encode('OpusHead'), 28)
+		expect(await typeOf(opus, undefined, ['audio/ogg'])).toStrictEqual({
+			type: 'audio/ogg',
+			attachment: false,
+		})
+		// Its directory is at 1 MB, past the bytes the type is read from.
+		const small = new Uint8Array(4100)
+		small.set([0x49, 0x49, 0x2a, 0, 0, 0, 0x10, 0])
+		const big = new Uint8Array(4100)
+		big.set([0x4d, 0x4d, 0, 0x2a, 0, 0x10, 0, 0])
+		for (const tiff of [small, big]) {
+			expect(await typeOf(tiff, undefined, ['image/tiff'])).toStrictEqual({
+				type: 'image/tiff',
+				attachment: false,
+			})
+		}
 	})
 
 	it('serves only images, audio, video and PDF inline (D-351)', async () => {
@@ -870,6 +911,36 @@ describe('the sweep', () => {
 		expect(most).toBe(16)
 		expect(new Set(deleted).size).toBe(1001)
 		expect(await blobs()).toStrictEqual([])
+	})
+
+	it('goes past the objects the storage refuses to delete, and stops after 500 of them (D-482)', async () => {
+		const { storage, warnings } = await start()
+		await FilesBlob.createMany(
+			{ data: Array.from({ length: 1001 }, (_, at) => releasedRow(at)) },
+			M,
+		)
+		const locked = await FilesBlob.findMany({ where: {}, take: 300 }, M)
+		const keys = new Set(locked.map(({ key }) => key))
+		const deleting = vi
+			.spyOn(storage, 'delete')
+			.mockImplementation(async (key) => {
+				if (keys.has(key)) throw new Error('Locked.')
+				return Promise.resolve()
+			})
+		await sweep()
+		expect(new Set((await blobs()).map(({ key }) => key))).toStrictEqual(keys)
+		// Each one is tried once.
+		expect(deleting).toHaveBeenCalledTimes(1001)
+		expect(warnings).toHaveLength(1)
+		await FilesBlob.createMany(
+			{ data: Array.from({ length: 1001 }, (_, at) => releasedRow(at + 2000)) },
+			M,
+		)
+		deleting.mockReset().mockRejectedValue(new Error('Down.'))
+		await sweep()
+		expect(deleting).toHaveBeenCalledTimes(500)
+		expect(await blobs()).toHaveLength(1301)
+		expect(warnings).toHaveLength(2)
 	})
 
 	it('deletes the rows of the objects it deleted only (D-351)', async () => {

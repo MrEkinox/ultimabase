@@ -124,9 +124,13 @@ async function stored(
 		await removed()
 		throw error
 	}
-	const now = await FilesBlob.findUnique({ where: { id: blob.id } }, M)
+	// A write, which waits for a transaction releasing the file.
+	const [now] = await FilesBlob.updateManyAndReturn(
+		{ where: { id: blob.id }, data: { name: blob.name } },
+		M,
+	)
 	if (now?.state === state && now.attachedTo === attachedTo) return rows
-	if (now === null || now.state === 'released') await removed()
+	if (now === undefined || now.state === 'released') await removed()
 	else {
 		const data = {
 			state: now.state,
