@@ -45,8 +45,12 @@ In this order:
    written (an operator, an option, a hook, a helper, a faster path) and
    that a plugin, an example or the kernel itself still does by hand, or
    does not use where it would make the code shorter, faster or safer.
-3. **Performance.** What is still slow on a hot path, and above all: did a
-   change since the reference release make something slower?
+3. **Performance.** Did a change since the reference release make something
+   slower? And what can be made faster, even when nothing got slower? Each
+   audit looks for gains: walk each hot path (a read, a write, a request, a
+   live event, a job), list what it does per call and per row, and try to do
+   less of it. A gain is kept when a measure shows it beyond the noise, the
+   same tests pass and no check is lost.
 4. **Tests that protect nothing.** A test no credible bug turns red: no
    assertion, a value compared with itself, an expected value the code under
    test produced, a mock that does what the test asserts, a copy of the
@@ -172,7 +176,10 @@ Start each agent with this brief, filled in:
 > 3. Performance: work done per request or per row that could be done once;
 >    a query per item; a list or map that only grows; a hot path that
 >    allocates, copies or serializes more than it needs; and anything the
->    commits since `<tag>` added to a hot path.
+>    commits since `<tag>` added to a hot path. Then look for gains where
+>    nothing is wrong: for each hot path, the work per call and per row, what
+>    could be cached, precomputed, batched, joined or skipped, and the change
+>    that would do it.
 > 4. Tests that protect nothing: for each test, the bug that would turn it
 >    red; a test with none (no assertion, an expected value the code made, a
 >    mock that does the asserted work, a copy of the source, a duplicate of
@@ -224,7 +231,9 @@ The main session checks each finding before the user sees it:
 - Code that can go: the grep, then remove it in a scratch copy and run the
   package's tests and `yarn validate`.
 - A performance lead: a measure, as in step 4. Unmeasured, it stays
-  "plausible".
+  "plausible". Try each lead rather than only list it: write the faster
+  version, measure both, keep it if it wins, and report the ones that did
+  not, with their numbers, so that the next audit does not retry them.
 - Code that could be better: apply the rewrite, run the package's tests, and
   count or measure what it gains.
 - A decision to revisit: the decision's text, and the probe, measure or
