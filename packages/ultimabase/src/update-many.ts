@@ -7,7 +7,7 @@ import { recordOf } from './access.ts'
 import type { Change, Filter, Order, Row } from './adapter.ts'
 import { InvalidQuery } from './errors.ts'
 import type { Event } from './hooks.ts'
-import { rereads, runHook, settle } from './hooks.ts'
+import { mostRows, rereads, runHook, settle } from './hooks.ts'
 import type { Operations } from './number-update.ts'
 import { computeOn, operationsOf, inRange, validates } from './number-update.ts'
 import type { Plan as Shaped } from './query-args.ts'
@@ -18,7 +18,9 @@ import { byIds, entries } from './query-where.ts'
 import { updatePlan } from './query-write.ts'
 import type { ModelInfo } from './schema.ts'
 import { listIssue } from './sizes.ts'
+import { changedSince } from './stale.ts'
 import type { Commit, Store } from './transaction.ts'
+import { writesSoFar } from './transaction.ts'
 import type { Draft } from './write-data.ts'
 import { invalid, prepared, readData } from './write-data.ts'
 import type { Plan } from './write-plan.ts'
@@ -202,24 +204,28 @@ async function lockedRows(
 		)
 	}
 	const ids = items.map((item) => item.row.id)
-	const read = at && {
-		model: model.name,
-		...at.read,
-		where: byIds(ids),
-		orderBy,
-	}
+	const stored = { model: model.name, where: byIds(ids), orderBy }
+	const read = at && { ...at.read, ...stored }
 	// An `after*` hook may change the rows: they are read once it ran (D-88).
 	const again = rereads(events)
+	// A hook gets its row as stored: the write returns it (D-491).
+	const seeds = again && ids.length <= mostRows
+	const back = again ? seeds && stored : read
+	const sent = writesSoFar()
 	const ruled = rowChecks(scope.access)
 	const checks = [...writing.checks, ...ruled.before]
 	const written = await inRange(
 		model,
-		checkedWrite(store, checks, changes, again ? undefined : read),
+		checkedWrite(store, checks, changes, back || undefined),
 	)
+	const stamp = seeds && sent !== undefined ? sent + 1 : undefined
 	await ruled.verify(store)
-	await settle(store, caller, events, commits)
+	const seed = seeds && { rows: written, stamp }
+	await settle(store, caller, events, commits, seed)
 	if (at === undefined || read === undefined) return ids
-	const result = again ? await store.find(read) : written
+	const { include, count } = at.read
+	const stale = again && (include || count || changedSince(stamp, model))
+	const result = stale ? await store.find(read) : written
 	return shapedRows(context, store, result, at.shape)
 }
 

@@ -20234,7 +20234,7 @@ Rejected:
 
 ## D-329: The rows of many `after*` hooks are read a few at a time
 
-Amended by D-426.
+Amended by D-426, D-491.
 
 Choice: `createMany`, `updateMany` and a nested write read the rows their
 `after*` and `*Commit` hooks get (D-88) a few at a time: one row, then
@@ -26043,7 +26043,7 @@ Rejected:
 
 ## D-423: A write returns the row its `after*` hook gets
 
-Amended by D-426 and D-429.
+Amended by D-426, D-429, D-491.
 
 Choice: internal; amends how D-329 reads the row of one `after*` hook.
 
@@ -29641,3 +29641,37 @@ Example, a required `label` that became an optional `title`:
 --   alter table "locker" rename column "label" to "title";
 --   alter table "locker" alter column "title" drop not null;
 ```
+
+## D-491: A write of many rows returns those its `after*` hooks get
+
+Choice: internal; amends D-423 point 5 and D-329.
+
+1. `createMany` and `updateMany` of at most 1000 rows, whose model has an
+   `after*` hook, read the rows as stored in the same statement as the write,
+   as a write of one row does. The hooks get copies of them (D-429) while no
+   write may have changed them (D-430).
+2. `createManyAndReturn` and `updateManyAndReturn` give the caller these rows
+   when none went stale and the caller reads no relation or `_count`, as D-426
+   point 4 says for one row.
+3. Past 1000 rows, the most D-329 reads at once, the hooks read their rows a
+   few at a time, as before: the call does not hold every row twice.
+4. The rows a nested write of one row creates or changes in other models
+   keep their separate read.
+
+Why: point 5 of D-423 gave no reason for the separate read. A `createMany` of
+100 rows with an `afterCreate` hook made seven reads after its write, and one
+more to return the rows. On PostgreSQL 18, medians of three runs, each side
+first in turn:
+
+| Case                       |  Before |  After |
+| -------------------------- | ------: | -----: |
+| `createMany`, 3 rows       |  3.7 ms | 2.4 ms |
+| `createMany`, 100          | 11.8 ms | 6.5 ms |
+| `createManyAndReturn`, 100 | 13.1 ms | 6.4 ms |
+| `updateMany`, 100          | 11.6 ms | 5.8 ms |
+| `createMany`, 1000         |   44 ms |  38 ms |
+
+Rejected:
+
+- No limit: a `createMany` of 50,000 rows would hold them all, read back,
+  until its last hook ends.

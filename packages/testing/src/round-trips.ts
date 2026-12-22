@@ -315,9 +315,9 @@ export function roundTrips(create: () => Adapter, counted: () => number): void {
 			const labels = { data: [{ label: 'a' }, { label: 'b' }] }
 			const shelves = once(async () => Shelf.createMany(labels, { as: user }))
 			await expect(shelves).resolves.toEqual({ count: 2 })
-			// BEGIN, the write, a read for each row's hook, COMMIT.
+			// BEGIN, the write and the rows its hooks get (D-491), COMMIT.
 			const texts = { data: [{ text: 'a' }, { text: 'b' }] }
-			const notes = trips(5, async () => Note.createMany(texts, M))
+			const notes = trips(3, async () => Note.createMany(texts, M))
 			await expect(notes).resolves.toEqual({ count: 2 })
 			const missing = { data: [byWriter(writer), byWriter(me)] }
 			const refused = once(async () => Novel.createMany(missing, M))

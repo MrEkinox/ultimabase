@@ -206,7 +206,7 @@ type RowOf = (event: Event, at: number) => Promise<Row | undefined>
 type Seed = { readonly rows: readonly Row[]; stamp: number | undefined }
 
 /** The most rows read at once for the `after*` hooks (D-329). */
-const most = 1000
+export const mostRows = 1000
 
 /**
  * The rows the hooks of `events` get, read a few at a time and twice as many
@@ -214,6 +214,7 @@ const most = 1000
  * next row is read alone (D-329, D-426). Those the write returned come first (D-423).
  */
 function rowsOf(store: Store, events: readonly Event[], seed?: Seed): RowOf {
+	const returned = new Set<Row | undefined>(seed?.rows)
 	let model = seed && events[0]?.model
 	let rows = new Map<string, Row | undefined>(seed?.rows.map((r) => [r.id, r]))
 	let stamp = seed?.stamp
@@ -224,7 +225,7 @@ function rowsOf(store: Store, events: readonly Event[], seed?: Seed): RowOf {
 		if (fresh && model === event.model && rows.has(event.id)) {
 			const row = rows.get(event.id)
 			// The caller gets the rows written: a hook gets copies (D-429).
-			if (!row || !seed?.rows.includes(row)) return row
+			if (!row || !returned.has(row)) return row
 			return { ...entriesCopied(row), id: row.id }
 		}
 		if (!fresh) size = 1
@@ -246,7 +247,7 @@ function rowsOf(store: Store, events: readonly Event[], seed?: Seed): RowOf {
 		rows = new Map([...ids].map((id) => [id, undefined]))
 		for (const row of found) rows.set(row.id, row)
 		stamp = now
-		size = Math.min(size * 2, most)
+		size = Math.min(size * 2, mostRows)
 		return rows.get(event.id)
 	}
 }
@@ -274,9 +275,9 @@ export async function settle(
 	caller: Caller,
 	events: readonly Event[],
 	commits: Commit[],
-	written?: Seed,
+	written?: Seed | false,
 ): Promise<void> {
-	const rowOf = rowsOf(store, events, written)
+	const rowOf = rowsOf(store, events, written || undefined)
 	for (const [at, event] of events.entries()) {
 		const [now, later] = names[event.operation]
 		const afters = hooksOf(event.model, now)

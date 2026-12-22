@@ -77,6 +77,21 @@ const Stamp = defineModel({
 	},
 })
 
+/** Its `afterUpdate` changes the row the caller gets. */
+const Edit = defineModel({
+	name: 'Edit',
+	fields: (f) => ({ text: f.string() }),
+}).with({
+	hooks: {
+		afterUpdate: async ({ record }) => {
+			if (record.text.endsWith('!')) return
+			const where = { id: { equals: record.id } }
+			const data = { text: `${record.text}!` }
+			await query('Edit', 'updateMany', { where, data }, M)
+		},
+	},
+})
+
 /** A model with no key, which the hooks of `Log` and `Tag` write. */
 const Trace = defineModel({
 	name: 'Trace',
@@ -132,7 +147,7 @@ beforeEach(async () => {
 	}
 	app = defineApp({
 		database,
-		models: [Note, Pin, Mark, Stamp, Trace, Log, Tag],
+		models: [Note, Pin, Mark, Stamp, Trace, Log, Tag, Edit],
 	})
 	await app.start()
 })
@@ -143,20 +158,69 @@ afterEach(async () => {
 const titles = (count: number): { title: string }[] =>
 	Array.from({ length: count }, (_, at) => ({ title: `${at}` }))
 
-it('reads the rows of many after hooks a few at a time', async () => {
+it('gives many after hooks the rows the write returns', async () => {
 	await Note.createMany({ data: titles(100) }, M)
 	expect(seen.map(({ title }) => title)).toEqual(
 		titles(100).map(({ title }) => title),
 	)
-	// 1, 2, 4, 8, 16, 32 and 37 rows.
-	expect(reads).toHaveLength(7)
-	reads.length = 0
+	// The write returned them (D-491).
+	expect(reads).toHaveLength(0)
 	seen.length = 0
 	await Note.updateMany({ data: { note: 'n' } }, M)
 	expect(seen).toHaveLength(100)
 	expect(seen.every(({ note }) => note === 'n')).toBe(true)
-	// The rows to update, then the same seven reads.
-	expect(reads).toHaveLength(8)
+	// The rows to update.
+	expect(reads).toHaveLength(1)
+})
+
+it('reads the rows of more than 1000 after hooks a few at a time', async () => {
+	await Note.createMany({ data: titles(1001) }, M)
+	expect(seen).toHaveLength(1001)
+	// 1, 2, 4, … 256, 490 rows.
+	expect(reads).toHaveLength(10)
+	reads.length = 0
+	seen.length = 0
+	await Note.updateMany({ data: { note: 'n' } }, M)
+	expect(seen.filter(({ note }) => note === 'n')).toHaveLength(1001)
+	// The rows to update, then the same ten reads.
+	expect(reads).toHaveLength(11)
+})
+
+it('reads many rows again for the caller only when they may differ (D-491)', async () => {
+	const data = [{ title: 'a' }, { title: 'b' }]
+	const made = await Note.createManyAndReturn({ data }, M)
+	expect(made.map(({ title }) => title)).toEqual(['a', 'b'])
+	expect(reads).toHaveLength(0)
+	const changed = await Note.updateManyAndReturn({ data: { note: 'n' } }, M)
+	expect(changed.map(({ note }) => note)).toEqual(['n', 'n'])
+	expect(reads).toHaveLength(1)
+	reads.length = 0
+	const [first] = made
+	const id = first?.id ?? ''
+	await Pin.create({ data: { label: 'x', note: { connect: { id } } } }, M)
+	const where = { id: { equals: id } }
+	const include = { _count: true } as const
+	const counted = await Note.updateManyAndReturn(
+		{ where, data: {}, include },
+		M,
+	)
+	expect(counted.map(({ _count }) => _count)).toEqual([{ pins: 1 }])
+	const tags = await Tag.createManyAndReturn(
+		{ data: [{ note: { connect: { id } } }], include: { note: true } },
+		M,
+	)
+	expect(tags.map(({ note }) => note?.title)).toEqual(['a'])
+})
+
+it('gives the caller of many rows what a hook changed (D-491)', async () => {
+	touch = 'update'
+	const data = [{ title: 'a' }, { title: 'b' }]
+	const made = await Note.createManyAndReturn({ data }, M)
+	expect(made.map(({ note }) => note)).toEqual([null, 'b'])
+	const kept = await Edit.createManyAndReturn({ data: [{ text: 'x' }] }, M)
+	expect(kept.map(({ text }) => text)).toEqual(['x'])
+	const edited = await Edit.updateManyAndReturn({ data: { text: 'y' } }, M)
+	expect(edited.map(({ text }) => text)).toEqual(['y!'])
 })
 
 it('shows a hook what an earlier hook wrote', async () => {
@@ -203,9 +267,7 @@ it('keeps the rows read when a hook writes another model (D-426)', async () => {
 		{ data: titles(7).map(({ title }) => ({ text: title })) },
 		M,
 	)
-	// 1, 2 and 4 rows, as when no hook writes.
-	expect(reads).toHaveLength(3)
-	reads.length = 0
+	expect(reads).toHaveLength(0)
 	const log = await Log.create({ data: { text: 'x' } }, M)
 	expect(log).toMatchObject({ text: 'x' })
 	expect(reads).toHaveLength(0)
