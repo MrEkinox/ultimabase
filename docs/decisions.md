@@ -17545,7 +17545,7 @@ drop table "account_chats";
 
 ## D-252: A live list costs what its readers see, whatever its size
 
-Amended by D-253, D-254 and D-255.
+Amended by D-253, D-254, D-255 and D-473.
 
 Choice: amends D-154 points 3 and 7, D-186 points 1 to 3 and its rejection of
 growing up to the limit, D-195 and D-196.
@@ -28829,3 +28829,53 @@ Rejected:
   change could not tell them from the new ones.
 - The value before the current one, exactly as `useQuery`: on a live list
   it is the list one message late, which no component shows.
+
+## D-473: A refused growth goes up the Apollo links
+
+Choice: amends D-252 point 7.
+
+1. When the server refuses a growth that `fetchMore` asked, `ultimabaseLive()`
+   hands the links above it a result holding the refusal in `errors` and the
+   list's rows in `data`. An `ErrorLink` sees it, as it sees any other failure
+   of a subscription, and the list goes on as it was.
+2. The hook answers as before: `error` and `onError` get the `LiveError`, once,
+   `data` keeps the rows, and `fetchMore` resolves. `control.fetchMore` still
+   rejects.
+3. A list read again because its messages were out of step says nothing when
+   its grown size is refused: nobody asked for that read (D-252 point 6).
+4. The result is marked `extensions.live.refused`, which is how the hook tells
+   it from a failure of its own. The mark is internal.
+
+```tsx
+const errors = new ErrorLink(({ error }) => showError(error))
+const link = ApolloLink.from([
+	errors,
+	ultimabaseLive(),
+	new GraphQLWsLink(socket),
+])
+
+// Before: the link misses a refused growth, so each list shows it, and must
+// leave out the failures the link has shown.
+useLiveSubscription(LivePostsDocument, {
+	variables,
+	onError: (error) => {
+		if (error instanceof LiveError) showError(error)
+	},
+})
+// After
+useLiveSubscription(LivePostsDocument, { variables })
+```
+
+An application that has both shows a refused growth twice until it removes the
+`onError`, as `useQuery` does with an error shown in both places.
+
+Why: an application that shows its errors in one link had one failure that
+never got there, and no sign of it but a button that did nothing (#481).
+
+Rejected:
+
+- `CombinedGraphQLErrors` in `onError`, as for the other failures: code that
+  reads the `LiveError`'s `code` and `details` would break.
+- Sending the error without the rows: Apollo would hand `data` as `undefined`,
+  and the list would blink.
+- An option to turn it on: a link that misses one failure is what nobody wants.

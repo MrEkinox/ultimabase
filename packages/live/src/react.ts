@@ -7,11 +7,13 @@ import type {
 	OperationVariables,
 	TypedDocumentNode,
 } from '@apollo/client'
+import { CombinedGraphQLErrors } from '@apollo/client'
 import type { SkipToken } from '@apollo/client/react'
 import { skipToken, useSubscription } from '@apollo/client/react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { LiveControl, LiveGrowth } from './apollo.ts'
 import { LiveError } from './error.ts'
+import { isRecord } from './guards.ts'
 
 /** A live subscription's result, and what adds rows to its list. */
 export type LiveSubscriptionResult<TData> = useSubscription.Result<TData> & {
@@ -34,6 +36,18 @@ export type LiveSubscriptionResult<TData> = useSubscription.Result<TData> & {
 type Failure = {
 	readonly error: ErrorLike
 	readonly by: NonNullable<LiveControl['fetchMore']>
+}
+
+/**
+ * Whether `error` is a refused growth's, which the link sent up for the links
+ * above: `fetchMore` tells of it, and its `data` is the list as it was (D-473).
+ */
+function isRefusedGrowth(
+	error: ErrorLike | undefined,
+): error is CombinedGraphQLErrors {
+	if (!CombinedGraphQLErrors.is(error)) return false
+	const live: unknown = error.extensions?.['live']
+	return isRecord(live) && live['refused'] === true
 }
 
 /** Follows `subscription`, a live list or row; `fetchMore` grows the list. */
@@ -95,12 +109,26 @@ export function useLiveSubscription<
 			live: live.control,
 			queryDeduplication: false,
 		},
+		onError: (error) => {
+			if (!isRefusedGrowth(error)) options?.onError?.(error)
+		},
 	} as useSubscription.Options<TData, TVariables>
 	const subscribed: (
 		document: DocumentNode | TypedDocumentNode<TData, TVariables>,
 		options: SkipToken | useSubscription.Options<TData, TVariables>,
 	) => useSubscription.Result<TData> = useSubscription
-	const result = subscribed(subscription, given === skipToken ? given : asked)
+	const received = subscribed(subscription, given === skipToken ? given : asked)
+	const result = useMemo((): useSubscription.Result<TData> => {
+		if (!isRefusedGrowth(received.error)) return received
+		// The list the link holds, none while its first rows load.
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Apollo types it as any record.
+		const data = (received.error.data ?? undefined) as TData | undefined
+		return {
+			loading: data === undefined,
+			restart: received.restart,
+			...(data !== undefined && { data }),
+		}
+	}, [received])
 	// Written once shown, not a state: a message renders once (D-472).
 	const shown = useRef<TData>(undefined)
 	useEffect(() => {
