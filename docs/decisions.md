@@ -20968,6 +20968,8 @@ await Badge.upsert({
 
 ## D-342: A user's write under rules that need no row loads none
 
+Amended by D-476.
+
 Choice: amends D-99 point 5, D-104 point 1 and its rejected "Locking inside
 the check", D-214 point 6 and D-341 point 1; no developer code changes.
 
@@ -29037,4 +29039,50 @@ Example, for a reviewer the caller cannot read:
 await Post.findMany({ select: { draft: true, reviewer: true } })
 // before: [{ draft: 'not published yet', reviewer: null }]
 // after:  [{ reviewer: null }]
+```
+
+## D-476: A rule that comes back to its model is checked after the update
+
+Choice: amends D-342 point 4.
+
+The check after an update is also kept when the rule's filter reads its own
+model again through a relation, at any depth, or counts rows by keys that may
+follow relations of their own.
+
+Why: D-342 skips that check when the update sets no field the filter reads,
+since "the row matched before the write, so it still does". A filter such as
+`{ project: { is: { tasks: { every: { closed: false } } } } }` reads the
+`closed` of every task of the project, the updated one included. An update
+that set `closed` was accepted, though the row it left no longer matched the
+rule; before D-342 it was refused.
+
+Rejected:
+
+- Comparing the written fields with those each level reads: an update of one
+  row may change what an aggregate, a count or a view reads further on, and a
+  wrong comparison is a bypassed rule. Such filters are rare, and the check
+  costs them what it cost before D-342.
+- Always checking after an update: D-342 measured what that costs the common
+  rule, "a user edits their own rows".
+
+Example, a task whose project holds only open tasks:
+
+```ts
+const Task = defineModel({
+	name: 'Task',
+	fields: (f) => ({
+		title: f.string(),
+		closed: f.boolean({ default: false }),
+		project: f.one(() => Project),
+	}),
+}).with({
+	access: {
+		update: ({ where }) =>
+			where({ project: { tasks: { every: { closed: false } } } }),
+	},
+})
+
+await Task.update({ where: { id }, data: { closed: true } }, { as: user })
+// before: the task is closed
+// after:  'Task update refused.'
 ```
