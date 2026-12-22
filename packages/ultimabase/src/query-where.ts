@@ -5,6 +5,9 @@ import type { Condition, Filter, ScalarType } from './adapter.ts'
 import { storedValue } from './decimal.ts'
 import { InvalidQuery } from './errors.ts'
 import type { FieldInfo, ModelInfo } from './schema.ts'
+import type { Nesting } from './filter-nesting.ts'
+import { checkNesting, copying, sentFilter, under } from './filter-nesting.ts'
+import type { Related } from './one-of-where.ts'
 import { oneOfFilters } from './one-of-where.ts'
 import { concealed } from './one-sided.ts'
 import { listCondition } from './query-conditions.ts'
@@ -248,7 +251,7 @@ function relationFilters(
 	value: unknown,
 	path: string,
 	scope: Scope | undefined,
-	depth: number,
+	nesting: Nesting,
 ): Filter[] {
 	const target = modelOf(models, field.target)
 	const view = viewWhere(models, model, field, value, path, scope)
@@ -267,7 +270,15 @@ function relationFilters(
 		const inner =
 			operand === null && field.kind === 'one'
 				? null
-				: normalizeWhere(models, target, operand, at, scope, false, depth + 1)
+				: normalizeWhere(
+						models,
+						target,
+						operand,
+						at,
+						scope,
+						false,
+						under(nesting),
+					)
 		filters.push({
 			[field.name]:
 				readable === undefined
@@ -286,27 +297,15 @@ function list(
 	single: boolean,
 	scope: Scope | undefined,
 	stored: boolean,
-	depth: number,
+	nesting: Nesting,
 ): Filter[] {
 	const at = (item: unknown, to: string) =>
-		normalizeWhere(models, model, item, to, scope, stored, depth + 1)
+		normalizeWhere(models, model, item, to, scope, stored, under(nesting))
 	if (Array.isArray(value)) {
 		return value.map((item: unknown, index) => at(item, `${path}.${index}`))
 	}
 	if (single) return [at(value, path)]
 	throw new InvalidQuery(path, `${path} must be a list.`)
-}
-
-/** The most levels a filter nests, well within the stack (D-228). */
-export const maxFilterDepth = 32
-
-/** Refuses a filter `depth` levels deep, past `maxFilterDepth` (D-228). */
-export function checkDepth(depth: number, path: string): void {
-	if (depth <= maxFilterDepth) return
-	throw new InvalidQuery(
-		path,
-		`${path}: the filter is nested more than ${maxFilterDepth} levels deep.`,
-	)
 }
 
 /**
@@ -323,16 +322,25 @@ export function normalizeWhere(
 	path: string,
 	scope?: Scope,
 	stored = false,
-	depth = 1,
+	nesting: Nesting = sentFilter(),
 ): Filter {
-	checkDepth(depth, path)
+	checkNesting(nesting, path)
 	const filter: { [key: string]: Condition | Filter[] } = {}
 	const relations: Filter[] = []
 	for (const [key, value] of entries(where, path)) {
 		const at = `${path}.${key}`
 		if (key === 'AND' || key === 'NOT' || key === 'OR') {
 			const single = key !== 'OR'
-			filter[key] = list(models, model, value, at, single, scope, stored, depth)
+			filter[key] = list(
+				models,
+				model,
+				value,
+				at,
+				single,
+				scope,
+				stored,
+				nesting,
+			)
 			continue
 		}
 		if (key === '_search' && searchedFields(model.fields.values()).length > 0) {
@@ -342,10 +350,11 @@ export function normalizeWhere(
 		const oneOf = model.oneOfs.get(key)
 		if (oneOf !== undefined) {
 			scope?.check(model, key, at, 'filters')
-			const related = (name: string, operand: unknown, to: string) => {
+			const related: Related = (name, operand, to, copied) => {
 				const one = model.fields.get(name)
 				if (one?.kind !== 'one') throw new Error('A kind has its one.')
-				return relationFilters(models, model, one, operand, to, scope, depth)
+				const inside = copied ? copying(nesting) : nesting
+				return relationFilters(models, model, one, operand, to, scope, inside)
 			}
 			relations.push(...oneOfFilters(model.name, oneOf, value, at, related))
 			continue
@@ -361,7 +370,7 @@ export function normalizeWhere(
 		scope?.check(model, key, at, 'filters')
 		if (field !== undefined && field.kind !== 'scalar') {
 			relations.push(
-				...relationFilters(models, model, field, value, at, scope, depth),
+				...relationFilters(models, model, field, value, at, scope, nesting),
 			)
 			continue
 		}

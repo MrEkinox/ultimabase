@@ -1,6 +1,5 @@
 import { expect, it } from 'vitest'
-import { asUser } from '@ultimabase/testing'
-import { allow, defineApp, defineModel, memory } from './index.ts'
+import { allow, defineApp, defineModel, master, memory } from './index.ts'
 
 const Shop = defineModel({
 	name: 'Shop',
@@ -17,7 +16,8 @@ const Item = defineModel({
 it('creates more nested rows than a call takes arguments', async () => {
 	const app = defineApp({ database: memory(), models: [Shop, Item] })
 	await app.start()
-	const as = asUser({ id: '00000000-0000-4000-8000-000000000000' })
+	// Master alone nests more than 5,000 rows (D-494).
+	const as = master
 	const create = Array.from({ length: 130_000 }, (_, size) => ({ size }))
 	await Shop.create({ data: { name: 'a', items: { create } } }, { as })
 	expect(await Item.count({}, { as })).toBe(create.length)

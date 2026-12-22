@@ -24,7 +24,7 @@ import { createPlan, updatePlan } from './query-write.ts'
 import { planned } from './scope.ts'
 import type { Commit, Store } from './transaction.ts'
 import type { Draft } from './write-data.ts'
-import { prepared, readData } from './write-data.ts'
+import { prepared, readSent } from './write-data.ts'
 import type { Checked, Plan } from './write-plan.ts'
 import { updated } from './write-plan.ts'
 import { uuidv7 } from './uuid.ts'
@@ -151,10 +151,10 @@ export async function create(
 	commits: Commit[],
 	args: unknown,
 ): Promise<unknown> {
-	const { models, model } = context
+	const { model } = context
 	const found = given(args, model.name, ['data', ...oneKeys], ['data'])
 	const at = await returned(context, found)
-	const draft = readData(models, model, found.get('data'), true)
+	const draft = readSent(context, found.get('data'), true)
 	return creating(context, store, commits, draft, at)
 }
 
@@ -283,7 +283,7 @@ export async function update(
 	commits: Commit[],
 	args: unknown,
 ): Promise<unknown> {
-	const { models, model } = context
+	const { model } = context
 	const found = given(
 		args,
 		model.name,
@@ -292,7 +292,7 @@ export async function update(
 	)
 	const { read, shape } = await returned(context, found)
 	// The data's shape is checked whether or not the row is found.
-	const draft = readData(models, model, found.get('data'), false)
+	const draft = readSent(context, found.get('data'), false)
 	const operations = operationsOf(model, draft)
 	const { targetOnly, where } = await targets(context, found, 'update', store)
 	const by = unloadedBy(model, found.get('where'), targetOnly, draft)

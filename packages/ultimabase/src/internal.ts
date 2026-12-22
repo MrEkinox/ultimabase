@@ -45,7 +45,7 @@ export {
 	storedRows,
 } from './live.ts'
 export { compareKeys } from './memory-values.ts'
-export { maxFilterDepth } from './query-where.ts'
+export { maxFilterDepth } from './filter-nesting.ts'
 export { valued } from './relations.ts'
 export { maxWriteDepth } from './write-data.ts'
 export { logFailure } from './traced.ts'

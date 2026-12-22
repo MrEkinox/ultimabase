@@ -9,7 +9,8 @@ import { decimalSum, finite } from './query-values.ts'
 import { InvalidQuery } from './errors.ts'
 import type { Context } from './query-context.ts'
 import type { Operand } from './query-where.ts'
-import { checkDepth, entries, fieldCondition, isObject } from './query-where.ts'
+import { checkDepth } from './filter-nesting.ts'
+import { entries, fieldCondition, isObject } from './query-where.ts'
 
 /** An aggregate's position in the group's values, added if not asked. */
 export type Position = (asked: Asked) => number

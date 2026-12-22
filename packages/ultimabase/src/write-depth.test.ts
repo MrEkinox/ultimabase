@@ -113,3 +113,76 @@ describe('a write', () => {
 		).rejects.toMatchObject(deeper(repeated('parent.create')))
 	})
 })
+
+const leaves = (count: number) =>
+	Array.from({ length: count }, () => ({ label: 'leaf' }))
+const user = { kind: 'user', user: { id: 'u' } } as const
+const refusedAt = (path: string) => ({
+	code: 'INVALID_QUERY',
+	path,
+	message: `${path}: the write nests more than 5,000 rows.`,
+})
+const creating = async (count: number) =>
+	Node.create(
+		{ data: { label: 'top', children: { create: leaves(count) } } },
+		{ as: user },
+	)
+
+describe('the rows a write nests (D-494)', () => {
+	// `Node` lets no client write it: a write within the bound is refused by
+	// its rule, after its data was read.
+	const forbidden = { code: 'ACCESS_DENIED' }
+
+	it('are 5,000 at most, for a client', async () => {
+		await expect(creating(5000)).rejects.toMatchObject(forbidden)
+		await expect(creating(5001)).rejects.toMatchObject(
+			refusedAt('data.children.create.5000'),
+		)
+	})
+
+	it('count at every level, by update and by connectOrCreate too', async () => {
+		const id = '01890000-0000-7000-8000-000000000000'
+		const data = (count: number): NodeUpdate => ({
+			children: {
+				connectOrCreate: [
+					{
+						where: { id },
+						create: { label: 'a', children: { create: leaves(count) } },
+					},
+				],
+				update: [{ where: { id }, data: { label: 'b' } }],
+			},
+		})
+		const args = (count: number) => ({ where: { id }, data: data(count) })
+		await expect(
+			Node.update(args(4998), { as: user }),
+		).rejects.not.toMatchObject({ code: 'INVALID_QUERY' })
+		await expect(Node.update(args(4999), { as: user })).rejects.toMatchObject({
+			code: 'INVALID_QUERY',
+			message: expect.stringContaining('more than 5,000 rows') as unknown,
+		})
+	})
+
+	it('count in each of the data an upsert takes', async () => {
+		const many = { label: 'a', children: { create: leaves(5001) } }
+		const where = { id: '01890000-0000-7000-8000-000000000000' }
+		for (const data of [
+			{ create: many, update: {} },
+			{ create: { label: 'a' }, update: many },
+		]) {
+			await expect(
+				Node.upsert({ where, ...data }, { as: user }),
+			).rejects.toMatchObject(refusedAt('data.children.create.5000'))
+		}
+	})
+
+	it('are not bounded for Master', async () => {
+		const top = await Node.create(
+			{ data: { label: 'many', children: { create: leaves(5001) } } },
+			M,
+		)
+		await expect(
+			Node.count({ where: { parent: { is: { id: top.id } } } }, M),
+		).resolves.toBe(5001)
+	})
+})

@@ -15469,7 +15469,7 @@ graphqlPlugin({ extend: () => brokenSchema })
 
 ## D-228: A filter nests at most 32 levels
 
-Amended by D-330.
+Amended by D-330, D-494.
 
 Choice: amends D-20, D-55 and D-149.
 
@@ -17020,6 +17020,8 @@ query {
 ```
 
 ## D-247: `f.oneOf`, a `one` whose target is one model among several
+
+Amended by D-494.
 
 Choice: completes D-37, D-54 and D-237.
 
@@ -21403,6 +21405,8 @@ query {
 ```
 
 ## D-350: rest after its audit
+
+Amended by D-494.
 
 Choice: amends D-128 point 4 and D-144 point 1.
 
@@ -29713,3 +29717,50 @@ margin D-173 gave itself, a quarter of the run.
 Rejected: fewer tests (each one added guards a defect found); 90 seconds (a
 limit `main` was already over says nothing of a new slowdown). D-173 rejected
 two minutes for a margin of 48 seconds, which is now 25.
+
+## D-494: The copies a filter writes, and the rows a write nests, are bounded
+
+Choice: amends D-228, D-247 and D-350.
+
+1. A `where` whose `oneOf` filters nest writes at most 250 copies, for every
+   caller, Master included, as D-228 does for its levels. `is` and `isNot` on
+   a `oneOf` take their operand once per kind, so nested ones multiply: each
+   filter under two of them or more counts once per kind it is written for.
+   The 251st is an `INVALID_QUERY` with its path.
+2. A single `is`, any number side by side, and a filter that names its kind
+   (`{ post: { is: … } }`) count nothing: they grow as the request does.
+3. The number is the kernel's own, with no option, as the 32 levels are.
+4. The data of one write nests at most 5,000 rows, except Master's: each row a
+   relation or a `oneOf` writes by `create`, `connectOrCreate` or `update`, at
+   every level, counts one. `connect`, `disconnect` and `delete` write no data
+   and count nothing. An `upsert` counts each of its two data apart.
+
+Why: twelve nested `is` on a `oneOf` of three kinds, 492 bytes, held the server
+3.3 s for a caller who is not signed in; at fewer levels, PostgreSQL 18 was
+killed for lack of memory, and every connection with it. With three kinds, on
+PostgreSQL: 3 levels (72 copies) 30 ms, 4 levels (234) 180 ms. 100,000 rows in
+one nested `create` held the process 3.7 s, and its transaction with it.
+
+Rejected:
+
+- Fewer levels for a `oneOf`: with two kinds a level costs little, with ten it
+  costs ten times more. The copies are what the database reads.
+- 1,000 copies: 5 levels of three kinds pass, past what PostgreSQL holds.
+- No bound on the rows "until an application needs one" (D-350): the caller
+  who sends them is not the application.
+- The bound for Master too: an import of a tree is its own code.
+
+Example, a client's request:
+
+```ts
+// Before: answered in seconds, or PostgreSQL killed.
+// After: INVALID_QUERY past 250 copies.
+{ target: { is: { comments: { some: { target: { is: … } } } } } }
+
+// Names its kind: no copy, at any level.
+{ target: { post: { is: { comments: { some: … } } } } }
+
+// Before: 100,000 rows written. After: INVALID_QUERY,
+// "data.items.create.5000: the write nests more than 5,000 rows."
+{ data: { items: { create: rows } } }
+```

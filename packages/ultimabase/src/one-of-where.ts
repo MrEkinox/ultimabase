@@ -6,8 +6,16 @@ import { InvalidQuery } from './errors.ts'
 import type { OneOfInfo } from './one-of-schema.ts'
 import { entries, unknownKey } from './query-where.ts'
 
-/** The filters a relation's operand turns into, on its hidden `one`. */
-type Related = (field: string, value: unknown, path: string) => Filter[]
+/**
+ * The filters a relation's operand turns into, on its hidden `one`;
+ * `copied` when each kind takes a copy of it.
+ */
+export type Related = (
+	field: string,
+	value: unknown,
+	path: string,
+	copied?: boolean,
+) => Filter[]
 
 const all = (filters: readonly Filter[]): Filter =>
 	filters.length === 1 && filters[0] !== undefined
@@ -44,7 +52,7 @@ export function oneOfFilters(
 			throw new InvalidQuery(at, `${at}: ${model}.${info.name} is required.`)
 		}
 		const each = [...info.kinds.values()].map(({ field }) =>
-			all(related(field, { [key]: given }, at)),
+			all(related(field, { [key]: given }, at, true)),
 		)
 		// Is X: one kind's is; is not X: no kind's is (`null` none set).
 		filters.push((key === 'is') !== (given === null) ? { OR: each } : all(each))

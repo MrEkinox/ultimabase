@@ -8,7 +8,7 @@ import { operationsOf } from './number-update.ts'
 import type { Commit, Store } from './transaction.ts'
 import type { Context } from './query-context.ts'
 import type { Draft } from './write-data.ts'
-import { issueOf, readData } from './write-data.ts'
+import { issueOf, readSent } from './write-data.ts'
 import { missing, targets, unloadedBy } from './write-target.ts'
 import { creating, returned, unloaded, unloads, updating } from './writes.ts'
 import { raceable } from './race.ts'
@@ -44,7 +44,7 @@ export async function upsert(
 	commits: Commit[],
 	args: unknown,
 ): Promise<Upserted> {
-	const { models, model } = context
+	const { model } = context
 	const found = given(
 		args,
 		model.name,
@@ -59,8 +59,8 @@ export async function upsert(
 		found.get('create'),
 		'create',
 	)
-	const creation = readData(models, model, create, true)
-	const draft = readData(models, model, found.get('update'), false)
+	const creation = readSent(context, create, true)
+	const draft = readSent(context, found.get('update'), false)
 	const operations = operationsOf(model, draft)
 	const { targetOnly, where } = await targets(context, found, 'update')
 	const data = { draft, operations }

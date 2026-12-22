@@ -327,6 +327,10 @@ instead:
   `AND`, `OR` and `NOT` item and each relation filter is one level deeper.
   The 33rd is refused: `where.NOT.….NOT: the filter is nested more than 32
 levels deep.`
+- `is` and `isNot` on a `oneOf` write their filter once per kind, so nested
+  ones multiply. A `where` writes at most 250 such copies, for every caller.
+  Name the kind instead, `{ target: { post: { is: ... } } }`, which copies
+  nothing.
 - `aggregate` takes the fields a sort takes; `groupBy` and `distinct` take
   them and the `one` relations.
 - `null` never compares: `{ stock: { lt: 10 } }` and its `NOT` both leave out a
