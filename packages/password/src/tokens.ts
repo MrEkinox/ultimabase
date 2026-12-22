@@ -171,9 +171,12 @@ export async function redeemToken(
 }
 
 /**
- * Counts an email to `userId`; past three within one hour, the refusal
- * instead, and the email is not counted.
+ * Counts an email of `kind` to `userId`; past three within one hour, the
+ * refusal instead, and the email is not counted. A reset, which anyone may
+ * ask for, is counted apart from what the user asks (D-502).
  */
 export const emailLimited = async (
+	kind: EmailKind,
 	userId: string,
-): Promise<PublicError | undefined> => hourly('email', userId, emails)
+): Promise<PublicError | undefined> =>
+	hourly(kind === 'reset' ? 'reset' : 'email', userId, emails)

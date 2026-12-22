@@ -5831,7 +5831,7 @@ before.
 
 ## D-117: Password reset and email verification
 
-Amended by D-162, D-212, D-357, D-368 and D-483.
+Amended by D-162, D-212, D-357, D-368, D-483, D-502.
 
 Choice: completes D-113 point 12 and D-115.
 
@@ -30010,3 +30010,29 @@ await Post.delete({ where: { id } }, { as: ada })
 
 A test that reads the storage right after such a write waits for the
 deletion, as with `vi.waitFor`.
+
+## D-502: Password resets have their own count of emails
+
+Choice: amends D-117 point 6.
+
+An account receives three reset emails per hour, and three emails its user
+asks for, verifications and email changes together. Past either, the answers
+of D-117 are unchanged.
+
+Why: anyone who knows an address may ask for its reset. Three such requests
+used up the account's one count, so for an hour its user could verify no
+email and change none: a stranger could keep an account from verifying by
+asking again each hour. The most an account receives goes from three emails
+an hour to six.
+
+Rejected: a count for each kind, nine emails an hour for no more protection;
+an option, as the other limits are fixed.
+
+Example:
+
+```ts
+// A stranger asked for three resets of ada@example.com.
+await User.sendVerificationEmail({ id: ada.id }, { as: ada })
+// Before: TOO_MANY_ATTEMPTS
+// After: sent
+```

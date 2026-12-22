@@ -92,7 +92,7 @@ export type Mailer = (
 export const mailerOf =
 	(stateOf: () => State, sendEmail: SendEmail): Mailer =>
 	async (kind, userId, to, still) => {
-		const refused = await emailLimited(userId)
+		const refused = await emailLimited(kind, userId)
 		if (refused !== undefined) return refused
 		const token = await issueToken(userId, kind, to)
 		await still?.()

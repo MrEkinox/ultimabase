@@ -234,7 +234,8 @@ const definition = definePlugin<Password>({
 		// The user's hash and tokens cascade (D-333); the emails it was
 		// sent are counted by its id (D-117).
 		afterDelete: async ({ record }) => {
-			const where = { kind: 'email', subject: record.id }
+			const kind = { in: ['email' as const, 'reset' as const] }
+			const where = { kind, subject: record.id }
 			await PasswordRequest.deleteMany({ where }, M)
 		},
 	},

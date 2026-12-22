@@ -386,11 +386,12 @@ describe('the reset limits', () => {
 		expect((await request(url)).body).toEqual({
 			data: { requestPasswordReset: true },
 		})
-		expect(await PasswordRequest.count({ where: { kind: 'reset' } }, M)).toBe(1)
+		// The address, then the account the email went to (D-502).
+		expect(await PasswordRequest.count({ where: { kind: 'reset' } }, M)).toBe(2)
 	})
 
 	it('sends an account three emails within one hour, and answers alike', async () => {
-		const { url, app } = await server()
+		const { url, app, user } = await server()
 		const now = Date.now()
 		vi.spyOn(Date, 'now').mockReturnValue(now)
 		for (let index = 0; index < 4; index += 1) {
@@ -399,7 +400,8 @@ describe('the reset limits', () => {
 			})
 		}
 		await sent(3)
-		expect(await PasswordRequest.count({ where: { kind: 'email' } }, M)).toBe(3)
+		const where = { subject: user.id }
+		expect(await PasswordRequest.count({ where }, M)).toBe(3)
 		vi.spyOn(Date, 'now').mockReturnValue(now + 60 * 60 * 1000)
 		await request(url)
 		await app.stop()
@@ -412,8 +414,11 @@ describe('a deleted user', () => {
 		const { url, user } = await server()
 		await request(url)
 		await sent(1)
+		await User.sendVerificationEmail({ id: user.id }, M)
+		const where = { subject: user.id }
+		expect(await PasswordRequest.count({ where }, M)).toBe(2)
 		await User.delete({ where: { id: user.id } }, M)
 		expect(await PasswordToken.count({}, M)).toBe(0)
-		expect(await PasswordRequest.count({ where: { kind: 'email' } }, M)).toBe(0)
+		expect(await PasswordRequest.count({ where }, M)).toBe(0)
 	})
 })
