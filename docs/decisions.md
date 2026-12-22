@@ -28229,7 +28229,7 @@ export const syncPurchases = defineFunction({
 
 ## D-461: RevenueCat's calls carry Stripe's names
 
-Amended by D-465, D-468, D-487.
+Amended by D-465, D-468, D-487, D-500.
 
 Choice: the plugin's calls are what RevenueCat's API lets a server do, named
 as `stripe`'s calls (D-371, D-373) where they do the same, so that an
@@ -29950,4 +29950,28 @@ After
     cause: Error: connect ECONNREFUSED 127.0.0.1:5432
             at ...
         code: ECONNREFUSED
+```
+
+## D-500: `revenueCat.portal` opens a subscription in billing retry
+
+Choice: amends D-461 point 1.
+
+`revenueCat.portal({ payer, subscription? })` gives the page of a live
+subscription; when the payer has none, that of a subscription RevenueCat
+still tries to renew. `NOT_SUBSCRIBED` is thrown without either.
+
+Why: a renewal that fails ends the access first, then is retried for days.
+The payer who comes to change the card was told of no subscription, at the
+one moment the page is needed.
+
+Rejected: treating both alike without `subscription`, which would refuse as
+ambiguous a payer with a live subscription and an old one in retry.
+
+Example:
+
+```ts
+// The card of Ada's Web Billing subscription was refused.
+await revenueCat.portal({ payer: ada })
+// Before: NOT_SUBSCRIBED (409)
+// After: 'https://pay.rev.cat/manage/...', where Ada changes the card
 ```

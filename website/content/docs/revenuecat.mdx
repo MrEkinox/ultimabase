@@ -245,9 +245,12 @@ catalog.`), and for each balance that is not the sum of its history.
 
 `revenueCat.portal` returns where the payer manages a live subscription: a
 single-use Web Billing link, a Paddle portal link valid for a day, the
-store's page, or null for a store that has none. It throws
-`NOT_SUBSCRIBED` without one, and takes `subscription`, a row's id, when
-the payer has several.
+store's page, or null for a store that has none. It takes `subscription`,
+a row's id, when the payer has several.
+
+Without a live one, it gives the page of a subscription in billing retry,
+where the payer changes the card, and throws `NOT_SUBSCRIBED` without
+either.
 
 Hand the link to the payer at once: it signs them in, so it is never
 stored.
@@ -399,7 +402,7 @@ on the store's page, which `revenueCat.portal` returns.
 | Code                  | When                                                        |
 | --------------------- | ----------------------------------------------------------- |
 | `PAYMENT_UNAVAILABLE` | The plugin has no keys, or RevenueCat does not answer.      |
-| `NOT_SUBSCRIBED`      | `revenueCat.portal` without a live subscription.            |
+| `NOT_SUBSCRIBED`      | `revenueCat.portal` without a subscription live or retried. |
 | `NOT_CANCELABLE`      | `cancelAtPeriodEnd` outside Web Billing and Google Play.    |
 | `NOT_ENOUGH_CREDITS`  | `revenueCat.spend` takes more than the balance holds.       |
 | `NOT_FOUND`           | A payer that is no row, or `subscription` of another payer. |
