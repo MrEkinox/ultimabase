@@ -178,17 +178,26 @@ function followed(
 	models: Models,
 	reads: Recorded[],
 	model: string,
-	read: Nested,
+	read: Nested & { readonly distinct?: readonly GroupKey[] },
 	rows: readonly unknown[],
 ): void {
+	const keyed = (on: string | undefined, keys: readonly GroupKey[] = []) => {
+		if (on === undefined) return
+		for (const key of keys) through(models, reads, on, key.through)
+	}
+	keyed(model, read.distinct)
 	for (const order of read.orderBy ?? []) {
 		const on = through(models, reads, model, order.through)
 		if (on !== undefined && order.count !== undefined) {
-			follow(models, reads, on, order.field, { where: order.count })
+			const target = follow(models, reads, on, order.field, {
+				where: order.count,
+			})
+			keyed(target, order.distinct)
 		}
 	}
 	for (const [name, where] of Object.entries(read.count ?? {})) {
-		follow(models, reads, model, name, { where })
+		const target = follow(models, reads, model, name, { where })
+		keyed(target, read.countDistinct?.[name])
 	}
 	for (const [name, nested] of Object.entries(read.include ?? {})) {
 		const found = rows.flatMap((row): unknown[] => {
@@ -237,6 +246,7 @@ export function recordCount(
 	const by = ('aggregates' in read ? read.by : read.distinct) ?? []
 	for (const key of by) filters.add(ownField(key))
 	const aggregates = 'aggregates' in read ? read.aggregates : []
+	if ('aggregates' in read && read.within) filters.add(read.within.field)
 	const fields = aggregates.flatMap(({ field }) => field ?? [])
 	filters.delete('id')
 	reads.push({
