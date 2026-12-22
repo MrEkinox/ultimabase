@@ -104,18 +104,19 @@ const base = new Set(['equals', 'not', 'in', 'notIn'])
 const ordered = new Set(['lt', 'lte', 'gt', 'gte'])
 const text = new Set(['contains', 'startsWith', 'endsWith'])
 
-function operators(type: Single): ReadonlySet<string> {
-	if (
-		type === 'number' ||
-		type === 'decimal' ||
-		type === 'dateTime' ||
-		type === 'date'
-	)
-		return new Set([...base, ...ordered])
-	if (type === 'string') return new Set([...base, ...text, 'mode'])
-	if (type === 'id' || type === 'enum') return new Set([...base, ...text])
-	return base
-}
+const sorted = new Set([...base, ...ordered])
+const texts = new Set([...base, ...text])
+
+/** The operators of each type; the others take `base` alone. */
+const operators: ReadonlyMap<Single, ReadonlySet<string>> = new Map([
+	['number', sorted],
+	['decimal', sorted],
+	['dateTime', sorted],
+	['date', sorted],
+	['string', new Set([...texts, 'mode'])],
+	['id', texts],
+	['enum', texts],
+])
 
 /**
  * The operands of a value other than the field's, as an aggregate's in a
@@ -150,7 +151,7 @@ function scalarCondition(
 	if (value === null || !isObject(value)) {
 		return { equals: check(value, path, true) }
 	}
-	const allowed = operators(type)
+	const allowed = operators.get(type) ?? base
 	const condition: { [operator: string]: unknown } = {}
 	let insensitive = false
 	for (const [operator, operand] of entries(value, path)) {

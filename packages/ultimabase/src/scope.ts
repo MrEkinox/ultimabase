@@ -4,7 +4,7 @@
 import type { Access } from './access.ts'
 import { and } from './access.ts'
 import type { Filter } from './adapter.ts'
-import { beforeFind } from './hooks.ts'
+import { beforeFind, hasHook } from './hooks.ts'
 import { commandRunning, outsideCommands } from './plugin-code.ts'
 import type { FindOperation } from './model.ts'
 import type { Caller } from './rules.ts'
@@ -126,11 +126,19 @@ export class QueryScope implements Scope {
 	}
 }
 
-/** Plans a query, then again once the `beforeFind` hooks it reached ran. */
+/**
+ * Plans a query, then again once the `beforeFind` hooks it reached ran. Those
+ * of `root`, the model it reads, run first: alone, they need no second plan.
+ */
 export async function planned<T>(
 	scope: QueryScope,
 	build: () => T,
+	root?: ModelInfo,
+	operation: FindOperation = 'read',
 ): Promise<T> {
+	if (root && hasHook(root, 'beforeFind')) {
+		await scope.filter(root.name, true, operation)
+	}
 	let built = build()
 	while (await scope.ready()) built = build()
 	return built

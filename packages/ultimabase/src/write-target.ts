@@ -117,7 +117,7 @@ export async function targets(
 	store?: Store,
 ): Promise<Targets> {
 	const { models, model, scope } = context
-	const all = await planned(scope, () => {
+	const build = () => {
 		const given = found.get('where')
 		const unique = uniqueWhere(models, model, given, 'where', scope, !!store)
 		const names = targetNames(model, given, true) ?? []
@@ -135,7 +135,8 @@ export async function targets(
 					: !names.includes(key) && model.fields.get(key)?.kind !== 'scalar',
 			)
 		return { unique, targetOnly, where, others: reads(given) }
-	})
+	}
+	const all = await planned(scope, build, model, operation)
 	if (all.others && store !== undefined) {
 		const read = { model: model.name, where: all.targetOnly, take: 1 }
 		await store.find({ ...read, lock: operation, fields: [] })

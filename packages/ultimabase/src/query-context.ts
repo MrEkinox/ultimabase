@@ -62,12 +62,12 @@ export async function filtered(
 	const { models, model, scope } = context
 	const keys = new Set(['where'])
 	const args = { where: found.get('where') }
-	return planned(scope, () =>
+	const build = () =>
 		and(
 			plan(models, model, args, '', 'one', keys, scope).read.where,
 			scope.readable(model.name, operation),
-		),
-	)
+		)
+	return planned(scope, build, model, operation)
 }
 
 /** Each row, as `shape` shapes it (D-149) for the caller (D-44, D-151). */

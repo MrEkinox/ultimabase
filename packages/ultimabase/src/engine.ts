@@ -109,10 +109,11 @@ async function find(
 	const { models, model, scope } = context
 	const { args, lock } = lockOf(asked)
 	const keys = single ? manyKeys : distinctKeys
-	const { read, shape, readable } = await planned(scope, () => ({
+	const build = () => ({
 		...plan(models, model, args, '', 'many', keys, scope),
 		readable: scope.readable(model.name),
-	}))
+	})
+	const { read, shape, readable } = await planned(scope, build, model)
 	const take = read.take ?? 1
 	const limited = single ? { ...read, take: Math.sign(take) } : read
 	const distinct = single ? undefined : await distinctOf(context, args)
@@ -137,13 +138,14 @@ async function findUnique(
 	const { models, model, scope } = context
 	const { args, lock } = lockOf(asked)
 	const found = given(args, model.name, ['where', ...oneKeys], ['where'])
-	const { read, shape, where } = await planned(scope, () => ({
+	const build = () => ({
 		...plan(models, model, picked(found), '', 'one', oneKeys, scope),
 		where: and(
 			uniqueWhere(models, model, found.get('where'), 'where', scope, true),
 			scope.readable(model.name),
 		),
-	}))
+	})
+	const { read, shape, where } = await planned(scope, build, model)
 	const rows = await store.find({
 		model: model.name,
 		...read,
