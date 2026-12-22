@@ -20486,6 +20486,8 @@ definePlugin({
 
 ## D-333: A plugin's model relates to the application's user
 
+Amended by D-498.
+
 Choice: amends D-110 (point 1).
 
 1. `ultimabase` exports `AppUser`, which stands for the application's user
@@ -29877,4 +29879,34 @@ const starting = app.start()
 await app.stop()
 await starting
 // Before: the application runs. After: it is stopped.
+```
+
+## D-498: `User.revokeSessions` refuses a user it cannot find
+
+Choice: completes D-333 point 6.
+
+1. `User.revokeSessions({ id })` throws `NOT_FOUND`, `User … does not exist.`,
+   when the ordinary read finds no user: one in the trash, deleted for
+   good, or never there. A user without a session still resolves.
+2. `User.setPassword` says the same of such a user, rather than that it
+   has no password.
+3. `auth.revokeSessions(userId)`, which sign-in plugins call, stays silent:
+   they call it for a user they have just read.
+
+Why: a session whose user is in the trash is kept and serves nothing, so the
+command found none to end and resolved. An administrator who closed a stolen
+account, then revoked its sessions, was told it was done; `User.restore`
+brought the thief's session back.
+
+Rejected: deleting the sessions of a user in the trash, which a plugin has no
+way to read past the soft delete's filter (D-96); ending them at the soft
+delete, which D-333 decided against.
+
+Example:
+
+```ts
+await User.delete({ where: { id: ada.id } }, asMaster) // soft delete
+await User.revokeSessions({ id: ada.id }, asMaster)
+// Before: resolves, and `User.restore` brings the session back.
+// After: NOT_FOUND, "User … does not exist." Revoke, then delete.
 ```

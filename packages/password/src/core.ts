@@ -228,6 +228,10 @@ export async function setPassword(
 		stored !== null ||
 		(await state.auth.subjectOf(userId, method)) !== undefined
 	if (!linked) {
+		const known = await state.users.queries.count({ where: { id: userId } }, M)
+		if (known === 0) {
+			throw new PublicError('NOT_FOUND', `User ${userId} does not exist.`)
+		}
 		throw new PublicError(
 			'NOT_FOUND',
 			`User ${userId} has no password: sign it up with signUp.`,
