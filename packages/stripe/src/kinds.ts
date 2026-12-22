@@ -12,6 +12,8 @@ export interface Declared {
 	readonly payer: () => object
 	/** Its `product` and `price` enums, if typed (D-387). */
 	readonly enums: Enums
+	/** Whether its own fields hold a `currency`, once they are read (D-471). */
+	readonly ownCurrency: () => boolean
 }
 
 /** A billing model's enums: what its `product` and `price` take. */

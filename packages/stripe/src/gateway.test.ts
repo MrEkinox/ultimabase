@@ -88,6 +88,11 @@ describe('sdkGateway', () => {
 						lookup_key: 'pro.monthly',
 						unit_amount: 990,
 						currency: 'eur',
+						// Stripe's list of them may hold the default currency too.
+						currency_options: {
+							eur: { unit_amount: 990, tax_behavior: 'inclusive' },
+							gbp: { unit_amount: 890, tax_behavior: 'inclusive' },
+						},
 						recurring: { interval: 'month', interval_count: 1 },
 						tax_behavior: 'inclusive',
 						nickname: 'pro.monthly',
@@ -139,6 +144,7 @@ describe('sdkGateway', () => {
 				lookupKey: 'pro.monthly',
 				amount: 990,
 				currency: 'eur',
+				others: { gbp: { amount: 890, taxBehavior: 'inclusive' } },
 				recurring: { every: 'month', count: 1 },
 				taxBehavior: 'inclusive',
 				nickname: 'pro.monthly',
@@ -148,6 +154,7 @@ describe('sdkGateway', () => {
 			expect.objectContaining({
 				id: 'price_2',
 				productId: 'prod_2',
+				others: {},
 				recurring: null,
 			}),
 		])
@@ -169,6 +176,8 @@ describe('sdkGateway', () => {
 		expect(requests.map(({ path, params }) => [path, params])).toEqual(
 			expect.arrayContaining([
 				['/v1/products', { limit: '100', starting_after: 'prod_2' }],
+				// Stripe leaves the other currencies out unless they are expanded.
+				['/v1/prices', { limit: '100', 'expand[0]': 'data.currency_options' }],
 				[
 					'/v1/billing_portal/configurations',
 					{
@@ -234,16 +243,24 @@ describe('sdkGateway', () => {
 			lookupKey: 'pro.monthly',
 			amount: 990,
 			currency: 'eur',
+			others: { gbp: 890 },
 			recurring: { every: 'month', count: 3 },
 			taxBehavior: 'inclusive',
 			nickname: 'pro.monthly',
 			metadata: { managedBy: 'ultimabase', product: 'pro', price: 'monthly' },
 		} as const
 		expect(await gateway.createPrice(price)).toBe('price_1')
-		await gateway.createPrice({ ...price, lookupKey: 'gems', recurring: null })
+		await gateway.createPrice({
+			...price,
+			lookupKey: 'gems',
+			others: {},
+			recurring: null,
+		})
 		await gateway.updatePrice('price_1', {
 			nickname: 'pro.monthly',
 			metadata: { a: 'b' },
+			others: { usd: 10_90 },
+			taxBehavior: 'inclusive',
 		})
 		await gateway.archivePrice('price_1')
 		expect(
@@ -287,6 +304,8 @@ describe('sdkGateway', () => {
 					product: 'prod_1',
 					currency: 'eur',
 					unit_amount: '990',
+					'currency_options[gbp][unit_amount]': '890',
+					'currency_options[gbp][tax_behavior]': 'inclusive',
 					'recurring[interval]': 'month',
 					'recurring[interval_count]': '3',
 					tax_behavior: 'inclusive',
@@ -306,7 +325,12 @@ describe('sdkGateway', () => {
 			[
 				'POST',
 				'/v1/prices/price_1',
-				{ nickname: 'pro.monthly', 'metadata[a]': 'b' },
+				{
+					nickname: 'pro.monthly',
+					'metadata[a]': 'b',
+					'currency_options[usd][unit_amount]': '1090',
+					'currency_options[usd][tax_behavior]': 'inclusive',
+				},
 			],
 			['POST', '/v1/prices/price_1', { active: 'false' }],
 		])

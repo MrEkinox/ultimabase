@@ -25,6 +25,7 @@ const price = (product: string, name: string) => ({
 	object: 'price',
 	metadata: { product, price: name },
 	unit_amount: 9_90,
+	currency: 'eur',
 	recurring: { interval: 'month', interval_count: 3 },
 })
 
@@ -33,6 +34,7 @@ const subscription = (fields: object) => ({
 	object: 'subscription',
 	customer: 'cus_1',
 	status: 'active',
+	currency: 'eur',
 	cancel_at: null,
 	cancel_at_period_end: false,
 	canceled_at: null,
@@ -61,6 +63,7 @@ const intent = (id: string, fields: object) => ({
 	customer: { id: 'cus_1', object: 'customer' },
 	status: 'succeeded',
 	amount_received: 4_90,
+	currency: 'eur',
 	created: now,
 	metadata: { managedBy: 'ultimabase', product: 'gemPack' },
 	latest_charge: {
@@ -71,6 +74,28 @@ const intent = (id: string, fields: object) => ({
 	},
 	...fields,
 })
+
+/** The gateway of a payer subscribed twice in £, to a price in `options`. */
+const inPounds = (options: object) =>
+	gatewayOn(({ path }) => {
+		switch (path) {
+			case '/v1/customers/cus_1':
+				return { id: 'cus_1', object: 'customer' }
+			case '/v1/subscriptions':
+				// The price states its default currency's amount only.
+				return stripeList([
+					subscription({ currency: 'gbp' }),
+					subscription({ id: 'sub_2', currency: 'gbp' }),
+					subscription({ id: 'sub_3' }),
+				])
+			case '/v1/prices/price_pro_monthly':
+				return { ...price('pro', 'monthly'), currency_options: options }
+			case '/v1/payment_intents':
+				return stripeList([])
+			default:
+				throw new Error(path)
+		}
+	})
 
 describe('readCustomer', () => {
 	it('takes a phase Stripe has begun as current, whatever the server’s clock', async () => {
@@ -107,6 +132,28 @@ describe('readCustomer', () => {
 		})
 		const { subscriptions } = await gateway.readCustomer('cus_1')
 		expect(subscriptions[0]?.scheduled).toBeNull()
+	})
+
+	it('reads the amount in the subscription’s currency, one request a price', async () => {
+		const { gateway, requests } = inPounds({ gbp: { unit_amount: 8_90 } })
+		const { subscriptions } = await gateway.readCustomer('cus_1')
+		expect(
+			subscriptions.map(({ amount, currency }) => [amount, currency]),
+		).toStrictEqual([
+			[26_70, 'gbp'],
+			[26_70, 'gbp'],
+			[29_70, 'eur'],
+		])
+		expect(
+			requests.filter(({ path }) => path.startsWith('/v1/prices/')),
+		).toMatchObject([{ params: { 'expand[0]': 'currency_options' } }])
+	})
+
+	it('fails rather than give an amount in another currency', async () => {
+		const { gateway } = inPounds({ usd: { unit_amount: 10_90 } })
+		await expect(gateway.readCustomer('cus_1')).rejects.toThrow(
+			'The Stripe price price_pro_monthly states no amount in gbp.',
+		)
 	})
 
 	it('reads the subscriptions and the paid payments the plugin opened', async () => {
@@ -149,6 +196,7 @@ describe('readCustomer', () => {
 					return stripeList([
 						intent('pi_1', {}),
 						intent('pi_2', {
+							currency: 'gbp',
 							metadata: {
 								managedBy: 'ultimabase',
 								product: 'gemPack',
@@ -183,6 +231,7 @@ describe('readCustomer', () => {
 					status: 'active',
 					quantity: 3,
 					amount: 29_70,
+					currency: 'eur',
 					every: 'month',
 					everyCount: 3,
 					currentPeriodEnd: end,
@@ -202,6 +251,7 @@ describe('readCustomer', () => {
 					status: 'canceled',
 					quantity: 1,
 					amount: 0,
+					currency: 'eur',
 					every: 'month',
 					everyCount: 1,
 					currentPeriodEnd: new Date((now - day) * 1000),
@@ -221,6 +271,7 @@ describe('readCustomer', () => {
 					// A payment with no quantity written is one.
 					quantity: 1,
 					amount: 4_90,
+					currency: 'eur',
 					refunded: 0,
 					disputeLost: false,
 					paidAt: new Date(now * 1000),
@@ -232,6 +283,7 @@ describe('readCustomer', () => {
 					product: 'gemPack',
 					quantity: 3,
 					amount: 4_90,
+					currency: 'gbp',
 					refunded: 1_00,
 					disputeLost: true,
 					paidAt: new Date(now * 1000),
@@ -378,6 +430,7 @@ describe('readCustomer', () => {
 			customer: 'cus_1',
 			mode: 'payment',
 			payment_intent: null,
+			currency: 'eur',
 			created: now,
 			metadata: { managedBy: 'ultimabase', product: 'gemPack', quantity: '2' },
 			...fields,
@@ -407,6 +460,7 @@ describe('readCustomer', () => {
 				product: 'gemPack',
 				quantity: 2,
 				amount: 0,
+				currency: 'eur',
 				refunded: 0,
 				disputeLost: false,
 				paidAt: new Date(now * 1000),
@@ -599,6 +653,7 @@ describe('a Checkout', () => {
 				promotionCodes: true,
 				// Checkout knows French, not Belgian French.
 				locale: 'fr-be',
+				currency: 'gbp',
 			}),
 		).toBe('https://checkout.stripe.com/c/cs_9')
 		expect(requests.map(({ params }) => params)).toStrictEqual([
@@ -615,6 +670,7 @@ describe('a Checkout', () => {
 				'metadata[managedBy]': 'ultimabase',
 				'metadata[product]': 'pro',
 				locale: 'fr',
+				currency: 'gbp',
 				'consent_collection[terms_of_service]': 'required',
 				'custom_text[terms_of_service_acceptance][message]':
 					'I accept the [terms](https://app.test/terms).',
@@ -636,6 +692,7 @@ describe('a Checkout', () => {
 			terms: null,
 			promotionCodes: false,
 			locale: null,
+			currency: null,
 		})
 		// No terms, promotion codes, trial or locale: none is sent.
 		expect(requests[1]?.params).toStrictEqual({
@@ -667,6 +724,7 @@ describe('a Checkout', () => {
 				terms: null,
 				promotionCodes: false,
 				locale: null,
+				currency: null,
 			}),
 		).rejects.toThrow(
 			'Stripe holds no active price pro.monthly: apply the catalog.',

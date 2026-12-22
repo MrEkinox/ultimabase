@@ -2,6 +2,8 @@
 // product; it refuses, naming itself, what Stripe would refuse.
 import { describe, expect, expectTypeOf, it } from 'vitest'
 import { defineCredit } from './index.ts'
+import type { Amount } from './amounts.ts'
+import type { Product } from './product.ts'
 import { defineProduct } from './product.ts'
 
 const blueGems = defineCredit({ key: 'blueGems' })
@@ -73,6 +75,42 @@ describe('defineProduct', () => {
 			price: { amount: 50_00 },
 			gives: [],
 		})
+	})
+
+	it('keeps the type an amount is written in, one or several currencies', () => {
+		const one = defineProduct({
+			key: 'pro',
+			name: 'Pro',
+			prices: { monthly: { amount: 9_90, every: 'month' } },
+		})
+		const several = defineProduct({
+			key: 'max',
+			name: 'Max',
+			prices: {
+				monthly: { amount: { eur: 19_90, gbp: 17_90 }, every: 'month' },
+				yearly: { amount: { eur: 199_00, gbp: 179_00 }, every: 'year' },
+			},
+		})
+		const pack = defineProduct({
+			key: 'pack',
+			name: 'Pack',
+			price: { amount: { eur: 4_90, jpy: 800 } },
+		})
+		// As before D-471: a number is read as a number.
+		expectTypeOf(one.prices.monthly.amount).toEqualTypeOf<number>()
+		expectTypeOf(one).toExtend<Product>()
+		expectTypeOf(several.prices.yearly.amount).toEqualTypeOf<{
+			readonly eur: number
+			readonly gbp: number
+		}>()
+		expectTypeOf(pack.price.amount.jpy).toEqualTypeOf<number>()
+		expectTypeOf(several).not.toExtend<Product>()
+		expectTypeOf(several).toExtend<Product<Amount>>()
+		expect(several.prices.monthly.amount).toStrictEqual({
+			eur: 19_90,
+			gbp: 17_90,
+		})
+		expect(pack.price.amount).toStrictEqual({ eur: 4_90, jpy: 800 })
 	})
 
 	it('refuses a product that is neither, or both', () => {
@@ -165,6 +203,20 @@ describe('defineProduct', () => {
 			}),
 		).toThrow(
 			'defineProduct(pro): monthly and cheaper both bill every 1 month; a product has one price per interval.',
+		)
+	})
+
+	it('refuses a currency or its amount Stripe would refuse, naming both', () => {
+		expect(
+			prices({ monthly: { amount: { eur: 990, GBP: 890 }, every: 'month' } }),
+		).toThrow(
+			'defineProduct(pro).monthly: the currency GBP is not a lowercase ISO code, as eur.',
+		)
+		expect(oneTime({ amount: { eur: 990, gbp: 0 } })).toThrow(
+			"defineProduct(gems) in gbp: the amount 0 is not a positive integer, in the currency's smallest unit.",
+		)
+		expect(oneTime({ amount: null })).toThrow(
+			'defineProduct(gems): the amount null is not a positive integer',
 		)
 	})
 

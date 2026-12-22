@@ -3,6 +3,7 @@
 // models (D-373), credits included (D-374).
 export type { StripeCatalogOptions } from './apply.ts'
 export { applyStripeCatalog } from './apply.ts'
+export type { Amount } from './amounts.ts'
 export type {
 	BalanceFields,
 	CreditHistoryFields,

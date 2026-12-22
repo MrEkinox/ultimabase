@@ -15,6 +15,8 @@ import { Missing } from './billing-gateway.ts'
 import { postEvent, thinEvent } from './fake-events.ts'
 import type { FakeRisks } from './fake-risk.ts'
 import { fakeRisks } from './fake-risk.ts'
+import type { Priced } from './fake-prices.ts'
+import { checkCurrency, pricedIn } from './fake-prices.ts'
 import type { StripePrice } from './gateway.ts'
 
 /** A customer of the fake account. */
@@ -49,9 +51,13 @@ export interface FakeBilling extends FakeRisks {
 	/**
 	 * Pays an open Checkout, by its URL, as its payer would; gives its id.
 	 * `free`: a promotion code took the whole price, and Stripe makes no
-	 * payment for a purchase.
+	 * payment for a purchase. `currency`: the payer's own, as `gbp` in Britain,
+	 * which Stripe picks when the price has it and the Checkout names none.
 	 */
-	readonly pay: (url: string, options?: { readonly free?: boolean }) => string
+	readonly pay: (
+		url: string,
+		options?: { readonly free?: boolean; readonly currency?: string },
+	) => string
 	/** Changes a subscription, as the portal or a renewal would. */
 	readonly update: (
 		id: string,
@@ -150,7 +156,7 @@ export function fakeBilling(
 		send('invoice.paid', id, 'invoice')
 		return id
 	}
-	const subscribe = (checkout: FakeCheckout, price: StripePrice): string => {
+	const subscribe = (checkout: FakeCheckout, price: Priced): string => {
 		const id = newId('sub')
 		const now = Date.now()
 		const { every = 'month', count = 1 } = price.recurring ?? {}
@@ -167,7 +173,8 @@ export function fakeBilling(
 			price: name,
 			status: trialEnd === null ? 'active' : 'trialing',
 			quantity: checkout.quantity,
-			amount: (price.amount ?? 0) * checkout.quantity,
+			amount: price.amount * checkout.quantity,
+			currency: price.currency,
 			every,
 			everyCount: count,
 			currentPeriodEnd:
@@ -186,7 +193,7 @@ export function fakeBilling(
 	}
 	const charge = (
 		checkout: FakeCheckout,
-		price: StripePrice,
+		price: Priced,
 		free: boolean,
 	): string => {
 		// A free Checkout stands for its payment, which Stripe does not make.
@@ -196,7 +203,8 @@ export function fakeBilling(
 			customerId: checkout.customerId,
 			product: checkout.product,
 			quantity: checkout.quantity,
-			amount: free ? 0 : (price.amount ?? 0) * checkout.quantity,
+			amount: free ? 0 : price.amount * checkout.quantity,
+			currency: price.currency,
 			refunded: 0,
 			disputeLost: false,
 			paidAt: new Date(),
@@ -244,7 +252,7 @@ export function fakeBilling(
 		customerOf: async (type, id) => ownerOf(type, id),
 		openCheckout: async (checkout) => {
 			live(checkout.customerId)
-			priceOf(checkout.lookupKey)
+			checkCurrency(priceOf(checkout.lookupKey), checkout.currency)
 			const id = newId('cs')
 			const url = `https://checkout.stripe.test/${id}`
 			checkouts.set(id, { ...checkout, id, url, status: 'open' })
@@ -307,7 +315,10 @@ export function fakeBilling(
 		pay: (url, options) => {
 			const checkout = [...checkouts.values()].find((one) => one.url === url)
 			if (checkout?.status !== 'open') throw new Error(`${url} is not open.`)
-			const price = priceOf(checkout.lookupKey)
+			const price = pricedIn(
+				priceOf(checkout.lookupKey),
+				checkout.currency ?? options?.currency,
+			)
 			checkouts.set(checkout.id, { ...checkout, status: 'complete' })
 			const id =
 				checkout.mode === 'subscription'

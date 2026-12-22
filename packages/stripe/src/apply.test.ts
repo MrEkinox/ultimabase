@@ -2,6 +2,7 @@
 // line a change, and applies it unless it runs dry.
 import { describe, expect, it, vi } from 'vitest'
 import { addFake, gatewayOf } from './accounts.ts'
+import type { Amount } from './amounts.ts'
 import { type StripeCatalogOptions, applyStripeCatalog } from './apply.ts'
 import { defineProduct } from './product.ts'
 import { fakeStripe } from './testing.ts'
@@ -33,6 +34,13 @@ const printed = async (run: () => Promise<void>) => {
 	await run()
 	return lines.join('')
 }
+
+const inOne = (key: string, amount: Amount) =>
+	defineProduct({
+		key,
+		name: key,
+		prices: { monthly: { amount, every: 'month' } },
+	})
 
 describe('applyStripeCatalog', () => {
 	it('prints the plan and applies it, once', async () => {
@@ -112,6 +120,21 @@ Stripe catalog: applied.
 		await expect(refused({ products: [pro, pro] })).rejects.toThrow(
 			'applyStripeCatalog: two products have the key pro.',
 		)
+		await expect(
+			refused({ products: [inOne('max', { gbp: 17_90 })] }),
+		).rejects.toThrow(
+			'applyStripeCatalog: max.monthly has no amount in eur, the default currency.',
+		)
+		// The portal moves a payer between them, whichever comes first.
+		const max = inOne('max', { eur: 19_90, gbp: 17_90 })
+		for (const products of [
+			[pro, max],
+			[max, pro],
+		]) {
+			await expect(refused({ products })).rejects.toThrow(
+				'applyStripeCatalog: pro.monthly has no amount in gbp, which max.monthly has: give every subscription price the same currencies.',
+			)
+		}
 		await expect(refused({ dry: true })).rejects.toThrow(
 			'applyStripeCatalog takes no dry.',
 		)

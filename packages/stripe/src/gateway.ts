@@ -21,13 +21,22 @@ export interface StripeProduct {
 	readonly taxCode: string | null
 }
 
+/** A price's amount in a currency that is not its default one. */
+export interface OtherAmount {
+	readonly amount: number | null
+	readonly taxBehavior: string | null
+}
+
 /** A price, as Stripe holds it. */
 export interface StripePrice {
 	readonly id: string
 	readonly productId: string
 	readonly lookupKey: string | null
+	/** In `currency`, its default one. */
 	readonly amount: number | null
 	readonly currency: string
+	/** Its amounts in its other currencies, if any (D-471). */
+	readonly others?: Readonly<Record<string, OtherAmount>>
 	/** `null` for a one-time price. */
 	readonly recurring: Recurring | null
 	readonly taxBehavior: string | null
@@ -86,8 +95,11 @@ export interface ProductWrite {
 export interface PriceWrite {
 	readonly productId: string
 	readonly lookupKey: string
+	/** In `currency`, its default one. */
 	readonly amount: number
 	readonly currency: string
+	/** Its amounts in its other currencies (D-471). */
+	readonly others: Readonly<Record<string, number>>
 	/** `null` for a one-time price. */
 	readonly recurring: Recurring<Every> | null
 	readonly taxBehavior: 'inclusive' | 'exclusive'
@@ -106,10 +118,10 @@ export interface StripeGateway {
 	readonly archiveProduct: (id: string) => Promise<void>
 	/** Creates a price, which takes its lookup key over; returns its id. */
 	readonly createPrice: (price: PriceWrite) => Promise<string>
-	/** Sets a price's nickname and metadata. */
+	/** Sets a price's nickname and metadata, and adds the currencies `others`. */
 	readonly updatePrice: (
 		id: string,
-		price: Pick<PriceWrite, 'nickname' | 'metadata'>,
+		price: Pick<PriceWrite, 'nickname' | 'metadata' | 'others' | 'taxBehavior'>,
 	) => Promise<void>
 	readonly archivePrice: (id: string) => Promise<void>
 	/** Creates the portal configuration, or updates `id`; returns its id. */
@@ -137,12 +149,42 @@ export const stripeClient = (secret: string): Stripe =>
 const idOf = (value: string | { readonly id: string }): string =>
 	typeof value === 'string' ? value : value.id
 
+/** A price's amounts in other currencies, `others`, as Stripe takes them. */
+const currencyOptions = ({
+	others,
+	taxBehavior,
+}: Pick<PriceWrite, 'others' | 'taxBehavior'>) => {
+	const options = Object.entries(others).map(
+		([currency, amount]) =>
+			[currency, { unit_amount: amount, tax_behavior: taxBehavior }] as const,
+	)
+	return options.length === 0
+		? {}
+		: { currency_options: Object.fromEntries(options) }
+}
+
 const priceOf = (price: Stripe.Price): StripePrice => ({
 	id: price.id,
 	productId: idOf(price.product),
 	lookupKey: price.lookup_key,
 	amount: price.unit_amount,
 	currency: price.currency,
+	others: Object.fromEntries(
+		Object.entries(price.currency_options ?? {}).flatMap(([currency, option]) =>
+			// Stripe may list the default currency too.
+			currency === price.currency
+				? []
+				: [
+						[
+							currency,
+							{
+								amount: option.unit_amount,
+								taxBehavior: option.tax_behavior,
+							},
+						] as const,
+					],
+		),
+	),
 	recurring:
 		price.recurring === null
 			? null
@@ -237,7 +279,9 @@ export const sdkGateway = (client: Stripe): StripeGateway => ({
 		// Three lists, whatever the catalog's size.
 		const [products, prices, portals] = await Promise.all([
 			all(client.products.list({ limit: 100 })),
-			all(client.prices.list({ limit: 100 })),
+			all(
+				client.prices.list({ limit: 100, expand: ['data.currency_options'] }),
+			),
 			all(
 				client.billingPortal.configurations.list({
 					limit: 100,
@@ -300,6 +344,7 @@ export const sdkGateway = (client: Stripe): StripeGateway => ({
 				},
 			}),
 			tax_behavior: price.taxBehavior,
+			...currencyOptions(price),
 			lookup_key: price.lookupKey,
 			transfer_lookup_key: true,
 			nickname: price.nickname,
@@ -307,8 +352,12 @@ export const sdkGateway = (client: Stripe): StripeGateway => ({
 		})
 		return created.id
 	},
-	updatePrice: async (id, { nickname, metadata }) => {
-		await client.prices.update(id, { nickname, metadata: { ...metadata } })
+	updatePrice: async (id, price) => {
+		await client.prices.update(id, {
+			nickname: price.nickname,
+			metadata: { ...price.metadata },
+			...currencyOptions(price),
+		})
 	},
 	archivePrice: async (id) => {
 		await client.prices.update(id, { active: false })

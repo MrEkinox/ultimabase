@@ -22796,7 +22796,7 @@ export const Thing = defineModel({
 
 ## D-371: `@ultimabase/stripe`, payments on Stripe's hosted pages
 
-Amended by D-375, D-376, D-378, D-379, D-406 and D-435.
+Amended by D-375, D-376, D-378, D-379, D-406, D-435 and D-471.
 
 Choice: an official plugin sells subscriptions, one-time products and
 credits through Stripe, for any application.
@@ -22882,7 +22882,7 @@ stripePlugin({
 
 ## D-372: The catalog in code: `defineProduct` and `defineCredit`
 
-Amended by D-376, D-377 and D-406.
+Amended by D-376, D-377, D-406 and D-471.
 
 Choice: an application declares what it sells with values it imports, and
 the plugin writes them to Stripe.
@@ -22976,7 +22976,7 @@ await applyStripeCatalog({
 
 ## D-373: The application's billing models: `defineSubscription`, `definePurchase`, `defineBalance`
 
-Amended by D-375, D-376, D-377, D-383, D-384, D-387, D-394, D-419 and D-425.
+Amended by D-375, D-376, D-377, D-383, D-384, D-387, D-394, D-419, D-425 and D-471.
 
 Choice: what a payer bought lives in the application's own models, which
 the plugin fills, as `defineRole` builds a role model (D-13, D-123).
@@ -24186,6 +24186,8 @@ const url = await stripe.checkout({
 ```
 
 ## D-392: The catalog is a public query, opted into
+
+Amended by D-471.
 
 Choice: builds on D-372, D-387 and D-391.
 
@@ -28681,4 +28683,111 @@ Example:
 // 12:27:28, EXPIRATION arrives: { status: 'trialing', givesAccess: true }
 // 12:28:58, before: the same row, until the hourly job
 // 12:28:58, after:  { status: 'in_billing_retry', givesAccess: false }
+```
+
+## D-471: Several currencies in one catalog
+
+Choice: amends D-371 points 2 and 7, D-372, D-373 and D-392. Issue #477.
+
+1. An `amount` of the catalog is a number, or an object with one amount per
+   currency: `{ eur: 9_90, gbp: 8_90 }`. The option `currency` stays the
+   application's default currency: a number is an amount in it, and Stripe
+   falls back to it. Codes are lowercase, amounts are in each currency's
+   smallest unit (`jpy: 1500` is ¥1,500). Credits and trials are the same in
+   every currency.
+2. Start and `applyStripeCatalog` refuse an amount without the default
+   currency (`pro.monthly has no amount in eur, the default currency.`), and
+   a subscription price without a currency another one has: a payer moves
+   between them on the portal, in the currency they subscribed in. A
+   one-time product may be sold in fewer currencies.
+3. TypeScript keeps the form that was written: `pro.prices.monthly.amount`
+   of a number is a `number`, and a bare `Product` holds numbers. The prices
+   of one product are all numbers or all objects. `Product<Amount>` holds
+   either, with the exported type `Amount`.
+4. At Stripe a price stays one price, the others in its `currency_options`,
+   each with the catalog's `taxBehavior`. A currency the price lacks is
+   added in place, whoever subscribed to it. A changed amount or a removed
+   currency creates a new price, as D-372 point 3 does: a subscriber keeps
+   theirs.
+5. `stripe.checkout({ …, currency })` is optional. Without it, Stripe picks
+   the payer's local currency when the price has it, else the default. With
+   it, the page is in that currency.
+   - A currency no product has throws `CURRENCY_NOT_SOLD`.
+   - A price that lacks a currency the rest of the catalog has is sold in
+     the default one, as Stripe does, and as the catalog shows (point 6).
+   - Stripe takes one currency for all of a customer's live subscriptions:
+     a further one is opened in the first one's currency, and asking for
+     another throws `CURRENCY_MISMATCH`. One-time payments are free of it.
+6. `stripeCatalog(currency)`, and `stripe.catalog(currency)`, answer in the
+   asked currency, in today's shape; in the default one without it. Each
+   price has its `currency`, so one not sold in the asked currency shows its
+   default amount. An undeclared one throws `CURRENCY_NOT_SOLD`.
+7. `defineSubscription` and `definePurchase` add `currency`, optional: the
+   lowercase code `amount` is in. A row written before has `null`, which
+   means the default currency, until its payer's next sync. An application
+   that already declares a field `currency` keeps its own, which the plugin
+   leaves alone, where D-373 point 2 refuses the other names: the upgrade
+   must not stop an application that ran (D-397).
+8. A subscription's amount in a currency that is not its price's own is read
+   from the price's `currency_options`, one request per such price and sync;
+   Stripe returns them only when asked. A currency the price does not state
+   fails the sync, whose job retries: a wrong amount is never written.
+9. `fakeStripe()` keeps the currencies, and `account.pay(url, { currency })`
+   plays Stripe's choice for a payer from another country.
+
+Why: Stripe sells one price in several currencies, and picks the payer's
+own; the catalog held one amount, so an application sold in one currency or
+declared one product per currency, whose payers could not change plan.
+
+Rejected:
+
+- `currencies: { gbp: 8_90 }` next to `amount`: two fields for one thing, and
+  a reader has to know which one wins.
+- An object always: every application changes its catalog to say nothing new.
+- A list of every amount in `stripeCatalog`: each client picks the right one,
+  and a `prices` list then shows a currency per price and a list of others.
+- `CURRENCY_NOT_SOLD` for a price sold in fewer currencies than the catalog:
+  a shop with one button per product would fail on the one that is in euros.
+- Changing an option's amount in place: a subscriber's renewal would change
+  with it, or not, by a rule Stripe does not document.
+- Stripe's Adaptive Pricing instead: it converts the amounts by the day's
+  rate and costs the payer a fee; an application can still turn it on.
+
+Example, before: one amount, one currency.
+
+```ts
+export const pro = defineProduct({
+	key: 'pro',
+	name: 'Pro',
+	prices: { monthly: { amount: 9_90, every: 'month' } },
+})
+```
+
+After: the same code still runs, and an amount may hold several currencies.
+
+```ts
+export const pro = defineProduct({
+	key: 'pro',
+	name: 'Pro',
+	prices: {
+		monthly: { amount: { eur: 9_90, gbp: 8_90 }, every: 'month' },
+	},
+})
+
+await stripe.checkout({ payer, product: pro, price: 'monthly', currency: 'gbp', … })
+```
+
+```graphql
+query {
+	stripeCatalog(currency: "gbp") {
+		subscriptions {
+			key
+			prices {
+				name
+				amount # 890
+				currency # "gbp"
+			}
+		}
+	}
+}
 ```

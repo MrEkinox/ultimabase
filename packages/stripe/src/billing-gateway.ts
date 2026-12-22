@@ -27,6 +27,8 @@ export interface StripeSubscription extends PriceKeys {
 	readonly quantity: number
 	/** One period's price times the quantity, before discounts and taxes. */
 	readonly amount: number
+	/** Its currency, in lowercase; the default one without (D-471). */
+	readonly currency?: string
 	readonly every: string
 	readonly everyCount: number
 	readonly currentPeriodEnd: Date
@@ -57,6 +59,8 @@ export interface StripePayment {
 	/** How many of the product were paid: what it gives, so many times. */
 	readonly quantity: number
 	readonly amount: number
+	/** Its currency, in lowercase; the default one without (D-471). */
+	readonly currency?: string
 	readonly refunded: number
 	/** Whether a dispute of it was lost. */
 	readonly disputeLost: boolean
@@ -107,6 +111,8 @@ export interface CheckoutWrite {
 	readonly metadata: Readonly<Record<string, string>>
 	/** The payer's locale, as its profile gives it. */
 	readonly locale: string | null
+	/** Its currency; `null` leaves Stripe to pick the payer's (D-471). */
+	readonly currency: string | null
 }
 
 /** The portal's page a session opens on. */

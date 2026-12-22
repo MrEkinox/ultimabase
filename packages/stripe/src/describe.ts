@@ -20,12 +20,28 @@ const often = (recurring: Recurring | null): string =>
 			? `every ${recurring.every}`
 			: `every ${String(recurring.count)} ${recurring.every}s`
 
-const billing = (
-	amount: number | null,
-	currency: string,
-	recurring: Recurring | null,
+/** The amounts, the default currency's first, as `9.90 EUR, 8.90 GBP`. */
+const amountList = (
+	amounts: Readonly<Record<string, number>>,
+	currency = '',
 ): string =>
-	`${amount === null ? 'no amount' : formatAmount(amount, currency)} ${often(recurring)}`
+	Object.entries(amounts)
+		.toSorted(([a], [b]) => Number(b === currency) - Number(a === currency))
+		.map(([code, amount]) => formatAmount(amount, code))
+		.join(', ')
+
+/** What `price` bills, as `9.90 EUR, 8.90 GBP every month`. */
+const billed = (price: StripePrice): string =>
+	`${[
+		[price.currency, price.amount] as const,
+		...Object.entries(price.others ?? {}).map(
+			([code, { amount }]) => [code, amount] as const,
+		),
+	]
+		.map(([code, amount]) =>
+			amount === null ? 'no amount' : formatAmount(amount, code),
+		)
+		.join(', ')} ${often(price.recurring)}`
 
 const priceName = (price: StripePrice): string =>
 	price.lookupKey === null ? price.id : `${price.lookupKey} (${price.id})`
@@ -59,13 +75,15 @@ export const describeStep = (step: CatalogStep, currency: string): string => {
 	}
 	if (step.kind === 'createPrice') {
 		const { price, replaces } = step
-		const line = `create the price ${price.lookupKey}: ${billing(price.amount, currency, price.recurring)}`
+		const line = `create the price ${price.lookupKey}: ${amountList(price.amounts, currency)} ${often(price.recurring)}`
 		return replaces === null
 			? line
-			: `${line}, replacing ${replaces.id} (${billing(replaces.amount, replaces.currency, replaces.recurring)})`
+			: `${line}, replacing ${replaces.id} (${billed(replaces)})`
 	}
 	if (step.kind === 'updatePrice') {
-		return `update the nickname and metadata of the price ${priceName(step.was)}`
+		return Object.keys(step.adds).length > 0
+			? `update the price ${priceName(step.was)}: add ${amountList(step.adds)}`
+			: `update the nickname and metadata of the price ${priceName(step.was)}`
 	}
 	if (step.kind === 'archivePrice') {
 		return `archive the price ${priceName(step.was)}`
