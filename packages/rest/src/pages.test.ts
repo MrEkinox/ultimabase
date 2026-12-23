@@ -243,9 +243,16 @@ describe('a function returning a page (D-182)', () => {
 			output: [User],
 			run: () => User.findMany({}, M),
 		}).with({ access: allow.public })
+		const picked = defineFunction({
+			name: 'picked',
+			input: z.object({ rank: z.int() }),
+			output: [User],
+			run: () => User.findMany({}, M),
+		}).with({ access: allow.public })
 		const running = await started({ maxRows: 99 }, memory(), [
 			everyone,
 			renamed,
+			picked,
 		])
 		try {
 			await seeded()
@@ -259,6 +266,10 @@ describe('a function returning a page (D-182)', () => {
 			expect(await call(route, 'POST', '/api/functions/renamed')).toStrictEqual(
 				above,
 			)
+			const body = { rank: 1 }
+			expect(
+				await call(route, 'POST', '/api/functions/picked', { body }),
+			).toStrictEqual(above)
 			const master = { headers: asMaster }
 			const read = await call(route, 'GET', '/api/functions/everyone', master)
 			expect(read.status).toBe(200)

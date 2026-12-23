@@ -43,6 +43,21 @@ it('ignores a report that is not an exit code', async () => {
 	expect(await unattended([], stranger)).toBe(3)
 })
 
+/** A start killed as it reports: its connection is reset. */
+const killed = async (_args: readonly string[], options?: NodeOptions) => {
+	await new Promise<void>((done) => {
+		const socket = connect(Number(options?.env[variable]), '127.0.0.1', () => {
+			socket.write('1', () => socket.resetAndDestroy())
+		})
+		socket.on('close', () => setTimeout(done, 20))
+	})
+	return options?.signal.aborted === true ? 143 : 3
+}
+
+it('runs on when a start is killed as it reports', async () => {
+	expect(await unattended([], killed)).toBe(3)
+})
+
 it('reports nothing when no dev waits for it', async () => {
 	await expect(reportStart(1)).resolves.toBeUndefined()
 })

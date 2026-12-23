@@ -520,6 +520,15 @@ describe('a virtual', () => {
 		await expect(
 			start(
 				{
+					v: (f: Builders) =>
+						f.virtual(z.string(), { input: z.object({ on: z.date() }) }),
+				},
+				rule,
+			),
+		).rejects.toThrow('Shelf.v: its input has no JSON Schema: Date cannot')
+		await expect(
+			start(
+				{
 					v: (f: Builders) => f.virtual(z.string(), { needs: ['v'] }),
 				},
 				rule,
@@ -646,6 +655,9 @@ describe('a virtual', () => {
 			byline: `${ada.id}/-`,
 			writer: { name: 'Ada' },
 		})
+		expect(seen).toStrictEqual([{ id, writer: { id: ada.id }, editor: null }])
+		seen.length = 0
+		await Post.findUniqueOrThrow({ ...where, include: { writer: true } }, {})
 		expect(seen).toStrictEqual([{ id, writer: { id: ada.id }, editor: null }])
 		// A writer the caller cannot read is no included row, and still a key.
 		const hidden = await Writer.create({ data: { name: 'H', hidden: true } }, M)

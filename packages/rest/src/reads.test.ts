@@ -327,6 +327,14 @@ describe('a connection', () => {
 	})
 })
 
+/** Users under a page of none, `first` of their posts and their authors' `posts`. */
+const unread = (first: number, posts: object) => ({
+	first: 0,
+	include: {
+		posts: { first, include: { author: { include: { posts } } } },
+	},
+})
+
 describe('the limits', () => {
 	it('refuse more rows than a model’s maxTake, unless Master asks', async () => {
 		const { url } = await serving({ maxTake: 50 })
@@ -391,6 +399,22 @@ describe('the limits', () => {
 		expect(
 			(await get(url, '/api/users', { first: 1, totalCount: true })).status,
 		).toBe(400)
+	})
+
+	it('refuse a request that reads more than twice maxRows, one row past each page', async () => {
+		const { url } = await serving({ maxRows: 10 })
+		// None returned; read: 1 user, 2 posts, 2 authors, 2 x 8 posts.
+		expect(await get(url, '/api/users', unread(1, { first: 7 }))).toEqual(
+			refused(
+				'The request reads more than 20 rows, the one past each page included. Nest fewer lists.',
+			),
+		)
+		// 1 + 2 + 2 + 2 x 7 = 19.
+		const fewer = await get(url, '/api/users', unread(1, { first: 6 }))
+		expect(fewer.status).toBe(200)
+		// 1 + 1 + 1 + 18 = 21, under a page of no row.
+		const empty = await get(url, '/api/users', unread(0, { first: 17 }))
+		expect(empty.status).toBe(400)
 	})
 })
 
@@ -467,6 +491,20 @@ describe('counts and sorts through relations (D-134)', () => {
 })
 
 describe('pagination: list', () => {
+	it('reads no row past a list', async () => {
+		const { url } = await serving({ pagination: 'list', maxRows: 5 })
+		// 5 rows; a connection of each would read 2 + 4 + 4 + 8 + 8.
+		const posts = { take: 1, include: { author: true } }
+		const author = { include: { posts } }
+		const sent = await get(url, '/api/users', {
+			take: 1,
+			include: { posts: { take: 1, include: { author } } },
+		})
+		expect(sent.status).toBe(200)
+		const none = { take: 0, include: { posts: { take: 10 } } }
+		expect((await get(url, '/api/users', none)).status).toBe(200)
+	})
+
 	it('takes take and skip, and no count', async () => {
 		const { url } = await serving({ pagination: 'list', maxRows: 10 })
 		const sent = await get(url, '/api/posts', { take: 2, skip: 1 })

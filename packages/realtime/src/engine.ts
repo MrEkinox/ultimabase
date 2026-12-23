@@ -2,19 +2,21 @@
 // changed row once and hands the batch to the viewers holding a read it may
 // concern (D-256), a few at a time.
 // Each viewer's caller is built again on its own timer, and when it expires.
-import type { Changed } from 'ultimabase'
+import type { Caller, Changed } from 'ultimabase'
 import {
 	liveSchema,
 	logFailure,
 	recording,
 	SharedReads,
 } from 'ultimabase/internal'
+import type { Recorded } from 'ultimabase/internal'
 import { batchOf } from './changes.ts'
+import { anyStale } from './stale.ts'
 import { whoOf } from './checked.ts'
 import type { Owner } from './readers.ts'
 import { Readers } from './readers.ts'
 import { Loader } from './loader.ts'
-import type { Settings } from './settings.ts'
+import type { Built, Settings } from './settings.ts'
 import { builtAgain } from './settings.ts'
 import { Viewer } from './viewer.ts'
 
@@ -24,6 +26,9 @@ const gather = 50
 const concurrency = 8
 /** How many viewers one turn of the chain builds or reads again (D-315). */
 const perTurn = 32
+
+/** Whether a flush's writes may change what a caller's reads found. */
+type Stale = (reads: readonly Recorded[]) => Promise<boolean>
 
 /** What a turn of the chain does to the viewers it takes. */
 type Task = (taken: readonly Viewer[]) => Promise<void>
@@ -74,6 +79,8 @@ export class Engine {
 	readonly #due = new Set<Viewer>()
 	/** The viewers to read again whole, as changes were missed (D-318). */
 	readonly #owed = new Set<Viewer>()
+	/** For each caller being read, the flushes that came meanwhile. */
+	readonly #arriving = new Set<Stale[]>()
 	#changes: Changed[] = []
 	#stopped = false
 	#timer: NodeJS.Timeout | undefined
@@ -88,9 +95,16 @@ export class Engine {
 	/** A viewer for `request`'s caller, kept until it closes. */
 	async connect(request: Request): Promise<Viewer> {
 		const { identify, opens } = this.#settings
-		const identified = await opens.arrive(async () =>
-			recording(async () => identify(request)),
-		)
+		const meanwhile: Stale[] = []
+		let identified: Built<Caller>
+		try {
+			identified = await opens.arrive(async () => {
+				this.#arriving.add(meanwhile)
+				return recording(async () => identify(request))
+			})
+		} finally {
+			this.#arriving.delete(meanwhile)
+		}
 		const viewer = new Viewer(this.#settings, request, identified, {
 			readers: this.#readers,
 			onClose: () => this.#viewers.delete(viewer),
@@ -100,6 +114,12 @@ export class Engine {
 		const refresh = setInterval(() => this.#rebuildSoon(viewer), this.#refresh)
 		refresh.unref()
 		viewer.onClose(() => clearInterval(refresh))
+		// A write its caller's reads missed: it is built again before it reads.
+		for (const stale of meanwhile) {
+			if (!(await stale(identified.reads))) continue
+			await viewer.rebuild()
+			break
+		}
 		return viewer
 	}
 
@@ -119,6 +139,7 @@ export class Engine {
 
 	/** Reads every viewer again, a few at a time between flushes (D-318). */
 	missed(): void {
+		for (const meanwhile of this.#arriving) meanwhile.push(async () => true)
 		this.#inTurns(this.#owed, [...this.#viewers], async (viewers) =>
 			this.#reread(viewers),
 		)
@@ -158,6 +179,9 @@ export class Engine {
 		const batch = batchOf(changes, liveSchema())
 		const shared = new SharedReads()
 		const loader = new Loader(shared)
+		for (const meanwhile of this.#arriving) {
+			meanwhile.push(async (reads) => anyStale(reads, batch, loader))
+		}
 		try {
 			const concerned = await this.#readers.concerned(batch, loader)
 			// No async wrappers: a flush makes these calls for each viewer.

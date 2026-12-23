@@ -36,6 +36,9 @@ const moves = async () =>
 	(await CreditHistory.findMany({ orderBy: { createdAt: 'asc' } }, M)).map(
 		({ change, reason }) => `${reason} ${String(change)}`,
 	)
+/** When the payer synced is to be read again. */
+const next = async () =>
+	(await RevenueCatCustomer.findFirst({}, M))?.renewsAt?.getTime() ?? 0
 /** Records the event at the fake and posts it, then runs the jobs. */
 const day = 24 * 60 * 60 * 1000
 const happened = async (
@@ -475,6 +478,141 @@ describe('what a sync reads', () => {
 		expect(await Subscriptions.count({}, M)).toBe(1)
 	})
 
+	it('leaves it to that payer when an older sync of the first writes last', async () => {
+		const ada = await user()
+		const bob = await user('bob@example.com')
+		const held = subscription(ada.id, 'pro_year')
+		fake.customer(ada.id).subscriptions.push(held)
+		await revenueCat.sync(ada)
+		const client = clientOf('test')
+		const read = client.subscriptions.bind(client)
+		const hasRead = Promise.withResolvers<void>()
+		const release = Promise.withResolvers<void>()
+		vi.spyOn(client, 'subscriptions').mockImplementationOnce(async (id) => {
+			const answer = await read(id)
+			hasRead.resolve()
+			await release.promise
+			return answer
+		})
+		const older = revenueCat.sync(ada)
+		await hasRead.promise
+		// Bob's sync begins to read a later millisecond.
+		await new Promise((resolve) => setTimeout(resolve, 5))
+		fake.customer(ada.id).subscriptions.pop()
+		fake.customer(bob.id).subscriptions.push({ ...held, customer_id: bob.id })
+		await revenueCat.sync(bob)
+		release.resolve()
+		await older
+		const where = { payer: { is: { id: bob.id } } }
+		expect(await Subscriptions.findMany({ where }, M)).toMatchObject([
+			{ givesAccess: true, status: 'active' },
+		])
+		expect(await Subscriptions.count({}, M)).toBe(1)
+	})
+
+	it.each([
+		['EXPIRATION', {}],
+		['CANCELLATION', { cancel_reason: 'UNSUBSCRIBE' }],
+		['BILLING_ISSUE', {}],
+		['UNCANCELLATION', {}],
+		['SUBSCRIPTION_EXTENDED', {}],
+		['REFUND_REVERSED', {}],
+	])('keeps the amount paid after %s, whose price is 0', async (type, body) => {
+		const ada = await user()
+		fake.customer(ada.id).subscriptions.push(subscription(ada.id, 'pro_month'))
+		const paid = {
+			product_id: 'pro_month',
+			transaction_id: `tx_${ada.id}_pro_month`,
+			currency: 'EUR',
+		}
+		await happened(ada.id, 'INITIAL_PURCHASE', {
+			...paid,
+			price_in_purchased_currency: 9.99,
+		})
+		await happened(ada.id, type, {
+			...paid,
+			price_in_purchased_currency: 0,
+			...body,
+		})
+		expect(await Subscriptions.findMany({}, M)).toMatchObject([
+			{ amount: 999, currency: 'EUR' },
+		])
+	})
+
+	it('writes one row for a purchase RevenueCat lists twice', async () => {
+		const ada = await user()
+		const bought = purchase(ada.id, 'gems_500')
+		fake.customer(ada.id).purchases.push(bought, bought)
+		const held = subscription(ada.id, 'pro_year')
+		fake.customer(ada.id).subscriptions.push(held, held)
+		await revenueCat.sync(ada)
+		expect(await Purchases.count({}, M)).toBe(1)
+		expect(await Subscriptions.count({}, M)).toBe(1)
+		expect(await gemsOf(ada)).toBe(500)
+	})
+
+	it('reads the rows and the ledger once for any number of purchases', async () => {
+		const ada = await user()
+		const { purchases } = fake.customer(ada.id)
+		const buy = (n: number) =>
+			purchases.push(
+				purchase(ada.id, 'gems_500', {
+					id: `bought_${String(n)}`,
+					store_purchase_identifier: `tx_${String(n)}`,
+				}),
+			)
+		buy(0)
+		await revenueCat.sync(ada)
+		const one = await test.queries(async () => revenueCat.sync(ada))
+		for (let n = 1; n < 20; n++) buy(n)
+		await revenueCat.sync(ada)
+		expect(await gemsOf(ada)).toBe(10_000)
+		const twenty = await test.queries(async () => revenueCat.sync(ada))
+		expect(twenty).toStrictEqual(one)
+	})
+
+	it('gives a payment one sync reads twice its credits once', async () => {
+		const ada = await user()
+		fake.customer(ada.id).subscriptions.push(subscription(ada.id, 'pro_month'))
+		const paid = {
+			product_id: 'pro_month',
+			transaction_id: 'tx_twice',
+			price: 9.99,
+			currency: 'EUR',
+		}
+		fake
+			.customer(ada.id)
+			.events.push(
+				event(ada.id, 'INITIAL_PURCHASE', paid),
+				event(ada.id, 'RENEWAL', paid),
+			)
+		await revenueCat.sync(ada)
+		expect(await moves()).toStrictEqual(['subscription 100'])
+	})
+
+	it("records a purchase of a subscription's store id without a product", async () => {
+		const ada = await user()
+		fake.customer(ada.id).purchases.push(purchase(ada.id, 'pro_month'))
+		await revenueCat.sync(ada)
+		expect(await Purchases.findMany({}, M)).toMatchObject([{ product: null }])
+		expect(await moves()).toStrictEqual([])
+	})
+
+	it('reads a payer again at the end set, or a day after a past one', async () => {
+		const ada = await user()
+		const { subscriptions } = fake.customer(ada.id)
+		const ends = Date.now() + 5 * 60 * 60 * 1000
+		subscriptions[0] = subscription(ada.id, 'pro_month', { ends_at: ends })
+		await revenueCat.sync(ada)
+		expect(await next()).toBe(ends)
+		const past = Date.now() - 1000
+		subscriptions[0] = subscription(ada.id, 'pro_month', {
+			current_period_ends_at: past,
+		})
+		await revenueCat.sync(ada)
+		expect(await next()).toBeGreaterThan(Date.now() + day - 60_000)
+	})
+
 	it('gives nothing for a price without credits, or a product it does not sell', async () => {
 		const ada = await user()
 		fake.customer(ada.id).subscriptions.push(subscription(ada.id, 'pro_year'))
@@ -539,9 +677,27 @@ describe('the webhook', () => {
 		expect(row?.customers).toBe(JSON.stringify([bob.id]))
 	})
 
-	it('refuses a signature older than five minutes, as a replay', async () => {
+	it.each(['aliases', 'redeemed_from'])(
+		'syncs a payer %s names',
+		async (key) => {
+			const ada = await user()
+			fake.customer(ada.id).purchases.push(purchase(ada.id, 'gems_500'))
+			await deliver(
+				fake,
+				test.url,
+				event('$RCAnonymousID:x', 'RENEWAL', { [key]: [ada.id] }),
+			)
+			await runJobs()
+			expect(await Purchases.count({}, M)).toBe(1)
+		},
+	)
+
+	it.each([
+		['older than five minutes, as a replay', -6],
+		['made more than five minutes ahead', 6],
+	])('refuses a signature %s', async (_, minutes) => {
 		const payload = JSON.stringify({ event: { id: 'evt_old', type: 'TEST' } })
-		const old = Date.now() - 6 * 60 * 1000
+		const old = Date.now() + minutes * 60 * 1000
 		const replayed = await fetch(`${test.url}/webhooks/revenuecat`, {
 			method: 'POST',
 			headers: {

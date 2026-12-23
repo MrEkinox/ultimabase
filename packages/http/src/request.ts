@@ -27,6 +27,18 @@ function malformed(
 	})
 }
 
+/**
+ * Whether `error` came from the client leaving: its body read cut, or the
+ * request's signal, as a `fetch` given it throws. A reset of the server's own
+ * connection names the call that failed.
+ */
+export const isLeaving = (error: unknown, signal: AbortSignal): boolean =>
+	signal.aborted &&
+	(error === signal.reason ||
+		(error instanceof Error &&
+			Reflect.get(error, 'code') === 'ECONNRESET' &&
+			!('syscall' in error)))
+
 export function hold(
 	c: Context<HttpEnv>,
 	caller: Caller,

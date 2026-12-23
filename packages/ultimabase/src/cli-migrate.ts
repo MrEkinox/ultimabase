@@ -72,8 +72,20 @@ export async function read(dir: string): Promise<Folder> {
 }
 
 /** `yyyyMMddHHmmss`, in UTC. */
-const stamp = (now: Date): string =>
-	now.toISOString().replaceAll(/[-:T]/g, '').slice(0, 'yyyyMMddHHmmss'.length)
+const digits = (date: Date): string =>
+	date.toISOString().replaceAll(/[-:T]/g, '').slice(0, 'yyyyMMddHHmmss'.length)
+
+/**
+ * The digits of `now`, or of the second after the last file's: a clock behind,
+ * or a second file in one second, would sort before it.
+ */
+function stamp(now: Date, files: readonly Migration[]): string {
+	const last = files.at(-1)?.name ?? ''
+	const parts = /^(\d{4})(\d\d)(\d\d)(\d\d)(\d\d)(\d\d)_/.exec(last)
+	if (parts === null || last < digits(now)) return digits(now)
+	const [year = 0, month = 1, ...rest] = parts.slice(1).map(Number)
+	return digits(new Date(Date.UTC(year, month - 1, ...rest) + 1000))
+}
 
 /** A hint's statements, one commented line each. */
 const lines = (sql: readonly string[]): string[] =>
@@ -104,6 +116,10 @@ function hint(rename: Statement['rename']): string[] {
 	]
 }
 
+/** A message as one comment: an enum's value may hold a line break. */
+const comment = (text: string): string =>
+	`-- ${text.replaceAll(/[\r\n]+/g, ' ')}.`
+
 function body(
 	hash: string,
 	statements: readonly Statement[],
@@ -111,11 +127,11 @@ function body(
 ): string {
 	const blocks = statements.map(({ sql, loses, tries, rename, note }) =>
 		[
-			...(loses === undefined ? [] : [`-- ${loses}.`]),
-			...(tries === undefined ? [] : [`-- ${tries}.`]),
+			...(loses === undefined ? [] : [comment(loses)]),
+			...(tries === undefined ? [] : [comment(tries)]),
 			...hint(rename),
 			`${sql};`,
-			...(note === undefined ? [] : [`-- ${note}.`]),
+			...(note === undefined ? [] : [comment(note)]),
 		].join('\n'),
 	)
 	const parts = blocks.length > 0 ? blocks : [none]
@@ -140,9 +156,9 @@ export async function migrateCreate(
 	const migrations = migrationsOf(options.database)
 	const schema = schemaOf(options)
 	const to = migrations.snapshot(schema)
-	const { snapshot: from } = await read(dir)
+	const { files, snapshot: from } = await read(dir)
 	const hash = hashOf(to)
-	const file = `${stamp(now)}_${name}.sql`
+	const file = `${stamp(now, files)}_${name}.sql`
 	await mkdir(dir, { recursive: true })
 	if (from !== undefined && hashOf(from) === hash) {
 		const sql = body(hash, [], '-- No model changed: write your SQL here.')

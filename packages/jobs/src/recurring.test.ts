@@ -17,7 +17,7 @@ import { quietRuns } from 'ultimabase/internal'
 import type { JobsOptions } from './index.ts'
 import { defineJob, jobsPlugin } from './index.ts'
 import { JobsRun, M } from './model.ts'
-import { schedule } from './runner.ts'
+import { drain, passes, schedule, settled } from './runner.ts'
 import { runningOf } from './state.ts'
 import { kept } from './test/kept.ts'
 
@@ -139,6 +139,14 @@ describe('a recurring job', () => {
 		expect(await rows()).toMatchObject([{ error: null }, {}])
 	})
 
+	it('runs on past the attempts of a job that fails', async () => {
+		for (let run = 1; run <= 12; run++) {
+			vi.setSystemTime(monday.getTime() + run * 60 * minute)
+			await runJobs()
+		}
+		expect(ran).toHaveLength(12)
+	})
+
 	it('has its rows synced by instances starting at once (D-352)', async () => {
 		const app = runningOf('the test')
 		await JobsRun.deleteMany({ where: { job: 'hourly' } }, M)
@@ -152,7 +160,7 @@ describe('a recurring job', () => {
 		// Any other refusal stops the start.
 		const record = app.jobs.get('hourly')
 		if (record === undefined) throw new Error('No hourly.')
-		const broken = { ...record, name: 'broken', next: () => Number.NaN }
+		const broken = { ...record, name: 'broken', schedule: 'every NaN' }
 		const jobs = new Map([['broken', broken]])
 		await expect(schedule({ ...app, jobs })).rejects.toMatchObject({
 			code: 'VALIDATION_FAILED',
@@ -198,6 +206,86 @@ describe('a cron pattern across daylight saving', () => {
 			expect(next?.dueAt).toStrictEqual(new Date('2027-11-01T01:30:00Z'))
 		})
 	})
+})
+
+/** What the start of a version whose `sync` runs every minute does. */
+async function deploy(): Promise<void> {
+	const app = runningOf('the test')
+	const record = app.jobs.get('sync')
+	if (record === undefined) throw new Error('No sync.')
+	const next = { ...record, schedule: `every ${minute}` }
+	await schedule({ ...app, jobs: new Map([['sync', next]]) })
+}
+
+describe('a recurring row a newer version re-timed (D-485)', () => {
+	let started = false
+	let open: (() => void) | undefined
+	let gate = Promise.resolve()
+	const yearly = defineJob({
+		name: 'sync',
+		cron: '0 8 1 1 *',
+		run: async () => {
+			started = true
+			await gate
+			if (failing) throw new Error('Down.')
+		},
+	})
+	testApplication(
+		defineApp({
+			database: memory(),
+			models: [],
+			plugins: [jobsPlugin({ jobs: [yearly] })],
+			logger,
+		}),
+	)
+	beforeEach(() => {
+		started = false
+		gate = Promise.resolve()
+	})
+	afterEach(() => {
+		open?.()
+	})
+
+	it.each([false, true])(
+		'keeps its new cadence when the old version runs it (failing: %s)',
+		async (fails) => {
+			failing = fails
+			await deploy()
+			vi.setSystemTime(monday.getTime() + minute)
+			await drain(runningOf('the test'))
+			expect(started).toBe(true)
+			const dueAt = new Date(monday.getTime() + 2 * minute)
+			const stored = { schedule: `every ${minute}`, dueAt }
+			expect(await rows()).toMatchObject([stored])
+		},
+	)
+
+	it.each([false, true])(
+		'keeps its new due time when the old version was running it (failing: %s)',
+		async (fails) => {
+			failing = fails
+			gate = new Promise((resolve) => {
+				open = resolve
+			})
+			const [row] = await rows()
+			vi.setSystemTime(row?.dueAt ?? 0)
+			const pass = passes(runningOf('the test'))
+			await vi.waitFor(() => {
+				expect(started).toBe(true)
+			})
+			// Waiting moved the clock.
+			const dueAt = new Date(Date.now() + minute)
+			await deploy()
+			open?.()
+			await pass
+			await settled()
+			const freed = { attempts: 0, lockedUntil: null }
+			expect(await rows()).toMatchObject([{ dueAt, ...freed }])
+			expect(lines.map(({ level }) => level)).toStrictEqual(
+				fails ? ['error'] : [],
+			)
+		},
+	)
 })
 
 describe('the recurring rows at startup', () => {

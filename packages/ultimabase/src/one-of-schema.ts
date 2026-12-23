@@ -33,50 +33,51 @@ export function declaredName(model: ModelInfo, field: string): string {
 	return hiddenKey(known) ? known.of.field : field
 }
 
-const unsupported = ['within', 'unique', 'default', 'dbName', 'from', 'inverse']
-
 function fail(message: string): never {
 	throw new Refused(message)
 }
 
+/** What deleting a relation's target does to its rows (D-54). */
+export function onDeleteOf(
+	where: string,
+	options: FieldOptions,
+	optional: boolean,
+): 'cascade' | 'restrict' | 'setNull' {
+	const asked = options['onDelete']
+	if (asked === 'setNull' && !optional) {
+		fail(`${where}: setNull needs an optional relation.`)
+	}
+	if (asked === 'cascade' || asked === 'restrict' || asked === 'setNull') {
+		return asked
+	}
+	return optional ? 'setNull' : 'restrict'
+}
+
 /**
  * The hidden `one` of each kind of `field`, its target resolved by
- * `targetOf`; stops startup on an option a `oneOf` does not take.
+ * `targetOf`.
  */
 export function oneOfOf(
 	model: string,
 	name: string,
 	field: OneOfDefinition,
-	declared: ReadonlyMap<string, unknown>,
+	taken: Set<string>,
 	targetOf: (kind: string, target: () => unknown) => string,
 ): { readonly info: OneOfInfo; readonly ones: readonly Linked[] } {
 	const where = `${model}.${name}`
-	for (const option of unsupported) {
-		if (field.options[option] !== undefined) {
-			fail(`${where}: a oneOf takes no ${option}.`)
-		}
-	}
 	const optional = field.options['optional'] === true
-	const asked = field.options['onDelete']
-	if (asked === 'setNull' && !optional) {
-		fail(`${where}: setNull needs an optional relation.`)
-	}
-	const onDelete =
-		asked === 'cascade' || asked === 'restrict' || asked === 'setNull'
-			? asked
-			: optional
-				? 'setNull'
-				: 'restrict'
+	const onDelete = onDeleteOf(where, field.options, optional)
 	const kinds = new Map<string, { field: string; target: string }>()
 	const ones: Linked[] = []
 	for (const [kind, thunk] of field.targets) {
 		// Kind `post` of `target` stores its key as `targetPost`.
 		const hidden = `${name}${kind.charAt(0).toUpperCase()}${kind.slice(1)}`
-		if (declared.has(hidden)) {
+		if (taken.has(hidden)) {
 			fail(
-				`${where}: kind ${kind} stores its key as ${hidden}, a field of ${model}.`,
+				`${where}: kind ${kind} stores its key as ${hidden}, which another field or kind takes.`,
 			)
 		}
+		taken.add(hidden)
 		const target = targetOf(kind, thunk)
 		const twin = [...kinds].find(([, other]) => other.target === target)
 		if (twin !== undefined) {

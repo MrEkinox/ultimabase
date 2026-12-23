@@ -1,17 +1,20 @@
 // `createMany` (D-135): what a `create` runs, on each row of `data`, all or
 // nothing; the rows go in one write (D-99). `createManyAndReturn` returns
 // them in `data`'s order, each as `create` does (D-149).
+import { append } from './append.ts'
 import type { Change } from './adapter.ts'
 import { InvalidQuery } from './errors.ts'
 import type { Event } from './hooks.ts'
-import { rereads, runHook, settle, settles } from './hooks.ts'
+import { mostRows, rereads, runHook, settle, settles } from './hooks.ts'
 import type { Plan as Shaped } from './query-args.ts'
 import { oneKeys } from './query-args.ts'
 import type { Context } from './query-context.ts'
 import { given, shapedRows } from './query-context.ts'
 import { byIds, entries, isObject } from './query-where.ts'
 import { createPlan } from './query-write.ts'
+import { changedSince } from './stale.ts'
 import type { Commit, Store } from './transaction.ts'
+import { writesSoFar } from './transaction.ts'
 import type { Draft } from './write-data.ts'
 import { prepared, readData } from './write-data.ts'
 import { Plan } from './write-plan.ts'
@@ -27,9 +30,10 @@ function rowData(context: Context, data: unknown, at: string): Draft {
 	const { models, model } = context
 	for (const [name, value] of entries(data, at)) {
 		const field = model.fields.get(name)
-		if (field === undefined || field.kind === 'scalar') continue
+		const one = field?.kind === 'one' || model.oneOfs.has(name)
+		if (field?.kind !== 'many' && !one) continue
 		const path = `${at}.${name}`
-		if (field.kind === 'many') {
+		if (field?.kind === 'many') {
 			throw new InvalidQuery(
 				path,
 				`${path} is a many relation, which createMany does not write.`,
@@ -99,10 +103,14 @@ async function created(
 	}
 	// A check per row would put thousands of counts in one statement.
 	await connects.check(writing)
-	for (const plan of plans) changes.push(...(await plan.changes(writing)))
-	const read = at && { model: model.name, ...at.read, where: byIds(ids) }
+	for (const plan of plans) append(changes, await plan.changes(writing))
+	const stored = { model: model.name, where: byIds(ids) }
+	const read = at && { ...at.read, ...stored }
 	// An `after*` hook may change the rows: they are read once it ran (D-88).
 	const again = rereads(events)
+	// A hook gets its row as stored: the write returns it (D-491).
+	const seeds = again && ids.length <= mostRows
+	const back = again ? seeds && stored : read
 	const ruled = rowChecks(scope.access)
 	writing.checks.push(
 		...ruled.before,
@@ -111,21 +119,25 @@ async function created(
 	const write = {
 		checks: writing.checks.map(({ check }) => check),
 		changes,
-		...(read && !again && { read }),
+		...(back && { read: back }),
 	}
 	// Nothing follows a write without hooks or checks after it: it may need
 	// no transaction.
 	const alone = !settles(events) && !ruled.after
+	const sent = writesSoFar()
 	const run = alone ? store.last(write) : store.write(write)
 	const rows = await guarded(run, writing.checks)
+	const stamp = seeds && sent !== undefined ? sent + 1 : undefined
 	await ruled.verify(store)
-	await settle(store, caller, events, commits)
+	await settle(store, caller, events, commits, seeds && { rows, stamp })
 	if (at === undefined || read === undefined) return ids
+	const { include, count } = at.read
+	const stale = again && (include || count || changedSince(stamp, model))
 	const found = new Map(
-		(again ? await store.find(read) : rows).map((row) => [row.id, row]),
+		(stale ? await store.find(read) : rows).map((row) => [row.id, row]),
 	)
 	const ordered = ids.flatMap((id) => found.get(id) ?? [])
-	return shapedRows(context, store, ordered, at.shape, scope.access)
+	return shapedRows(context, store, ordered, at.shape)
 }
 
 export async function createMany(

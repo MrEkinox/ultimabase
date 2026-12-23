@@ -18,6 +18,7 @@ import { normalized } from './input.ts'
 import type { Attempt } from './models.ts'
 import { limited, PasswordHash } from './models.ts'
 import { checkNew } from './new-password.ts'
+import type { EmailKind } from './tokens.ts'
 import { PasswordToken } from './tokens.ts'
 
 const M = { as: master }
@@ -98,15 +99,17 @@ export async function createUser(
 	})
 }
 
-/** Rehashes the password `stamp` names, unless it was set since. */
-async function rehash(stamp: string, password: string): Promise<void> {
-	const hash = await hashPassword(password)
+/** Replaces the password `stamp` names; `false` when it was set since. */
+async function replaced(
+	stamp: string,
+	data: { readonly hash: string; readonly stamp?: string },
+): Promise<boolean> {
 	try {
-		await PasswordHash.update({ where: { stamp }, data: { hash } }, M)
+		await PasswordHash.update({ where: { stamp }, data }, M)
+		return true
 	} catch (error) {
-		if (!(error instanceof PublicError && error.code === 'NOT_FOUND')) {
-			throw error
-		}
+		if (error instanceof PublicError && error.code === 'NOT_FOUND') return false
+		throw error
 	}
 }
 
@@ -135,7 +138,8 @@ async function matches(
 		stored?.hash ?? (await dummyHash()),
 	)
 	if (stored === null || !valid) return undefined
-	if (stale) await rehash(stored.stamp, password)
+	if (stale)
+		await replaced(stored.stamp, { hash: await hashPassword(password) })
 	return stored.stamp
 }
 
@@ -160,15 +164,40 @@ export async function verified(
 	})
 }
 
-/** Checks `userId`'s current password, counting the attempt. */
+/** The stamp of `userId`'s current password, checked, counting the attempt. */
 export async function checkCurrent(
 	userId: string,
 	password: string,
 	attempt: Attempt,
-): Promise<void> {
-	await limited(attempt, async () => {
-		if ((await matches(userId, password)) === undefined) throw wrongPassword()
+): Promise<string> {
+	return limited(attempt, async () => {
+		const stamp = await matches(userId, password)
+		if (stamp === undefined) throw wrongPassword()
+		return stamp
 	})
+}
+
+/**
+ * Refuses an email-change link asked for with the password `stamp` names,
+ * and deletes it, when another was set since (D-483).
+ */
+export async function stillCurrent(
+	userId: string,
+	stamp: string,
+): Promise<void> {
+	const stored = await PasswordHash.findUnique({ where: { user: userId } }, M)
+	if (stored?.stamp === stamp) return
+	await endLinks(userId, ['emailChange'])
+	throw wrongPassword()
+}
+
+/** Deletes `userId`'s pending links of `kinds`. */
+export async function endLinks(
+	userId: string,
+	kinds: EmailKind[],
+): Promise<void> {
+	const user = { is: { id: userId } }
+	await PasswordToken.deleteMany({ where: { user, kind: { in: kinds } } }, M)
 }
 
 /** Refuses `password` as `userId`'s new one, given in field `path` (D-209). */
@@ -186,17 +215,23 @@ export async function checkNewFor(
  * Stores `hash` as `userId`'s, or gives one to an email without (D-162), ends
  * every session of the user, deletes its pending reset and email-change
  * links (D-117, D-212) and sets `passwordSetAt` (D-169); the new stamp.
+ * With `current`, only while it still is the password's stamp (D-483).
  */
 export async function setPassword(
 	state: State,
 	userId: string,
 	hash: string,
+	current?: string,
 ): Promise<string> {
 	const stored = await PasswordHash.findUnique({ where: { user: userId } }, M)
 	const linked =
 		stored !== null ||
 		(await state.auth.subjectOf(userId, method)) !== undefined
 	if (!linked) {
+		const known = await state.users.queries.count({ where: { id: userId } }, M)
+		if (known === 0) {
+			throw new PublicError('NOT_FOUND', `User ${userId} does not exist.`)
+		}
 		throw new PublicError(
 			'NOT_FOUND',
 			`User ${userId} has no password: sign it up with signUp.`,
@@ -205,16 +240,16 @@ export async function setPassword(
 	const stamp = randomUUID()
 	await transaction(async () => {
 		const data = { hash, stamp }
-		await (stored === null
-			? PasswordHash.create(
-					{ data: { user: { connect: { id: userId } }, ...data } },
-					M,
-				)
-			: PasswordHash.update({ where: { user: userId }, data }, M))
+		if (current !== undefined) {
+			if (!(await replaced(current, data))) throw wrongPassword()
+		} else if (stored === null) {
+			const user = { connect: { id: userId } }
+			await PasswordHash.create({ data: { user, ...data } }, M)
+		} else {
+			await PasswordHash.update({ where: { user: userId }, data }, M)
+		}
 		// A link asked for with the old password dies with it (D-212).
-		const kind = { in: ['reset', 'emailChange'] }
-		const user = { is: { id: userId } }
-		await PasswordToken.deleteMany({ where: { user, kind } }, M)
+		await endLinks(userId, ['reset', 'emailChange'])
 		await state.auth.revokeSessions(userId)
 		// Through the user's queries, so the application's hooks see it; password's
 		// own end the sessions again and tell the account once it commits (D-212).
@@ -228,15 +263,23 @@ export async function setPassword(
 	return stamp
 }
 
-/** The user as it reads itself, so its own field rules apply (D-113). */
-async function asItself(state: State, userId: string): Promise<Row | null> {
-	const { queries } = state.users
+/**
+ * `userId`'s row, read as Master; `null` for a user deleted since. A default
+ * virtual is left out, as in `caller.user`, whose type has none (D-357).
+ */
+export async function userRow(
+	{ users }: State,
+	userId: string,
+): Promise<UserOf<Register> | null> {
+	const defaults = users.virtuals.filter((virtual) => virtual.default)
+	const omit = Object.fromEntries(defaults.map(({ name }) => [name, true]))
 	// A transport's queries are untyped; this is the user model's row.
-	const user: unknown = await queries.findUnique({ where: { id: userId } }, M)
-	if (user === null) return null
+	const row: unknown = await users.queries.findUnique(
+		{ where: { id: userId }, omit },
+		M,
+	)
 	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the user model is the one the application registers (D-62, D-80).
-	const caller: Identity = { kind: 'user', user: user as UserOf<Register> }
-	return queries.findUnique({ where: { id: userId } }, { as: caller })
+	return row as UserOf<Register> | null
 }
 
 /**
@@ -250,10 +293,18 @@ export async function signedIn(
 	client: Client | undefined,
 ): Promise<SignedIn> {
 	const { token, expiresAt } = await state.auth.signIn(userId, client, method)
-	const stored = await PasswordHash.findUnique({ where: { user: userId } }, M)
+	const [stored, row] = await Promise.all([
+		PasswordHash.findUnique({ where: { user: userId } }, M),
+		userRow(state, userId),
+	])
 	if (stored?.stamp !== stamp) {
 		await state.auth.revokeSessions(userId)
 		throw invalid()
 	}
-	return { token, expiresAt, user: await asItself(state, userId) }
+	if (row === null) return { token, expiresAt, user: null }
+	// Read as itself, so its own field rules apply (D-113).
+	const as: Identity = { kind: 'user', user: row }
+	const where = { id: userId }
+	const user = await state.users.queries.findUnique({ where }, { as })
+	return { token, expiresAt, user }
 }

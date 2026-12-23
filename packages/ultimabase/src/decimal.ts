@@ -10,8 +10,13 @@ export const decimalShape: RegExp = new RegExp(decimalPattern)
 type Exact = { readonly units: bigint; readonly scale: number }
 
 function exact(value: string): Exact {
-	const [whole = '', fraction = ''] = value.split('.')
-	return { units: BigInt(`${whole}${fraction}`), scale: fraction.length }
+	const point = value.indexOf('.')
+	return point === -1
+		? { units: BigInt(value), scale: 0 }
+		: {
+				units: BigInt(value.slice(0, point) + value.slice(point + 1)),
+				scale: value.length - point - 1,
+			}
 }
 
 /** `value`'s units at `to` digits after the point; a cut digit is a 0. */
@@ -20,7 +25,8 @@ const scaled = ({ units, scale }: Exact, to: number): bigint =>
 		? units * 10n ** BigInt(to - scale)
 		: units / 10n ** BigInt(scale - to)
 
-function text(units: bigint, scale: number): string {
+/** The decimal string of `units` at `scale`, as `unitsOf` read it. */
+export function decimalOf(units: bigint, scale: number): string {
 	const digits = (units < 0n ? -units : units)
 		.toString()
 		.padStart(scale + 1, '0')
@@ -47,16 +53,20 @@ export function decimalIssue(
 	if (typeof value !== 'string' || !decimalShape.test(value)) return expected
 	const [whole = '', fraction = ''] = value.replace('-', '').split('.')
 	const significant = whole.replace(/^0+/, '').length
-	const decimals = fraction.replace(/0+$/, '').length
-	return significant > digits.precision - digits.scale ||
-		decimals > digits.scale
+	const finer = /[1-9]/.test(fraction.slice(digits.scale))
+	return significant > digits.precision - digits.scale || finer
 		? expected
 		: undefined
 }
 
 /** `value`, which fits, at `scale`: `'012.5'` is `'12.50'`. */
-export const normalized = (value: string, scale: number): string =>
-	text(scaled(exact(value), scale), scale)
+export function normalized(value: string, scale: number): string {
+	// Without a sign or a leading zero, a value at its scale is as stored.
+	const point = value.length - scale - 1
+	return scale > 0 && value[point] === '.' && /^[1-9]/.test(value)
+		? value
+		: decimalOf(scaled(exact(value), scale), scale)
+}
 
 /** A value that fits `field`, as stored: a decimal at its scale. */
 export const storedValue = (value: unknown, field: Digited): unknown =>
@@ -68,12 +78,8 @@ export const storedValue = (value: unknown, field: Digited): unknown =>
 export const unitsOf = (value: string, scale: number): bigint =>
 	scaled(exact(value), scale)
 
-/** The decimal string of `units` at `scale`, as `unitsOf` read it. */
-export const decimalOf = (units: bigint, scale: number): string =>
-	text(units, scale)
-
 /** The exact sum of decimal strings, at `scale`. */
 export function sumDecimals(values: readonly string[], scale: number): string {
 	const total = values.reduce((sum, value) => sum + unitsOf(value, scale), 0n)
-	return text(total, scale)
+	return decimalOf(total, scale)
 }

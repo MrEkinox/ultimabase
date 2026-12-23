@@ -39,5 +39,9 @@ export const served = (
 				404,
 			)
 		}
-		return serve(key, new URL(c.req.url))
+		const answer = await serve(key, new URL(c.req.url))
+		if (c.req.method !== 'HEAD') return answer
+		// Nothing reads a HEAD's body, so nothing else closes its file.
+		await answer.body?.cancel()
+		return new Response(null, answer)
 	})

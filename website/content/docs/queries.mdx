@@ -283,6 +283,12 @@ its rows or none.
 - Each row's access rules and hooks run as for one write.
 - To write several models together, see
   [Transactions](/docs/next/transactions).
+- PostgreSQL checks a unique value at each row, not at the end of the write:
+  `updateMany({ data: { position: { increment: 1 } } })` fails with
+  `UNIQUE_VIOLATION` when a row takes the position another still has.
+  `memory()` accepts it. In a transaction, move the rows past the last
+  position first, with `{ increment: 1000 }`, then back with
+  `{ decrement: 999 }`.
 
 ## Concurrent writes
 
@@ -327,6 +333,10 @@ instead:
   `AND`, `OR` and `NOT` item and each relation filter is one level deeper.
   The 33rd is refused: `where.NOT.….NOT: the filter is nested more than 32
 levels deep.`
+- `is` and `isNot` on a `oneOf` write their filter once per kind, so nested
+  ones multiply. A `where` writes at most 250 such copies, for every caller.
+  Name the kind instead, `{ target: { post: { is: ... } } }`, which copies
+  nothing.
 - `aggregate` takes the fields a sort takes; `groupBy` and `distinct` take
   them and the `one` relations.
 - `null` never compares: `{ stock: { lt: 10 } }` and its `NOT` both leave out a

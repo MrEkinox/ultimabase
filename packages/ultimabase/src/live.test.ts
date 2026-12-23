@@ -385,6 +385,35 @@ describe('a filter tested in memory', () => {
 			expect(kept.map(({ id }) => id)).toEqual(found.map(({ id }) => id))
 		}
 	})
+
+	it('reads a relation by its stored key, as findMany does', async () => {
+		const { id } = await Author.create({ data: { name: 'Ada' } }, M)
+		const other = await Author.create({ data: { name: 'Bob' } }, M)
+		for (const [text, author] of [
+			['ada', { connect: { id } }],
+			['bob', { connect: { id: other.id } }],
+			['none', undefined],
+		] as const) {
+			await Review.create({ data: { text, author } }, M)
+		}
+		const rows = await storedRows('Review', {})
+		const cases = [
+			[{ is: { id } }, ['ada']],
+			[{ is: null }, ['none']],
+			[{ isNot: { id } }, ['bob', 'none']],
+			[{ isNot: null }, ['ada', 'bob']],
+			[{ is: { id: { in: [id, other.id] } }, isNot: { id } }, ['bob']],
+		] as const
+		for (const [author, texts] of cases) {
+			const where = { author }
+			const live = await livePlan('Review', { where }, master)
+			expect(inMemory('Review', live.where)).toBe(true)
+			const kept = rows.filter((row) => matches('Review', row, live.where))
+			expect(kept.map(({ text }) => text)).toEqual(texts)
+			const found = await Review.findMany({ where }, M)
+			expect(found.map(({ text }) => text)).toEqual(texts)
+		}
+	})
 })
 
 type Ordered = NonNullable<

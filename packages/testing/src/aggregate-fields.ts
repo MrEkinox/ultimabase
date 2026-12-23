@@ -200,6 +200,20 @@ export function aggregateFields(create: () => Adapter): void {
 			expect(await names({ where: { allCount: 1 } })).toEqual(['Bob', 'Dee'])
 		})
 
+		it('compares a sum and an average as the numbers a read shows', async () => {
+			expect(await names({ where: { units: { gt: 3.5 } } })).toEqual(['Ada'])
+			expect(await names({ where: { units: { lt: 1e30 } } })).toEqual([
+				'Ada',
+				'Bob',
+			])
+			const [ada] = await read(anonymous)
+			const meanPrice = Number(ada?.meanPrice)
+			expect(await names({ where: { meanPrice } })).toEqual(['Ada'])
+			expect(await names({ where: { meanPrice: { gte: meanPrice } } })).toEqual(
+				['Ada', 'Bob'],
+			)
+		})
+
 		it('sorts by the value, its nulls first or last', async () => {
 			expect(await by([{ units: 'asc' }, { name: 'asc' }])).toEqual([
 				'Bob',

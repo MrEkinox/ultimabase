@@ -35,6 +35,18 @@ const lastBackoff = 5000
 const errorOf = (body: unknown): LiveError =>
 	liveErrorOf(body, new LiveError('INTERNAL', 'The live read failed.'))
 
+/** Calls a listener, whose own failure stops nothing else. */
+function call(listener: () => void): void {
+	try {
+		listener()
+	} catch (error) {
+		// Told as any uncaught error is, rather than to the stream (D-479).
+		queueMicrotask(() => {
+			throw error
+		})
+	}
+}
+
 /** Follows `url`, a live model's list or row, once a listener subscribes. */
 export function liveFetch<T = unknown>(
 	url: string,
@@ -73,14 +85,17 @@ export function liveFetch<T = unknown>(
 	}
 	const fail = (error: LiveError) => {
 		halt()
-		for (const { failed } of listeners) failed?.(error)
+		for (const { failed } of listeners) call(() => failed?.(error))
 		settle(error)
+	}
+	const hand = (listener: (result: T) => void, value: unknown) => {
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the caller names what its request selects.
+		call(() => listener(value as T))
 	}
 	const emit = (value: unknown) => {
 		result = { value }
 		settle()
-		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the caller names what its request selects.
-		for (const { listener } of listeners) listener(value as T)
+		for (const { listener } of listeners) hand(listener, value)
 	}
 	const open = () => {
 		halt()
@@ -178,8 +193,7 @@ export function liveFetch<T = unknown>(
 		subscribe: (listener, failed) => {
 			const entry = { listener, failed }
 			listeners.add(entry)
-			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the caller names what its request selects.
-			if (result !== undefined) listener(result.value as T)
+			if (result !== undefined) hand(listener, result.value)
 			if (request === undefined) open()
 			return () => {
 				listeners.delete(entry)

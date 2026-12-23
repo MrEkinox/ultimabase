@@ -11,6 +11,7 @@ import {
 import { query } from './engine.ts'
 import type { FieldShape } from './model.ts'
 import { allow, defineApp, defineModel, master, memory } from './index.ts'
+import { schemaOf } from './lifecycle.ts'
 
 const facts: unknown[] = []
 
@@ -292,6 +293,17 @@ describe('a oneOf', () => {
 			kind: 'post',
 			post: { title: 'Loom' },
 		})
+		const where = { id: crypto.randomUUID() }
+		const bad = { connectOrCreate: { post: { where, create: { title: 3 } } } }
+		await expect(
+			query('Comment', 'create', { data: { body: 'e', target: bad } }, M),
+		).rejects.toMatchObject({
+			details: {
+				issues: [
+					{ path: ['target', 'connectOrCreate', 'post', 'create', 'title'] },
+				],
+			},
+		})
 		const moved = await Comment.update(
 			{
 				where: { id: created.id },
@@ -375,6 +387,22 @@ describe('a oneOf', () => {
 		).rejects.toMatchObject({
 			details: { issues: [{ path: ['target'], message: 'Required.' }] },
 		})
+		// Nor does a many-row create make the row it names, as for a `one`.
+		for (const target of [
+			{ create: { post: { title: 'n' } } },
+			{
+				connectOrCreate: {
+					post: { where: { id: post }, create: { title: 'n' } },
+				},
+			},
+		]) {
+			await expect(
+				query('Comment', 'createMany', { data: [{ body: 'e', target }] }, M),
+			).rejects.toMatchObject({
+				code: 'INVALID_QUERY',
+				message: 'data.0.target takes only connect in createMany.',
+			})
+		}
 		// A many-row update writes no relation (D-133).
 		const connect = { post: { id: post } }
 		await expect(
@@ -587,7 +615,7 @@ describe('the start of a oneOf', () => {
 	it('refuses what a oneOf takes no part in', async () => {
 		await expect(start({})).resolves.toBeUndefined()
 		await expect(start({ unique: true })).rejects.toThrow(
-			'Mark.on: a oneOf takes no unique.',
+			'Mark.on: f.oneOf takes no unique, only optional, onDelete, description, deprecated.',
 		)
 		await expect(start({ onDelete: 'setNull' })).rejects.toThrow(
 			'Mark.on: setNull needs an optional relation.',
@@ -598,6 +626,23 @@ describe('the start of a oneOf', () => {
 		await expect(
 			start({}, { inverse: 'on', size: { max: 2 } }),
 		).rejects.toThrow('Page.marks: a many facing a oneOf takes no size.')
+	})
+
+	it('refuses two kinds that store their key under one name', () => {
+		const Page = defineModel({ name: 'Page', fields: () => ({}) })
+		const Book = defineModel({ name: 'Book', fields: () => ({}) })
+		const Mark = defineModel({
+			name: 'Mark',
+			fields: (f) => ({
+				a: f.oneOf({ bC: () => Page, d: () => Book }),
+				aB: f.oneOf({ c: () => Page, d: () => Book }),
+			}),
+		})
+		expect(() =>
+			schemaOf({ database: memory(), models: [Mark, Page, Book] }),
+		).toThrow(
+			'Mark.aB: kind c stores its key as aBC, which another field or kind takes.',
+		)
 	})
 
 	it('takes two distinct kinds, none named as a filter key', () => {

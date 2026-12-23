@@ -1,11 +1,12 @@
 // `creditsPlugin()` (D-462): the ledger alone, with no payment plugin. It
 // guards the models its `defineBalance` and `defineCreditHistory` return,
 // and holds the ledger `credits.grant` and `credits.spend` write.
-import type { Caller, PluginOf, PluginTypes, UseOf } from 'ultimabase'
-import { definePlugin, isMaster, master, PublicError } from 'ultimabase'
+import type { Logger, PluginOf, PluginTypes, UseOf } from 'ultimabase'
+import { definePlugin } from 'ultimabase'
 import manifest from '../package.json' with { type: 'json' }
-import type { FoundLedger } from './found.ts'
 import { findLedgers } from './found.ts'
+import type { Deleted, Owned } from './guard.ts'
+import { goneWith } from './guard.ts'
 import { holdLedger } from './ledger.ts'
 import type { LedgerRows } from './ledger.ts'
 
@@ -15,13 +16,7 @@ export interface Credits extends PluginTypes {
 	readonly errors: 'NOT_ENOUGH_CREDITS'
 }
 
-const methods = [
-	'findMany',
-	'create',
-	'update',
-	'upsert',
-	'updateManyAndReturn',
-]
+const methods = ['findMany', 'create', 'update', 'upsert']
 
 const isRows = (queries: object): queries is LedgerRows =>
 	methods.every((name) => typeof Reflect.get(queries, name) === 'function')
@@ -33,42 +28,17 @@ export function ledgerRows(queries: object): LedgerRows {
 }
 
 type Guarded = {
-	readonly found: readonly FoundLedger[]
-	readonly logger: { warn(bindings: object, message: string): void }
+	readonly models: readonly Owned[]
+	readonly logger: Logger
 }
 
 let guarded: Guarded | undefined
 let release: (() => void) | undefined
 
-/** Refuses a write to a ledger model, and logs it (D-425). */
-function refuse(caller: Caller, name: string, operation: string): never {
-	const details = { model: name, operation }
-	const callerId = caller.kind === 'user' ? caller.user.id : null
-	const message = `${name} ${operation} refused.`
-	guarded?.logger.warn({ ...details, callerId }, message)
-	throw new PublicError('ACCESS_DENIED', message, { details })
-}
-
-/**
- * A ledger row goes with its owner, whoever deletes the owner, and alone
- * only by Master (D-425). The hook runs in the delete's transaction after
- * its one write: an owner still stored means the row went alone, and the
- * refusal rolls the delete back.
- */
-async function deleted(facts: {
-	readonly caller: Caller
-	readonly name: string
-	readonly record: object
-}): Promise<void> {
-	const { caller, name, record } = facts
-	if (isMaster(caller)) return
-	const found = guarded?.found.find(({ model }) => model.schema.name === name)
-	// The row holds its owner as `{ id }`.
-	const owner: unknown = Reflect.get(Object(Reflect.get(record, 'owner')), 'id')
-	if (found === undefined || typeof owner !== 'string') return
-	const where = { id: owner }
-	const kept = await found.owner.queries.findUnique({ where }, { as: master })
-	if (kept !== null) refuse(caller, name, 'delete')
+/** A ledger row goes with its owner, and alone only by Master (D-425). */
+async function deleted(facts: Deleted): Promise<void> {
+	if (guarded === undefined) return
+	await goneWith(facts, guarded.models, guarded.logger)
 }
 
 const definition = definePlugin<Credits>({
@@ -78,7 +48,10 @@ const definition = definePlugin<Credits>({
 	start: ({ models, logger }) => {
 		const ledgers = findLedgers(models)
 		guarded = {
-			found: ledgers === undefined ? [] : [ledgers.balance, ledgers.history],
+			models: Object.values(ledgers ?? {}).map(({ model, owner }) => ({
+				name: model.schema.name,
+				payer: { name: owner.schema.name, queries: owner.queries },
+			})),
 			logger,
 		}
 		if (ledgers === undefined) return

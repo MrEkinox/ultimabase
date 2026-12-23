@@ -6,7 +6,11 @@ import { createConnection } from 'node:net'
 import type { Gate, Http, HttpApi, HttpOptions } from '@ultimabase/http'
 import { httpPlugin } from '@ultimabase/http'
 import { realtime, realtimePlugin } from '@ultimabase/realtime'
-import type { RealtimeOptions } from '@ultimabase/realtime'
+import type {
+	Realtime,
+	RealtimeApi,
+	RealtimeOptions,
+} from '@ultimabase/realtime'
 import type { GraphQLSchema } from 'graphql'
 import { assertObjectType, extendSchema, parse, subscribe } from 'graphql'
 import type { Client, FormattedExecutionResult } from 'graphql-ws'
@@ -115,10 +119,12 @@ const named = defineFunction({
 	run: ({ caller }) =>
 		caller.kind === 'user' ? String(Reflect.get(caller.user, 'name')) : null,
 }).with({ access: allow.public })
+let remembered = 0
 const remember = defineFunction({
 	name: 'remember',
 	output: z.boolean(),
 	run: ({ client }) => {
+		remembered += 1
 		client?.cookies.set('seen', 'yes')
 		return true
 	},
@@ -196,9 +202,11 @@ const sessions = definePlugin<Sessions>({
 interface Maintenance extends PluginTypes {
 	readonly name: 'maintenance'
 	readonly requires: Http
+	readonly optional: Realtime
 }
 let http: HttpApi | undefined
-/** Keeps the HTTP plugin's API, as an application's maintenance would. */
+let watched: RealtimeApi | undefined
+/** Keeps the APIs of its plugins, as an application's maintenance would. */
 const maintenance = definePlugin<Maintenance>({
 	name: 'maintenance',
 	manifest: {
@@ -207,8 +215,10 @@ const maintenance = definePlugin<Maintenance>({
 		peerDependencies: { ultimabase: '*' },
 	},
 	requires: { http: httpPlugin },
+	optional: { realtime: realtimePlugin },
 	start: ({ plugins }) => {
 		http = plugins.http
+		watched = plugins.realtime
 	},
 })
 
@@ -1148,6 +1158,42 @@ describe('a live row', () => {
 	})
 })
 
+/** A board's cards, 1 past a page of none, its board and that one's cards. */
+const cards = (first: number) =>
+	`{ cards(first: 0) { edges { node { board { cards(first: ${first}) { edges { cursor } } } } } } }`
+
+const boards = (first: number) =>
+	`subscription { boards(first: 1) { edges { node ${cards(first)} } } }`
+
+describe('a live read', () => {
+	it('is refused when it reads more than 50 times maxRows (D-480)', async () => {
+		const url = await started({
+			graphql: { maxRows: 1 },
+			models: [Task, Note, Board, Card],
+		})
+		const { id } = await Board.create({ data: {} }, M)
+		const refused = {
+			errors: [
+				containing({
+					message:
+						'The document reads more than 50 rows, the one past each page included. Nest fewer lists.',
+					extensions: { code: 'BAD_USER_INPUT' },
+				}),
+			],
+		}
+		const row = (first: number) =>
+			`subscription { board(where: { id: "${id}" }) ${cards(first)} }`
+		expect(await next(subscribed(url, row(48)))).toEqual(refused)
+		expect(await next(subscribed(url, row(47)))).toMatchObject({
+			data: { board: { cards: { edges: [] } } },
+		})
+		expect(await next(subscribed(url, boards(47)))).toEqual(refused)
+		expect(await next(subscribed(url, boards(46)))).toMatchObject({
+			data: { boards: { edges: [{ node: { cards: { edges: [] } } }] } },
+		})
+	})
+})
+
 describe('the subscriptions', () => {
 	it('are the live models’ and functions’ only', async () => {
 		await started()
@@ -1339,6 +1385,29 @@ describe('the subscriptions', () => {
 		expect(status).toBe(404)
 	})
 })
+
+/** A socket as Ada, its `connection_init` answered. */
+const greeted = async (url: string): Promise<WebSocket> => {
+	const socket = new WebSocket(url, 'graphql-transport-ws', {
+		perMessageDeflate: false,
+	})
+	await new Promise((done) => socket.once('open', done))
+	const answered = new Promise((done) => socket.once('message', done))
+	socket.send(
+		JSON.stringify({
+			type: 'connection_init',
+			payload: { authorization: 'ada' },
+		}),
+	)
+	await answered
+	return socket
+}
+const remembering = (id: string) =>
+	JSON.stringify({
+		id,
+		type: 'subscribe',
+		payload: { query: 'mutation { remember }' },
+	})
 
 describe('a connection', () => {
 	it('runs queries and mutations as over HTTP', async () => {
@@ -1692,6 +1761,101 @@ describe('a connection', () => {
 		} finally {
 			vi.useRealTimers()
 		}
+	})
+
+	it('that reads no answer is owed no pong past its buffer (D-230)', async () => {
+		const socket = await greeted(await started())
+		let pongs = 0
+		let answered = false
+		socket.on('message', (data: Buffer) => {
+			const head = data.subarray(0, 40).toString()
+			if (head.includes('"pong"')) pongs += 1
+			if (head.includes('"complete"')) answered = true
+		})
+		socket.pause()
+		const ping = JSON.stringify({
+			type: 'ping',
+			payload: { at: 'x'.repeat(5e5) },
+		})
+		// 100 MB of answers: what the network holds of them is far less.
+		for (let sent = 0; sent < 200; sent++) socket.send(ping)
+		remembered = 0
+		socket.send(remembering('1'))
+		// Its messages are read in order: every ping was, once this ran.
+		await vi.waitFor(() => {
+			expect(remembered).toBe(1)
+		}, 14_000)
+		socket.resume()
+		await vi.waitFor(() => {
+			expect(answered).toBe(true)
+		}, 14_000)
+		expect(pongs).toBeGreaterThan(0)
+		expect(pongs).toBeLessThan(100)
+		socket.terminate()
+		// 100 MB each way: a loaded machine needs longer than the default.
+	}, 30_000)
+
+	it('gets its ping’s payload back, before its connection_init too', async () => {
+		const socket = new WebSocket(await started(), 'graphql-transport-ws')
+		await new Promise((done) => socket.once('open', done))
+		const answer = new Promise<Buffer>((done) => socket.once('message', done))
+		socket.send(JSON.stringify({ type: 'ping', payload: { at: 1 } }))
+		expect(JSON.parse(String(await answer))).toEqual({
+			type: 'pong',
+			payload: { at: 1 },
+		})
+		socket.close()
+	})
+
+	it('closed by the server runs nothing its client still sends', async () => {
+		const url = await started()
+		const socket = await greeted(url)
+		const ran = new Promise((done) => {
+			socket.on('message', (data: Buffer) => {
+				if (data.includes('"complete"')) done(true)
+			})
+		})
+		remembered = 0
+		socket.send(remembering('1'))
+		await ran
+		expect(remembered).toBe(1)
+		// A paused client does not see the close, and answers it later.
+		socket.pause()
+		http?.closeUpgrades({ code: 1012, reason: 'Maintenance' })
+		socket.send(remembering('2'))
+		await answers(url)
+		const closed = new Promise((done) => socket.once('close', done))
+		socket.resume()
+		expect(await closed).toBe(1012)
+		expect(remembered).toBe(1)
+	})
+
+	it('runs each operation of one document apart', async () => {
+		const url = await started()
+		const [id] = await seeded()
+		const query = `subscription A { task(where: { id: "${id}" }) { x: title } }
+			subscription B { task(where: { id: "${id}" }) { y: title } }`
+		const { ws } = opening(url)
+		const a = ws.iterate({ query, operationName: 'A' })
+		const b = ws.iterate({ query, operationName: 'B' })
+		await next(a)
+		await next(b)
+		await Task.update({ where: { id: String(id) }, data: { title: 'A' } }, M)
+		expect(await next(a)).toHaveProperty('data', { task: { x: 'A' } })
+		expect(await next(b)).toHaveProperty('data', { task: { y: 'A' } })
+	})
+
+	it('closes its viewer as it closes', async () => {
+		const url = await started()
+		if (watched === undefined) throw new Error('Realtime did not start.')
+		const connect = vi.spyOn(watched, 'connect')
+		const socket = await greeted(url)
+		const viewer: unknown = await connect.mock.results[0]?.value
+		expect(viewer).toMatchObject({ closed: false })
+		socket.close()
+		await vi.waitFor(() => {
+			expect(viewer).toMatchObject({ closed: true })
+		})
 	})
 
 	it('is closed when the application stops', async () => {

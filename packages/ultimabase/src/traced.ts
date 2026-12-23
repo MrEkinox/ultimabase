@@ -138,3 +138,17 @@ export function logFailure(
 	reporting(logger).error({ ...facts, correlationId, err: error }, message)
 	return correlationId
 }
+
+/** Runs the `*Commit` hooks in order: one that fails is logged (D-15). */
+export async function committed(
+	logger: Logger,
+	commits: readonly (() => Promise<void>)[],
+): Promise<void> {
+	for (const commit of commits) {
+		try {
+			await commit()
+		} catch (error) {
+			logFailure(logger, error, 'A commit hook failed; the write is kept.')
+		}
+	}
+}

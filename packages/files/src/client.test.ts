@@ -33,6 +33,10 @@ async function failure(upload: Promise<unknown>): Promise<unknown> {
 	throw new Error('The upload resolved.')
 }
 
+/** The `abort` listeners among the calls of `addEventListener`, say. */
+const aborts = (calls: readonly (readonly unknown[])[]) =>
+	calls.filter(([name]) => name === 'abort').map(([, listener]) => listener)
+
 describe('uploader', () => {
 	it('sends a file for its field, and resolves to its id', async () => {
 		const url = await start()
@@ -173,6 +177,51 @@ describe('an upload that does not reach the server', () => {
 		})
 		controller.abort(reason)
 		await expect(list).rejects.toBe(reason)
+	})
+
+	it("rejects with the signal's reason when aborted while it reads the answer", async () => {
+		const reason = new Error('Cancelled.')
+		const controller = new AbortController()
+		vi.spyOn(globalThis, 'fetch').mockImplementationOnce(async () => {
+			const answer = new Response('{"id":', { status: 201 })
+			vi.spyOn(answer, 'json').mockImplementationOnce(async () => {
+				controller.abort(reason)
+				return Promise.reject(reason)
+			})
+			return Promise.resolve(answer)
+		})
+		await expect(
+			uploader({ url: 'http://localhost' }).upload(image('a.png'), {
+				for: 'Post.cover',
+				signal: controller.signal,
+			}),
+		).rejects.toBe(reason)
+	})
+
+	it('leaves a failure of headers as it is, and sends nothing', async () => {
+		const sent = vi.spyOn(globalThis, 'fetch')
+		const expired = new Error('The session expired.')
+		const files = uploader({
+			url: 'http://localhost',
+			headers: async () => Promise.reject(expired),
+		})
+		await expect(
+			files.upload(image('a.png'), { for: 'Post.cover' }),
+		).rejects.toBe(expired)
+		expect(sent).not.toHaveBeenCalled()
+	})
+
+	it('leaves no listener on the signal once the upload ends', async () => {
+		const url = await start({ access: { upload: allow.public } })
+		const { signal } = new AbortController()
+		const added = vi.spyOn(signal, 'addEventListener')
+		const removed = vi.spyOn(signal, 'removeEventListener')
+		await uploader({ url }).upload(image('a.png'), {
+			for: 'Post.cover',
+			signal,
+		})
+		expect(aborts(added.mock.calls)).toHaveLength(1)
+		expect(aborts(removed.mock.calls)).toStrictEqual(aborts(added.mock.calls))
 	})
 })
 

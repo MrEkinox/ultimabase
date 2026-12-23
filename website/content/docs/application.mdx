@@ -105,7 +105,8 @@ starting the application.
 - `app.start()` starts the database, then each plugin; the HTTP plugin listens
   on `PORT`, or 3000.
 - `app.stop()` stops the plugins in reverse order, waits for the operations
-  still running, then closes the database; a `SIGTERM` calls it.
+  still running, then closes the database; a `SIGTERM` calls it. Called during
+  a start, it waits for its end, then stops.
 
 ## Reference
 

@@ -48,7 +48,7 @@ function renames<T>(
 
 /** The entries of `to` that `from` lacks. */
 const only = <T>(from: Named<T>, to: Named<T>): Entry<T>[] =>
-	Object.entries(to).filter(([name]) => from[name] === undefined)
+	Object.entries(to).filter(([name]) => !Object.hasOwn(from, name))
 
 /**
  * Columns as a rename compares them: names, types and nullability, sorted,
@@ -69,10 +69,15 @@ export const columnHints = (
 		only(to.columns, from.columns),
 		only(from.columns, to.columns),
 		(was, now) => was.type === now.type,
-		([key], [renamed, now]) => ({
+		([key, was], [renamed, now]) => ({
 			name: `${to.model}.${now.field}`,
 			sql: [
 				`alter table ${id(name)} rename column ${id(key)} to ${id(renamed)}`,
+				...(was.nullable === now.nullable
+					? []
+					: [
+							`alter table ${id(name)} alter column ${id(renamed)} ${now.nullable ? 'drop' : 'set'} not null`,
+						]),
 			],
 		}),
 	)

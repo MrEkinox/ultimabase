@@ -38,7 +38,7 @@ const Post = defineModel({
 	hooks: {
 		beforeFind: ({ operation, where }) => {
 			seen.push(operation)
-			return operation === 'read' ? undefined : where({ locked: false })
+			return where(operation === 'read' ? {} : { locked: false })
 		},
 	},
 })
@@ -52,6 +52,11 @@ const posts = async () => {
 	seen.length = 0
 	return { open, locked }
 }
+
+/** One row by its id, and again by a filter `reads` counts. */
+const both = (id: { equals: string }, row: string) => ({
+	where: { id: row, AND: [{ id }] },
+})
 
 describe("a beforeFind's operation", () => {
 	let app: ReturnType<typeof defineApp>
@@ -70,6 +75,52 @@ describe("a beforeFind's operation", () => {
 			locked,
 		)
 		expect(new Set(seen)).toEqual(new Set(['read']))
+	})
+
+	it('runs before the query is planned, so it is planned once', async () => {
+		const { open } = await posts()
+		const tag = await Tag.create({ data: { label: 'news' } }, M)
+		let planned = 0
+		const reads = async (
+			row: string,
+			run: (id: { equals: string }) => Promise<unknown>,
+		) => {
+			const id = {
+				get equals() {
+					planned++
+					return row
+				},
+			}
+			planned = 0
+			await run(id)
+			return planned
+		}
+		const { id: t } = tag
+		const { id: p } = open
+		// Tag has no `beforeFind`.
+		const once = [
+			await reads(t, async (id) => Tag.findMany({ where: { id } }, ada)),
+			await reads(t, async (id) => Tag.findUnique(both(id, t), ada)),
+			await reads(t, async (id) => Tag.count({ where: { id } }, ada)),
+			await reads(t, async (id) =>
+				Tag.updateMany({ where: { id }, data: {} }, ada),
+			),
+			await reads(t, async (id) =>
+				Tag.update({ ...both(id, t), data: {} }, ada),
+			),
+		]
+		expect(once).not.toContain(0)
+		expect([
+			await reads(p, async (id) => Post.findMany({ where: { id } }, ada)),
+			await reads(p, async (id) => Post.findUnique(both(id, p), ada)),
+			await reads(p, async (id) => Post.count({ where: { id } }, ada)),
+			await reads(p, async (id) =>
+				Post.updateMany({ where: { id }, data: {} }, ada),
+			),
+			await reads(p, async (id) =>
+				Post.update({ ...both(id, p), data: {} }, ada),
+			),
+		]).toEqual(once)
 	})
 
 	it('is update or delete for the rows a write targets', async () => {

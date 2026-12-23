@@ -43,6 +43,24 @@ const User = defineModel({
 	fields: (f) => ({ username: f.string({ unique: true }) }),
 })
 
+/** What `Order`'s hook starts and does not wait for (D-477). */
+const late: Promise<unknown>[] = []
+let over = Promise.withResolvers<void>()
+const Order = defineModel({
+	name: 'Order',
+	fields: (f) => ({ item: f.string() }),
+}).with({
+	hooks: {
+		beforeCreate: () => {
+			late.push(
+				over.promise.then(async () =>
+					User.create({ data: { username: 'late' } }, M),
+				),
+			)
+		},
+	},
+})
+
 /** The statements sent while another waited on the same connection. */
 const queued: string[] = []
 const query: unknown = Reflect.get(Client.prototype, 'query')
@@ -74,7 +92,7 @@ for (const url of urls) {
 			await run(url, `create schema "${schema}"`)
 			app = defineApp({
 				database: createAdapter({ url: inSchema(url, schema) }),
-				models: [User],
+				models: [User, Order],
 				logger: quiet,
 			})
 			await app.start()
@@ -106,6 +124,26 @@ for (const url of urls) {
 			}
 			expect(queued).toEqual([])
 			expect(await User.count({}, M)).toBe(1)
+		})
+
+		it('refuses a query left running, and frees its connection (D-477)', async () => {
+			await app.stop()
+			app = defineApp({
+				database: createAdapter({
+					url: inSchema(url, schema),
+					connections: 1,
+				}),
+				models: [User, Order],
+				logger: quiet,
+			})
+			await app.start()
+			late.length = 0
+			over = Promise.withResolvers()
+			await Order.create({ data: { item: 'pen' } }, M)
+			over.resolve()
+			await expect(Promise.all(late)).rejects.toThrow('has ended')
+			// The only connection is free: a transaction left open would hold it.
+			expect(await User.count({}, M)).toBe(0)
 		})
 	})
 }

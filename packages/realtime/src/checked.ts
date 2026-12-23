@@ -6,11 +6,7 @@ import { PublicError } from 'ultimabase'
 import type { LivePlan } from 'ultimabase/internal'
 import { liveSchema } from 'ultimabase/internal'
 import { modelsOf, stepOf } from './reach.ts'
-
-export const invalid = (path: string, message: string): PublicError =>
-	new PublicError('VALIDATION_FAILED', message, {
-		details: { issues: [{ path: [path], message }] },
-	})
+import { invalid } from './shape.ts'
 
 /** Who `caller` is, which a rebuilt caller must keep. */
 export const whoOf = (caller: Caller): string => {

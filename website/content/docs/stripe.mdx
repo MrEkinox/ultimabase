@@ -133,6 +133,10 @@ npm install @ultimabase/jobs
   Checkout and closed when the payer's row is deleted. A payer's update
   that changes this profile sends it to Stripe, by a job: see
   [the billing models](#the-billing-models).
+- A payer in the trash of [soft delete](/docs/next/soft-delete) keeps its
+  customer and its subscription, still billed: call
+  `stripe.cancelAtPeriodEnd` before the delete to end it. Once restored, the
+  payer is synced within the hour.
 - Checkout and the portal speak the payer's `locale`: `fr-BE` when the page
   knows it, else `fr`, else the browser's language.
 - At start, the plugin compares the catalog with Stripe. With
@@ -395,6 +399,10 @@ A payment adds what its product gives to the payer's balances, once:
   nothing until the next renewal. A period that ended before the plugin
   read its invoice gives nothing: a `gives` added to a live price gives
   from the next renewal.
+- An invoice paid since the payer's last sync, but read after its period
+  ended, gives nothing either, and logs the error `A Stripe invoice was read
+after the period it paid ended: its payer gets no credits for it.`, with the
+  invoice and the payer: give them with `stripe.grant`.
 
 `stripe.grant` adds credits without a payment, and `stripe.spend` takes
 them, each in the caller's transaction when there is one.

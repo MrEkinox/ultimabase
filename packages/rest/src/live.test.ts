@@ -46,6 +46,8 @@ const idOf = (caller: Caller): string =>
 
 let failing = false
 let held: Promise<void> | undefined
+/** What reading a caller waits for. */
+let identifying: Promise<void> | undefined
 
 const Project = defineModel({
 	name: 'Project',
@@ -153,6 +155,7 @@ const sessions = definePlugin<Sessions>({
 	functions: () => [whoAmI],
 	identify: async (request): Promise<Identity | undefined> => {
 		identifiedFrom.push(request)
+		await identifying
 		const id = request.headers.get('authorization')
 		if (id === null || revoked.has(id)) return undefined
 		return { kind: 'user', user: { id } }
@@ -171,6 +174,7 @@ afterEach(async () => {
 	failing = false
 	breaking = undefined
 	held = undefined
+	identifying = undefined
 })
 
 type Options = {
@@ -524,7 +528,7 @@ describe('a live list', () => {
 	})
 
 	it('follows nothing once its client left during its first read', async () => {
-		const api = await started()
+		const api = await started({ realtime: { refresh: 20 } })
 		let release: (() => void) | undefined
 		held = new Promise((done) => {
 			release = done
@@ -540,9 +544,47 @@ describe('a live list', () => {
 		// The server sees its client leave a few milliseconds later.
 		await new Promise((done) => setTimeout(done, 100))
 		release?.()
-		await new Promise((done) => setTimeout(done, 20))
-		await Task.create({ data: { title: 'z', rank: 0, owner: 'ada' } }, M)
+		await waited(100)
+		const { length } = identifiedFrom
+		await waited(100)
+		// An open viewer reads its caller every 20 ms.
+		expect(identifiedFrom).toHaveLength(length)
 		expect(errors).toEqual([])
+	})
+
+	it('follows nothing for a client that left before it opened', async () => {
+		const api = await started({ realtime: { refresh: 20 } })
+		let release: (() => void) | undefined
+		identifying = new Promise((done) => {
+			release = done
+		})
+		const controller = new AbortController()
+		const response = fetch(`${api}/tasks`, {
+			headers: { accept: 'text/event-stream', authorization: 'ada' },
+			signal: controller.signal,
+		})
+		await vi.waitFor(() => expect(identifiedFrom).toHaveLength(1))
+		controller.abort()
+		await expect(response).rejects.toThrow('This operation was aborted')
+		await waited(100)
+		release?.()
+		await waited(100)
+		const { length } = identifiedFrom
+		await waited(100)
+		expect(identifiedFrom).toHaveLength(length)
+	})
+
+	it('answers a HEAD without following anything', async () => {
+		const api = await started({ realtime: { refresh: 20 } })
+		const response = await fetch(`${api}/tasks`, {
+			method: 'HEAD',
+			headers: { accept: 'text/event-stream', authorization: 'ada' },
+		})
+		expect(response.status).toBe(200)
+		expect(response.headers.get('content-type')).toBe('application/json')
+		const { length } = identifiedFrom
+		await waited(100)
+		expect(identifiedFrom).toHaveLength(length)
 	})
 })
 
@@ -868,6 +910,26 @@ describe('a resumed live list', () => {
 		expect(stream.token()).toBe(token)
 	})
 
+	it('starts afresh when its caller left while it grew', async () => {
+		const api = await started({ realtime: { refresh: 20 } })
+		await seeded()
+		const token = await left(api)
+		let release: (() => void) | undefined
+		held = new Promise((done) => {
+			release = done
+		})
+		const pending = streaming(
+			`${api}/tasks${qs({ ...ranked, first: 3, resume: token })}`,
+		)
+		await waited(20)
+		revoked.add('ada')
+		await waited(100)
+		release?.()
+		const stream = await pending
+		expect(await stream.next()).toMatchObject({ event: 'data' })
+		expect(stream.token()).not.toBe(token)
+	})
+
 	it('is no longer kept once the application stops', async () => {
 		const api = await started()
 		await seeded()
@@ -998,6 +1060,15 @@ describe('a live function', () => {
 	})
 })
 
+/** A task, its project and its tasks, their projects and theirs. */
+const nestedWith = (tasks: object) => ({
+	project: {
+		include: {
+			tasks: { first: 3, include: { project: { include: { tasks } } } },
+		},
+	},
+})
+
 describe('the live reads', () => {
 	it('are the live models’ only', async () => {
 		const api = await started()
@@ -1055,11 +1126,37 @@ describe('the live reads', () => {
 	it('nest at most maxDepth levels, and reach live models only', async () => {
 		const api = await started({ rest: { maxDepth: 1 } })
 		const include = qs({ include: { project: true } })
-		const deep = await answered(`${api}/tasks${include}`)
-		expect(JSON.stringify(deep.body)).toContain('nested 2 levels deep')
+		for (const path of ['tasks', 'tasks/x']) {
+			const deep = await answered(`${api}/${path}${include}`)
+			expect(deep.status).toBe(400)
+			expect(JSON.stringify(deep.body)).toContain('nested 2 levels deep')
+		}
 		const reached = await answered(`${api}/tasks${include}`, asMaster)
 		expect(reached.status).toBe(400)
 		expect(JSON.stringify(reached.body)).toContain('Project')
+	})
+
+	it('refuse a row that reads more than 50 times maxRows (D-480)', async () => {
+		const api = await started({ rest: { maxRows: 1 } })
+		// 1 + 1 + 4 + 4 + 4 x 4 = 26, then 4 x 4 x 2 more.
+		const deep = {
+			first: 3,
+			include: { project: { include: { tasks: { first: 0 } } } },
+		}
+		for (const path of ['tasks', 'tasks/x']) {
+			const { status, body } = await answered(
+				`${api}/${path}${qs({ include: nestedWith(deep) })}`,
+			)
+			expect(status).toBe(400)
+			expect(JSON.stringify(body)).toContain(
+				'The request reads more than 50 rows, the one past each page included.',
+			)
+			// Under it, refused for what it reaches instead.
+			const under = await answered(
+				`${api}/${path}${qs({ include: nestedWith({ first: 3 }) })}`,
+			)
+			expect(JSON.stringify(under.body)).toContain('Project')
+		}
 	})
 
 	it('are gzipped when the client takes gzip, flushed after each event', async () => {
@@ -1107,6 +1204,13 @@ describe('acceptsGzip', () => {
 })
 
 describe('eventsTo', () => {
+	it('ends at once for a client that left before it', async () => {
+		const signal = AbortSignal.abort()
+		const closed = vi.fn<() => void>()
+		eventsTo(new Request('http://localhost/', { signal }), closed)
+		await vi.waitFor(() => expect(closed).toHaveBeenCalledOnce())
+	})
+
 	it('is full past 1 MiB the client did not take, until it takes it', async () => {
 		let closed = 0
 		const events = eventsTo(new Request('http://localhost/'), () => {
@@ -1139,6 +1243,8 @@ describe('wantsEvents', () => {
 		expect(wantsEvents(new Request('http://localhost/'))).toBe(false)
 		const asking = { headers: { accept: 'text/event-stream' } }
 		expect(wantsEvents(new Request('http://localhost/', asking))).toBe(true)
+		const head = { ...asking, method: 'HEAD' }
+		expect(wantsEvents(new Request('http://localhost/', head))).toBe(false)
 	})
 })
 

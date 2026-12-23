@@ -7,7 +7,7 @@ import type { Fill, Fills } from './fills.ts'
 import { addIndexes, addsTrigrams } from './plan-indexes.ts'
 import { addKeys, checked, dropKeys } from './plan-keys.ts'
 import type { Emit, Named } from './plan-parts.ts'
-import { added, changed, fields, id, list } from './plan-parts.ts'
+import { added, bare, changed, fields, id, list } from './plan-parts.ts'
 import { columnHints, tableHints } from './plan-renames.ts'
 import type { ForeignKey, Snapshot, TableSnapshot } from './snapshot.ts'
 
@@ -79,30 +79,33 @@ function addColumn(
 
 /** The types PostgreSQL converts no value of a type to, on PG 15 to 18. */
 const arrays = ['text[]', 'double precision[]', 'integer[]']
-const scalars = ['boolean', 'timestamptz', 'date', 'jsonb']
+const scalars = ['boolean', 'timestamptz', 'date', 'jsonb', 'uuid']
 const numbers = ['double precision', 'numeric', 'integer']
 const unconvertible: Named<readonly string[]> = {
-	'double precision': ['boolean', 'timestamptz', 'date', 'jsonb', ...arrays],
-	numeric: ['boolean', 'timestamptz', 'date', 'jsonb', ...arrays],
-	integer: ['timestamptz', 'date', 'jsonb', ...arrays],
+	uuid: [...numbers, 'boolean', 'timestamptz', 'date', 'jsonb', ...arrays],
+	'double precision': [...scalars, ...arrays],
+	numeric: [...scalars, ...arrays],
+	integer: ['timestamptz', 'date', 'jsonb', 'uuid', ...arrays],
 	boolean: [
 		'double precision',
 		'numeric',
 		'timestamptz',
 		'date',
 		'jsonb',
+		'uuid',
 		...arrays,
 	],
-	date: [...numbers, 'boolean', 'jsonb', ...arrays],
+	date: [...numbers, 'boolean', 'jsonb', 'uuid', ...arrays],
 	timestamptz: [
 		'double precision',
 		'numeric',
 		'integer',
 		'boolean',
 		'jsonb',
+		'uuid',
 		...arrays,
 	],
-	jsonb: ['timestamptz', 'date', ...arrays],
+	jsonb: ['timestamptz', 'date', 'uuid', ...arrays],
 	'text[]': [...numbers, ...scalars],
 	'double precision[]': [...numbers, ...scalars],
 	'integer[]': [...numbers, ...scalars],
@@ -148,6 +151,15 @@ function converted(named: string, from: string, to: string): string {
 	return `${named}::${whole ? `${via}text::` : ''}${to}`
 }
 
+/** Whether a unique key of any kind holds the column. */
+const isUnique = (table: TableSnapshot, name: string): boolean =>
+	[
+		...Object.values(table.uniques),
+		...Object.values(table.lowerUniques ?? {}),
+		...Object.values(table.partialUniques ?? {}).map((key) => key.columns),
+		...Object.values(table.equalUniques ?? {}).map((key) => key.columns),
+	].some((columns) => columns.includes(name))
+
 /**
  * Changes a column's type. One PostgreSQL cannot convert loses its values,
  * as an added column has none: null, or its fixed default when required.
@@ -156,10 +168,11 @@ function retype(
 	table: string,
 	key: string,
 	[was, now]: [string, TableSnapshot['columns'][string]],
-	model: string,
+	to: TableSnapshot,
 	fill: Fill | undefined,
 	emit: Emit,
 ): void {
+	const { model } = to
 	const change = `changing "${model}.${now.field}" from ${shown(was)} to ${shown(now.type)}`
 	// A default the column kept may not convert to the new type (D-280).
 	const alter = `${table} alter column ${id(key)} drop default, alter column ${id(key)} type ${now.type}`
@@ -171,7 +184,12 @@ function retype(
 				? {
 						tries: `${change} fails when a row holds a value it cannot convert`,
 					}
-				: {}),
+				: // Two instants of one day are one date.
+					was === 'timestamptz' && now.type === 'date' && isUnique(to, key)
+					? {
+							tries: `${change} fails when two rows end with one value of a unique key`,
+						}
+					: {}),
 		})
 	}
 	const loses = `${change} deletes its data: PostgreSQL converts no ${shown(was)} to ${shown(now.type)}`
@@ -179,7 +197,14 @@ function retype(
 		return emit(
 			`${alter} using ${fill.sql}`,
 			`${does}, ${fill.shown} in the rows it held`,
-			{ loses },
+			{
+				loses,
+				...(isUnique(to, key)
+					? {
+							tries: `${change} gives every row one value, which fails when two rows end with one value of a unique key`,
+						}
+					: {}),
+			},
 		)
 	}
 	emit(`${alter} using null`, `${does} without its values`, {
@@ -201,18 +226,20 @@ function alterColumns(
 	emit: Emit,
 ): void {
 	const table = `alter table ${id(name)}`
+	const [olds, columns] = [bare(from.columns), bare(to.columns)]
+	const values = bare(fills)
 	const hints = columnHints(name, from, to)
 	for (const [key, was] of Object.entries(from.columns)) {
-		if (to.columns[key] !== undefined) continue
+		if (columns[key] !== undefined) continue
 		emit(`${table} drop column ${id(key)}`, `removed ${was.field}`, {
 			loses: `removing "${from.model}.${was.field}" deletes data`,
 			...hints.get(key),
 		})
 	}
 	for (const [key, now] of Object.entries(to.columns)) {
-		const was = from.columns[key]
+		const was = olds[key]
 		if (was === undefined) {
-			addColumn(table, key, now, to.model, fills[key], emit)
+			addColumn(table, key, now, to.model, values[key], emit)
 			continue
 		}
 		// Optional first, so a type that loses its values can hold none.
@@ -223,7 +250,7 @@ function alterColumns(
 			)
 		}
 		if (was.type !== now.type) {
-			retype(table, key, [was.type, now], to.model, fills[key], emit)
+			retype(table, key, [was.type, now], to, values[key], emit)
 		}
 		if (was.nullable && !now.nullable) {
 			emit(
@@ -257,8 +284,8 @@ export function plan(
 	to: Snapshot,
 	fills: Fills,
 ): Statement[] {
-	const before: Named<TableSnapshot> = from?.tables ?? {}
-	const after = to.tables
+	const before = bare(from?.tables ?? {})
+	const after = bare(to.tables)
 	const phases: Statement[][] = [[], [], [], [], [], [], []]
 	const emit =
 		(phase: number, model: string): Emit =>
@@ -304,7 +331,9 @@ export function plan(
 	}
 	for (const [name, table] of Object.entries(after)) {
 		const was = before[name]
-		addIndexes(name, was, table, emit(5, table.model))
+		// Before the columns change: `create index` lets reads through, and a
+		// column's change would hold them until the transaction ends.
+		addIndexes(name, was, table, emit(5, table.model), emit(1, table.model))
 		const keys = added(was?.foreignKeys ?? {}, table.foreignKeys)
 		for (const [key, given] of keys) {
 			const field = fields(table, [given.column])

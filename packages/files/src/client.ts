@@ -62,13 +62,14 @@ export function uploader(options: UploaderOptions): Uploader {
 	async function one(file: File, field: string, signal: AbortSignal) {
 		const { headers } = options
 		const query = new URLSearchParams({ for: field, name: file.name })
+		const sent = new Headers(
+			typeof headers === 'function' ? await headers() : headers,
+		)
 		let response: Response
 		try {
 			response = await fetch(`${address}/files?${query.toString()}`, {
 				method: 'POST',
-				headers: new Headers(
-					typeof headers === 'function' ? await headers() : headers,
-				),
+				headers: sent,
 				body: file,
 				signal,
 			})
@@ -77,6 +78,7 @@ export function uploader(options: UploaderOptions): Uploader {
 			throw new FileError('NETWORK', 'The upload did not reach the server.')
 		}
 		const body: unknown = await response.json().catch(() => undefined)
+		if (body === undefined && signal.aborted) throw signal.reason
 		const id = isRecord(body) ? body['id'] : undefined
 		if (response.ok && typeof id === 'string') return id
 		throw errorOf(body)

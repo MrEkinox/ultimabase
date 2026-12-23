@@ -129,7 +129,7 @@ export function cacheOf(users: string): Cache {
 			if (!alone && begun?.at === epoch && !blind) return begun.read
 			const at = epoch
 			const reading = read().then((result) => {
-				if (result !== undefined && epoch === at && !blind) keep(token, result)
+				if (result !== undefined && epoch === at) keep(token, result)
 				return result
 			})
 			const entry = { at, read: reading }

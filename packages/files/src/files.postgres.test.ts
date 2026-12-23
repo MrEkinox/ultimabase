@@ -2,7 +2,8 @@
 // other's files, one file goes to one row only, and a row's files live and
 // go with it; a stored copy is rewritten only on the row read (D-366); a
 // file field is filtered on its presence (D-404).
-import { afterEach, expect, it } from 'vitest'
+import { transaction } from 'ultimabase'
+import { afterEach, expect, it, vi } from 'vitest'
 import { storedFields } from 'ultimabase/internal'
 import { files } from './index.ts'
 import { FilesBlob } from './model.ts'
@@ -93,8 +94,43 @@ for (const url of urls) {
 		})
 		expect(storage.objects.size).toBe(2)
 		await Post.delete({ where: { id: post.id } }, M)
-		expect(storage.objects.size).toBe(0)
-		expect(await states()).toStrictEqual([])
+		await vi.waitFor(async () => {
+			expect(storage.objects.size).toBe(0)
+			expect(await states()).toStrictEqual([])
+		})
+	})
+
+	it(`leaves no variant of a file whose row is deleted during its refresh on ${host}`, async () => {
+		const { storage } = await start(url)
+		const { id } = await files.upload(png, {
+			for: 'Post.cover',
+			name: 'a.png',
+			as: alice,
+		})
+		const data = { title: 'a', cover: id, attachments: [] }
+		const post = await Post.create({ data }, M)
+		// As before the field had its variant.
+		await FilesBlob.deleteMany({ where: { variantOf: id } }, M)
+		await Post.updateMany({ where: {}, data: { cover: id } }, M)
+		const deleted = Promise.withResolvers<undefined>()
+		const put = Promise.withResolvers<undefined>()
+		const store = storage.put.bind(storage)
+		vi.spyOn(storage, 'put').mockImplementation(async (...given) => {
+			await store(...given)
+			put.resolve(undefined)
+		})
+		const deleting = transaction(async () => {
+			await Post.delete({ where: { id: post.id } }, M)
+			deleted.resolve(undefined)
+			await put.promise
+			// Time for the refresh to read the file, still attached for it.
+			await new Promise((resolve) => setTimeout(resolve, 50))
+		})
+		await deleted.promise
+		const { failed } = await files.refresh('Post.cover', M)
+		await deleting
+		expect(failed).toHaveLength(1)
+		await vi.waitFor(async () => expect(await states()).toStrictEqual([]))
 	})
 
 	it(`filters a file field on its presence on ${host} (D-404)`, async () => {

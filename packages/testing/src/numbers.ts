@@ -13,6 +13,7 @@ const Tally = defineModel({
 		count: f.number({ integer: true, optional: true }),
 		ratio: f.number({ optional: true }),
 		points: f.number({ integer: true, list: true }),
+		stock: f.one(() => Stock, { optional: true }),
 	}),
 })
 
@@ -92,6 +93,24 @@ export function numbers(create: () => Adapter): void {
 			expect(levels.map((row) => row.level)).toEqual([2, 4])
 		})
 
+		it('shrinks a number to 0, below the smallest a float holds', async () => {
+			const least = Number.MIN_VALUE
+			for (const [operation, ratio, left] of [
+				[{ multiply: 0.5 }, least, 0],
+				[{ divide: -2 }, least, 0],
+				[{ multiply: 0.5 }, 2 * least, least],
+				[{ divide: 2 }, 2 * least, least],
+				[{ multiply: 1e-200 }, -1e-200, 0],
+				[{ multiply: 0 }, 3, 0],
+				[{ multiply: 0.5 }, -3, -1.5],
+				[{ multiply: 0.5 }, null, 0],
+			] as const) {
+				const row = await update({ ratio: operation }, { ratio })
+				// As text, for which -0 is 0.
+				expect(String(row.ratio)).toBe(String(left))
+			}
+		})
+
 		it('refuses a result out of bounds, and keeps the row', async () => {
 			for (const [data, from, path, message] of [
 				[{ count: { increment: 1 } }, { count: 2_147_483_647 }, 'count', whole],
@@ -113,6 +132,20 @@ export function numbers(create: () => Adapter): void {
 					details: { issues: [{ path: [path], message }] },
 				})
 			}
+			// The write creates a row first, and still names the number.
+			const { id } = await Tally.create({ data: { count: 2_147_483_647 } }, M)
+			const data = {
+				count: { increment: 1 },
+				stock: { create: { level: 1 } },
+			}
+			await expect(
+				Tally.update({ where: { id }, data }, M),
+			).rejects.toMatchObject({
+				code: 'VALIDATION_FAILED',
+				details: { issues: [{ path: ['count'], message: whole }] },
+			})
+			expect(await Stock.count({}, M)).toBe(0)
+			await Tally.delete({ where: { id } }, M)
 			expect(
 				(await Tally.findMany({}, M)).map(({ count, ratio }) => [count, ratio]),
 			).toEqual([

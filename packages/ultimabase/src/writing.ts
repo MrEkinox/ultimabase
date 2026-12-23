@@ -1,6 +1,7 @@
 // What one write's changes are made in (write-plan.ts): the rows a move's
 // hooks update planned again, and deletes run with their cascade and hooks
 // (D-88, D-90, D-138).
+import { append } from './append.ts'
 import { recordOf } from './access.ts'
 import type { Change } from './adapter.ts'
 import type { Cascade } from './cascade.ts'
@@ -24,7 +25,7 @@ export async function cascaded(
 	const changes: Change[] = []
 	for (const { model, field, rows } of cascade.nulled) {
 		const step = { model: model.name, field, to: null }
-		changes.push(...(await moved(step, model, rows, writing)))
+		append(changes, await moved(step, model, rows, writing))
 	}
 	for (const { model, row } of cascade.deleted) {
 		await runHook(model, 'beforeDelete', {

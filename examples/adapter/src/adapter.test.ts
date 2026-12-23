@@ -294,6 +294,17 @@ it('reports a relation refused by a race', async () => {
 	await app.stop()
 })
 
+it('passes on the savepoint of the adapter it wraps', async () => {
+	const database = timed(memory())
+	await database.start(schema, logger)
+	const tx = await database.begin()
+	await expect(
+		tx.savepoint?.(async () => Promise.reject(new Error('undone'))),
+	).rejects.toThrow('undone')
+	await tx.rollback()
+	await database.stop()
+})
+
 it('runs a serializable transaction again on a conflict', async () => {
 	const inner = memory()
 	// The database aborts the first commit for a conflict with another.

@@ -35,6 +35,9 @@ export function paidOf(event: CustomerEvent): Paid | null {
  */
 const payments = new Set(['INITIAL_PURCHASE', 'RENEWAL'])
 
+/** The events that name what a transaction cost: the others say 0. */
+const charges = new Set([...payments, 'NON_RENEWING_PURCHASE'])
+
 /**
  * The event's price: in USD, or in the payer's currency when RevenueCat
  * could not convert it, its sign the same. Null when it has neither.
@@ -74,12 +77,8 @@ export function byTransaction(read: readonly Read[]): Map<string, Paid> {
 	for (const { events } of read) {
 		for (const event of events) {
 			const transaction = event.body.transaction_id
-			const paid = paidOf(event)
-			if (
-				typeof transaction === 'string' &&
-				paid !== null &&
-				paid.amount >= 0
-			) {
+			const paid = charges.has(event.type) ? paidOf(event) : null
+			if (typeof transaction === 'string' && paid !== null) {
 				found.set(transaction, paid)
 			}
 		}

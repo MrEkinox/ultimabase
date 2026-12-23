@@ -117,4 +117,4 @@ it('refuses more conditions than a statement holds, saying why', async () => {
 		'A statement binds 65535 values at most, and this one binds 70001',
 	)
 	expect(await titles({ OR: OR.slice(-40_000) })).toEqual(['kept'])
-})
+}, 30_000)

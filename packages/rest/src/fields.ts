@@ -11,13 +11,15 @@ import {
 	readableOneOfs,
 	readableVirtuals,
 	readsNoRow,
+	rowOf,
 } from '@ultimabase/http/internal'
-import type { ExposedVirtual } from 'ultimabase'
+import type { ExposedOutput, ExposedVirtual } from 'ultimabase'
 import { InvalidQuery } from 'ultimabase'
 import type { Api, Args, Entry } from './entries.ts'
 import { entryOf, system } from './entries.ts'
 import { oneOfRead } from './one-ofs.ts'
 import type { Out, Shape } from './shapes.ts'
+import { outputRows, shaped } from './shapes.ts'
 import { isArgs, unknownKey, whereOf } from './values.ts'
 
 /** A row's fields and its relations' reads, as the kernel takes them. */
@@ -32,6 +34,35 @@ const scalar = (entry: Entry, name: string): Out => ({
 	// A plugin field reads as its toJSON gives (D-122).
 	toJSON: entry.exposed.fieldTypes[name]?.toJSON,
 })
+
+/**
+ * A virtual's value as its output declares it: a type its fields, a model's
+ * row what a caller reads without `select`, as a function's (D-109).
+ */
+function declared(api: Api, output: ExposedOutput, value: unknown): unknown {
+	if (value === undefined || value === null) return null
+	if (output.kind === 'schema' || output.kind === 'page') return value
+	if (output.form === 'list') {
+		const item = { ...output, form: 'one' } as const
+		return Array.isArray(value)
+			? value.map((each) => declared(api, item, each))
+			: []
+	}
+	if (output.kind === 'type') {
+		const given = isArgs(value) ? value : {}
+		return Object.fromEntries(
+			[...output.type.fields].map(([name, field]) => [
+				name,
+				declared(api, field, given[name]),
+			]),
+		)
+	}
+	const row = rowOf(value)
+	if (row === undefined) {
+		throw new TypeError(`A ${output.name} was returned without its id.`)
+	}
+	return shaped(row, defaultShape(entryOf(api, output.name)))
+}
 
 /**
  * `id`, the dates, each scalar field a caller other than Master reads, and
@@ -76,7 +107,7 @@ export const sizeOf = (entry: Entry, asked: unknown): number =>
 		: entry.take
 
 /** A list's `where`, its dates read; `null` is absent, as in GraphQL. */
-export const filterOf = (
+const filterOf = (
 	api: Api,
 	entry: Entry,
 	where: unknown,
@@ -224,7 +255,9 @@ class Reader {
 	): { readonly read: unknown; readonly field: Out } {
 		const { name, output } = virtual
 		if (output.kind !== 'model') {
-			return { read: value, field: scalar(entry, name) }
+			const toJSON = (given: unknown) => declared(this.#api, output, given)
+			const rows = outputRows(output, this.#api.take)
+			return { read: value, field: { kind: 'scalar', name, toJSON, rows } }
 		}
 		if (value !== true && !isArgs(value)) {
 			throw new InvalidQuery(where, `${where} must be true or an object.`)

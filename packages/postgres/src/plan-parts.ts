@@ -13,6 +13,13 @@ export const same = (a: unknown, b: unknown): boolean =>
 
 export type Named<T> = { readonly [name: string]: T }
 
+/** `named` without a prototype: a model may be named `Constructor`. */
+export const bare = <T>(named: Named<T>): Named<T> => {
+	const copy = { ...named }
+	Object.setPrototypeOf(copy, null)
+	return copy
+}
+
 export type Emit = (
 	sql: string,
 	does: string,

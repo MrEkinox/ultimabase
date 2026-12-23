@@ -347,6 +347,42 @@ describe('the introspection depth limit', () => {
 		})
 	})
 
+	it('refuses a field asked twice under other names (D-481)', async () => {
+		await serving({ introspection: true }, async (url) => {
+			const refused = [
+				'The introspection asks for a field twice under other names. Ask for it once.',
+			]
+			for (const twice of [
+				'{ __schema { a: types { name } b: types { name } } }',
+				'{ __schema { types { fields { a: name b: name } } } }',
+				'{ a: __schema { types { name } } b: __schema { types { name } } }',
+				'{ __schema { ...A b: types { name } } } fragment A on __Schema { a: types { name } }',
+			]) {
+				expect(messages(await post(url, twice))).toStrictEqual(refused)
+			}
+			// Another name alone, or two types, multiply nothing.
+			for (const once of [
+				'{ s: __schema { t: types { name } } }',
+				'{ a: __type(name: "User") { name } b: __type(name: "Post") { name } }',
+				'{ a: __typename b: __typename }',
+			]) {
+				expect((await post(url, once)).errors).toBeUndefined()
+			}
+			const names = Array.from({ length: 21 }, (_, n) => `n${n}: __typename`)
+			const named = await post(url, `{ ${names.join(' ')} }`)
+			expect(named.errors).toBeUndefined()
+			const types = Array.from(
+				{ length: 21 },
+				(_, index) => `t${index}: __type(name: "User") { name }`,
+			)
+			expect(messages(await post(url, `{ ${types.join(' ')} }`))).toStrictEqual(
+				[
+					'The document asks for more than 20 root fields, a totalCount counted as one more. Send several documents.',
+				],
+			)
+		})
+	})
+
 	it('measures each fragment once, in production too', async () => {
 		vi.stubEnv('NODE_ENV', 'production')
 		await serving({}, async (url) => {
@@ -359,6 +395,14 @@ describe('the introspection depth limit', () => {
 		})
 	})
 })
+
+/** `count` aliases of `field`, a post's title by default. */
+const aliased = (count: number, field = 'title') =>
+	Array.from({ length: count }, (_, i) => `a${i}: ${field}`).join(' ')
+
+/** Users under a page of none, `first` of their posts and their authors' `posts`. */
+const unread = (first: number, posts: number) =>
+	`{ users(first: 0) { edges { node { posts(first: ${first}) { edges { node { author { posts(first: ${posts}) { edges { cursor } } } } } } } } } }`
 
 describe('the row budget', () => {
 	it('refuses a document that may return more than 20,000 rows, unless Master asks', async () => {
@@ -423,6 +467,22 @@ describe('the row budget', () => {
 		})
 	})
 
+	it('counts the row each connection reads past its page, returned or not (D-480)', async () => {
+		await serving({ maxRows: 10 }, async (url) => {
+			const refused = [
+				'The document reads more than 20 rows, the one past each page included. Nest fewer lists.',
+			]
+			// None returned; read: 1 user, 2 posts, 2 authors, 2 x 8 posts.
+			expect(messages(await post(url, unread(1, 7)))).toStrictEqual(refused)
+			// 1 + 2 + 2 + 2 x 7 = 19.
+			expect((await post(url, unread(1, 6))).errors).toBeUndefined()
+			// 1 + 1 + 1 + 18 = 21, under a page of no row.
+			expect(messages(await post(url, unread(0, 17)))).toStrictEqual(refused)
+			const master = await post(url, unread(1, 7), undefined, asMaster)
+			expect(master.errors).toBeUndefined()
+		})
+	})
+
 	it('counts a nested totalCount as the root one, take rows at least', async () => {
 		await serving({ maxRows: 150 }, async (url) => {
 			const counted = `{ users(first: 3) { edges { node { posts(first: 1) { totalCount } } } } }`
@@ -455,11 +515,15 @@ describe('the row budget', () => {
 			])
 		})
 	})
-})
 
-/** `count` aliases of `field`, a post's title by default. */
-const aliased = (count: number, field = 'title') =>
-	Array.from({ length: count }, (_, i) => `a${i}: ${field}`).join(' ')
+	it('reads no row past a list, with pagination: list', async () => {
+		await serving({ pagination: 'list', maxRows: 5 }, async (url) => {
+			// 5 rows; a connection of each would read 2 + 4 + 4 + 8 + 8.
+			const deep = `{ users(take: 1) { posts(take: 1) { author { posts(take: 1) { author { name } } } } } }`
+			expect((await post(url, deep)).errors).toBeUndefined()
+		})
+	})
+})
 
 describe('the value budget (D-349)', () => {
 	it('refuses more than 50 values a row of maxRows, unless Master asks', async () => {
@@ -473,6 +537,18 @@ describe('the value budget (D-349)', () => {
 			])
 			const master = await post(url, more, undefined, asMaster)
 			expect(master.errors).toBeUndefined()
+		})
+	})
+
+	it('counts a field under a page of no row as one value', async () => {
+		await serving({ maxRows: 2 }, async (url) => {
+			// posts, edges, node and 97 titles.
+			const most = `{ posts(first: 0) { edges { node { ${aliased(97)} } } } }`
+			expect((await post(url, most)).errors).toBeUndefined()
+			const more = `{ posts(first: 0) { edges { node { ${aliased(98)} } } } }`
+			expect(messages(await post(url, more))).toStrictEqual([
+				'The document returns more than 100 values. Select fewer fields, aliases or rows.',
+			])
 		})
 	})
 

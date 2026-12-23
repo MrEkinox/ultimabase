@@ -131,6 +131,6 @@ export function addresses(
 			.flatMap((each) => each.split(','))
 			.map((entry) => entry.trim().replace(withPort, '$1$2'))
 		const entry = entries.at(-proxies) ?? ''
-		return entries.length < proxies || isIP(entry) === 0 ? connection : entry
+		return isIP(entry) === 0 ? connection : entry
 	}
 }

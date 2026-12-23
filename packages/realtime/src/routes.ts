@@ -5,7 +5,7 @@ import type { LivePlan, Recorded } from 'ultimabase/internal'
 import { required } from 'ultimabase/internal'
 import type { Fields } from './changes.ts'
 import type { Models, Reach, Step } from './reach.ts'
-import { isList, stepOf, stores, union } from './reach.ts'
+import { isList, named, stepOf, stores, union } from './reach.ts'
 import { judgedOf } from './stale.ts'
 
 /** The ids a read's rows must lead to, along `path`, by `key` there. */
@@ -171,9 +171,6 @@ export function interestOfRead(models: Models, read: Recorded): Interest {
 		routes: [{ steps: [], model, fields }, ...further],
 	}
 }
-
-const named = (steps: readonly Step[]): string =>
-	steps.map(({ relation }) => relation).join('.')
 
 /** Its routes, one for each place they lead to. */
 function merged(routes: readonly Route[]): ReadonlyMap<string, Route> {

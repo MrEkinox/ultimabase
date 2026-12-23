@@ -650,6 +650,25 @@ describe('revoking', () => {
 			expect((await callerOf(url, bearer(signed.token))).status).toBe(401)
 		}
 	})
+
+	it('refuses a user in the trash or unknown, whose sessions it cannot end (D-498)', async () => {
+		const { url, ada } = await server()
+		// Signed out already, there is nothing to end.
+		await User.revokeSessions({ id: ada.id }, M)
+		const { token } = await signIn(url, ada.id)
+		trashed.add(ada.id)
+		for (const id of [ada.id, 'nobody']) {
+			await expect(User.revokeSessions({ id }, M)).rejects.toMatchObject({
+				code: 'NOT_FOUND',
+				message: `User ${id} does not exist.`,
+			})
+		}
+		// Once restored, the session the refusal told of is still open.
+		trashed.clear()
+		expect((await callerOf(url, bearer(token))).status).toBe(200)
+		await User.revokeSessions({ id: ada.id }, M)
+		expect((await callerOf(url, bearer(token))).status).toBe(401)
+	})
 })
 
 describe('linked accounts', () => {

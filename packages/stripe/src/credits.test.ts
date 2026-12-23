@@ -139,6 +139,26 @@ describe('a gem pack', () => {
 		])
 	})
 
+	it('follows the refund of a product the catalog no longer holds', async () => {
+		const { ada, payments } = await bought(2)
+		const [first = '', second = ''] = payments
+		for (const id of payments) {
+			const payment = fake.payments.get(id)
+			if (payment === undefined) throw new Error('No payment.')
+			fake.payments.set(id, { ...payment, product: 'retiredPack' })
+		}
+		fake.refund(first)
+		fake.refund(second, 1_00)
+		await delivered()
+		expect(await gemsOf(ada)).toBe(500)
+		expect(
+			await Purchase.findMany({ orderBy: { paidAt: 'asc' } }, M),
+		).toMatchObject([
+			{ product: 'gemPack', refunded: 4_90, status: 'refunded' },
+			{ product: 'gemPack', refunded: 1_00, status: 'paid' },
+		])
+	})
+
 	it('takes back what is left of a lost dispute’s gems', async () => {
 		const { ada, payments } = await bought()
 		await stripe.spend(ada, gems(200), { reason: 'boost' })
@@ -201,7 +221,7 @@ describe('a subscription', () => {
 		fake.renew(id)
 		await delivered()
 		expect(await gemsOf(ada)).toBe(100)
-		// A period paid 40 days ago, read now, as when gives came later.
+		// A period paid 40 days ago, first read now.
 		const bob = await User.create({ data: { email: 'bob@example.com' } }, M)
 		vi.useFakeTimers({ toFake: ['Date'], now: Date.now() - 40 * day })
 		const url = await stripe.checkout({
@@ -210,11 +230,46 @@ describe('a subscription', () => {
 			...urls,
 			price: 'monthly',
 		})
+		vi.setSystemTime(Date.now() + 60_000)
 		fake.pay(url)
 		vi.useRealTimers()
+		lines.length = 0
 		await stripe.syncCheckout(url.split('/').at(-1) ?? '', bob)
 		await delivered()
 		expect(await gemsOf(bob)).toBeUndefined()
+		// Said once, at the first sync, for what a grant can give back (D-504).
+		expect(lines).toMatchObject([
+			{
+				level: 'error',
+				message:
+					'A Stripe invoice was read after the period it paid ended: its payer gets no credits for it.',
+				details: { invoice: lastInvoice(), payer: bob.id },
+			},
+		])
+	})
+
+	it('says nothing of an ended period it gave, knew, or saw refunded', async () => {
+		const { ada, id } = await subscribed({})
+		const invoice = fake.invoices.get(lastInvoice())
+		if (invoice === undefined) throw new Error('No invoice was paid.')
+		const add = (changes: Partial<typeof invoice>) => {
+			const one = { ...invoice, ...changes }
+			fake.invoices.set(one.id, one)
+		}
+		const now = Date.now()
+		// Given by the last sync, though Stripe's clock runs ahead.
+		add({ paidAt: new Date(now + 5_000) })
+		// Paid before the last sync, as when `gives` came later.
+		add({ id: 'in_known', paidAt: new Date(now - day) })
+		const refunded = invoice.amount
+		add({ id: 'in_refunded', paidAt: new Date(now + day), refunded })
+		lines.length = 0
+		vi.useFakeTimers({ toFake: ['Date'], now: now + 40 * day })
+		fake.update(id, {})
+		await delivered()
+		vi.useRealTimers()
+		expect(await gemsOf(ada)).toBe(100)
+		expect(lines).toStrictEqual([])
 	})
 
 	it('takes back a refunded or lost period’s gems, even after it ended', async () => {
@@ -293,7 +348,7 @@ describe('stripe.spend', () => {
 })
 
 describe('stripe.grant and stripe.spend', () => {
-	it('update the balance without reading it first (D-424)', async () => {
+	it('send one statement per row they write, and one lock (D-424)', async () => {
 		const { ada } = await bought()
 		const reason = { reason: 'boost' }
 		const granted = await test.queries(() => stripe.grant(ada, gems(5), reason))
@@ -302,9 +357,23 @@ describe('stripe.grant and stripe.spend', () => {
 		expect(granted).toEqual(['write Balance', 'write CreditHistory'])
 		// The lock of the balance, its decrement, its history.
 		expect(spent).toEqual([
-			'write Balance',
+			'find Balance',
 			'write Balance',
 			'write CreditHistory',
 		])
+	})
+})
+
+describe('a payer’s delete', () => {
+	it('asks once to close its customer, however long its history', async () => {
+		const { ada } = await bought()
+		for (const reason of ['daily', 'support', 'daily']) {
+			await stripe.grant(ada, gems(1), { reason })
+		}
+		const where = { id: ada.id }
+		const asked = await test.queries(() => User.delete({ where }, M))
+		// Its purchase and its balance ask, not each move of its history.
+		const written = asked.filter((query) => query === 'write JobsRun')
+		expect(written).toHaveLength(2)
 	})
 })

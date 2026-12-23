@@ -4,6 +4,7 @@
 // `*Commit` hooks once it commits (D-71, D-88). The row a write decides from
 // is locked; a write that loads none answers from the rows it changed (D-99,
 // D-104).
+import { append } from './append.ts'
 import type { Access } from './access.ts'
 import { recordOf } from './access.ts'
 import type { Check, Filter, Lock, Nested, Row } from './adapter.ts'
@@ -13,9 +14,7 @@ import { PublicError } from './errors.ts'
 import type { Event } from './hooks.ts'
 import { redirectOf, rereads, runHook, settle, settles } from './hooks.ts'
 import type { Context } from './query-context.ts'
-import { first, given, hiddenBy, picked } from './query-context.ts'
-import { project } from './query-project.ts'
-import { computeVirtuals } from './virtual-read.ts'
+import { first, given, picked } from './query-context.ts'
 import type { Shape } from './query-args.ts'
 import { oneKeys, plan } from './query-args.ts'
 import type { Operations } from './number-update.ts'
@@ -25,7 +24,7 @@ import { createPlan, updatePlan } from './query-write.ts'
 import { planned } from './scope.ts'
 import type { Commit, Store } from './transaction.ts'
 import type { Draft } from './write-data.ts'
-import { prepared, readData } from './write-data.ts'
+import { prepared, readSent } from './write-data.ts'
 import type { Checked, Plan } from './write-plan.ts'
 import { updated } from './write-plan.ts'
 import { uuidv7 } from './uuid.ts'
@@ -81,12 +80,12 @@ async function written(
 	const { model, scope } = context
 	const writing = writingOf(scope, store, events, checks)
 	// The rows it creates, after the row written, before the rows it moves.
-	events.push(...steps.events)
+	append(events, steps.events)
 	await steps.check(writing)
 	const changes = await steps.changes(writing)
 	const ruled = rowChecks(scope.access, changes)
 	const within = await withinChecks(context.models, store, changes, events)
-	checks.push(...ruled.before, ...within)
+	append(checks, [...ruled.before, ...within])
 	const read = { model: model.name, ...at.read, where: at.where }
 	const again = rereads(events)
 	// A hook gets the row as stored: the write returns it (D-423).
@@ -113,7 +112,7 @@ async function written(
 	const { include, count } = at.read
 	const stale = include || count || changedSince(stamp, model)
 	const result = again && stale ? await store.find(read) : rows
-	return first(context, store, result, at.shape, scope.access)
+	return first(context, store, result, at.shape)
 }
 
 /** Creates the row of `draft` as the rules allow. */
@@ -152,10 +151,10 @@ export async function create(
 	commits: Commit[],
 	args: unknown,
 ): Promise<unknown> {
-	const { models, model } = context
+	const { model } = context
 	const found = given(args, model.name, ['data', ...oneKeys], ['data'])
 	const at = await returned(context, found)
-	const draft = readData(models, model, found.get('data'), true)
+	const draft = readSent(context, found.get('data'), true)
 	return creating(context, store, commits, draft, at)
 }
 
@@ -284,7 +283,7 @@ export async function update(
 	commits: Commit[],
 	args: unknown,
 ): Promise<unknown> {
-	const { models, model } = context
+	const { model } = context
 	const found = given(
 		args,
 		model.name,
@@ -293,7 +292,7 @@ export async function update(
 	)
 	const { read, shape } = await returned(context, found)
 	// The data's shape is checked whether or not the row is found.
-	const draft = readData(models, model, found.get('data'), false)
+	const draft = readSent(context, found.get('data'), false)
 	const operations = operationsOf(model, draft)
 	const { targetOnly, where } = await targets(context, found, 'update', store)
 	const by = unloadedBy(model, found.get('where'), targetOnly, draft)
@@ -341,7 +340,6 @@ export async function remove(
 		return rows[0]
 	}
 	const reach = cascadeWhere(models, model, where)
-	const hidden = hiddenBy(scope.access)
 	const by = { by: unique }
 	const allows = (access: Access) => access.allowsUnloaded(model, 'delete', by)
 	if (
@@ -349,18 +347,12 @@ export async function remove(
 		(scope.access === undefined || allows(scope.access))
 	) {
 		const kept = await shaped(where, 'delete')
-		const computed = await computeVirtuals(
-			context,
-			store,
-			kept === undefined ? [] : [kept],
-			shape,
-			hidden,
-		)
+		const shown = kept && (await first(context, store, [kept], shape))
 		// Nothing needs the stored row: a check stands for its read, and the
 		// write returns it as its delete removed it (D-102, D-104, D-342).
 		const check: Check = { model: model.name, where, count: 1, lock: 'delete' }
 		const checks: Checked[] = [{ check, message: missing(model.name) }]
-		checks.push(...reach.checks, ...rowChecks(scope.access).before)
+		append(checks, [...reach.checks, ...rowChecks(scope.access).before])
 		const rows = await guarded(
 			store.last({
 				checks: checks.map((each) => each.check),
@@ -373,28 +365,24 @@ export async function remove(
 		// Another transaction removed it meanwhile (D-104).
 		if (rows.length === 0)
 			throw new PublicError('NOT_FOUND', missing(model.name))
-		return project(kept ?? rows[0], shape, hidden, computed)
+		return shown ?? first(context, store, rows, shape)
 	}
 	const row = await target(context, store, where, 'delete')
 	scope.access?.allow(model, 'delete', { record: row })
 	const redirected = redirectOf(model) !== undefined
 	// A redirected row stays: it is read as the redirect left it (D-89).
 	const kept = redirected ? undefined : await shaped(byId(row.id), undefined)
-	const before = redirected
+	const shown = redirected
 		? undefined
-		: await computeVirtuals(context, store, [kept ?? row], shape, hidden)
+		: await first(context, store, [kept ?? row], shape)
 	await deleted(context, store, commits, [row])
+	if (!redirected) return shown
 	// The row as the redirect left it, or as it was once gone (D-89).
-	const [left] = redirected
-		? await store.find({
-				model: model.name,
-				...read,
-				where: byId(row.id),
-				take: 1,
-			})
-		: [kept]
-	const result = left ?? row
-	const computed =
-		before ?? (await computeVirtuals(context, store, [result], shape, hidden))
-	return project(result, shape, hidden, computed)
+	const left = await store.find({
+		model: model.name,
+		...read,
+		where: byId(row.id),
+		take: 1,
+	})
+	return first(context, store, left.length > 0 ? left : [row], shape)
 }

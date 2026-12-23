@@ -95,6 +95,83 @@ describe('defineModel', () => {
 		)
 	})
 
+	it.each([
+		['string', { uniqe: true }, 'uniqe, only search, list, size, unique,'],
+		['number', { precision: 2 }, 'precision, only integer, list,'],
+		['decimal', { precision: 4, scale: 2, size: {} }, 'size, only precision,'],
+		['boolean', { integer: true }, 'integer, only unique, optional,'],
+		['dateTime', { size: { max: 2 } }, 'size, only unique, optional,'],
+		['json', { unique: true }, 'unique, only optional, default, validate,'],
+	])('refuses an option f.%s does not take (D-495)', (kind, options, rest) => {
+		const start = (given: object) => () =>
+			untyped({
+				name: 'Note',
+				fields: (f: { [kind: string]: (options: object) => object }) => ({
+					text: f[kind]?.(given),
+				}),
+			})
+		const message = `Note.text: f.${kind} takes no ${rest}`
+		expect(start(options)).toThrow(message)
+		expect(start(options)).toThrow(Refused)
+	})
+
+	it.each(['boolean', 'number', 'dateTime'])(
+		'refuses to ignore the case of an f.%s',
+		(kind) => {
+			expect(() =>
+				untyped({
+					name: 'Note',
+					fields: (f: { [kind: string]: (options: object) => object }) => ({
+						it: f[kind]?.({ unique: 'insensitive' }),
+					}),
+				}),
+			).toThrow("Note.it: unique: 'insensitive' takes a string field.")
+		},
+	)
+
+	it.each([
+		['enumOf', { onDelete: 'cascade' }, 'onDelete, only list, size,'],
+		['one', { onDelte: 'cascade' }, 'onDelte, only from, inverse, within,'],
+		['many', { inverse: 'a', max: 3 }, 'max, only inverse, from, within,'],
+		['exists', { from: 'a', field: 'b' }, 'field, only from, readRule,'],
+		['count', { from: 'a', field: 'b' }, 'field, only distinct, from,'],
+		['max', { from: 'a', distinct: ['b'] }, 'distinct, only field, from,'],
+		['virtual', { need: ['id'] }, 'need, only input, needs, lazy,'],
+	])('refuses an option f.%s does not take', (kind, options, rest) => {
+		const first = kind === 'enumOf' ? ['draft'] : () => null
+		expect(() =>
+			untyped({
+				name: 'Note',
+				fields: (f: {
+					[kind: string]: (first: unknown, options: object) => object
+				}) => ({ it: f[kind]?.(first, options) }),
+			}),
+		).toThrow(`Note.it: f.${kind} takes no ${rest}`)
+	})
+
+	it('takes an option left undefined, whatever its name', () => {
+		expect(() =>
+			untyped({
+				name: 'Note',
+				fields: (f: { string: (options: object) => object }) => ({
+					text: f.string({ uniqe: undefined }),
+				}),
+			}),
+		).not.toThrow()
+	})
+
+	it('refuses a key an index does not take (D-495)', () => {
+		expect(() =>
+			untyped({
+				name: 'Note',
+				fields: (f: { string: () => object }) => ({ text: f.string() }),
+				indexes: [{ fields: ['text'], uniqe: true }],
+			}),
+		).toThrow(
+			'Note: an index takes no uniqe, only fields, unique, contains, mode, where, nulls.',
+		)
+	})
+
 	it('refuses a definition that names its fault, and errs otherwise (D-119)', () => {
 		expect(() =>
 			untyped({ name: 'Note', dbName: 3, fields: () => ({}) }),
@@ -278,6 +355,27 @@ describe('schema resolution (D-37)', () => {
 				{ name: 'writer', dbName: 'by', onDelete: 'cascade' },
 			],
 		})
+	})
+
+	it('refuses a default its own field refuses', () => {
+		expect(() =>
+			resolve([
+				defineModel({
+					name: 'Bad',
+					fields: (f) => ({ pages: f.number({ integer: true, default: 1.5 }) }),
+				}),
+			]),
+		).toThrow('Bad.pages: its default is refused. Expected a whole number')
+		expect(() =>
+			resolve([
+				defineModel({
+					name: 'Bad',
+					fields: (f) => ({
+						tags: f.string({ list: true, default: ['a', ''] }),
+					}),
+				}),
+			]),
+		).toThrow('Bad.tags: its default is refused. Expected a list of')
 	})
 
 	it('keeps a default that is a value, which rows take when the field is added (D-105)', () => {

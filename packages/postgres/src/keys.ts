@@ -61,6 +61,10 @@ export function aggregated(
 		const index = operation === 'first' ? sql`1` : sql`count(*)`
 		return sql`(array_agg(${column} order by ${within ?? sql`1`}))[${index}]`
 	}
+	// As it is read, so that a filter compares the number shown.
+	if (operation === 'avg' || (operation === 'sum' && kind !== 'decimal')) {
+		return sql`cast(${sql.raw(operation)}(${column}) as float8)`
+	}
 	const text = kind === 'id' && (operation === 'min' || operation === 'max')
 	const value = sql`${sql.raw(operation)}(${text ? sql`cast(${column} as text)` : column})`
 	return text ? sql`cast(${value} as uuid)` : value

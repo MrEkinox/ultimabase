@@ -1,9 +1,20 @@
 // `memory()`: the in-memory adapter, for tests and examples (D-02). A write
 // changes the rows in place and puts them back if it fails, so a failed write
 // changes nothing; a transaction changes copies of the tables it writes, and
-// holds the write lock until it ends (D-305).
-import type { Adapter, Changed, Feed, Schema, Transaction } from './adapter.ts'
+// holds the write lock until it ends (D-305), but for what `apart` sends
+// (D-484).
+import type {
+	Adapter,
+	Change,
+	Changed,
+	Feed,
+	Row,
+	Schema,
+	Transaction,
+	Write,
+} from './adapter.ts'
 import { feedFields, feedIds } from './adapter.ts'
+import { aside } from './aside.ts'
 import { Draft } from './memory-draft.ts'
 import type { Fields, Store, StoredRow } from './memory-read.ts'
 import { layer } from './memory-journal.ts'
@@ -92,6 +103,8 @@ export function memory(): Adapter {
 	let store: Store = { tables: new Map(), joins: new Map() }
 	let lock: Promise<void> = Promise.resolve()
 	let feed: Feed | undefined
+	/** The open transaction's layers, its savepoints' last. */
+	let holding: Store[] | undefined
 
 	// After the commit, as a database's notifications come.
 	const deliver = (changes: readonly Changed[]): void => {
@@ -112,6 +125,30 @@ export function memory(): Adapter {
 		await previous
 		return resolve
 	}
+	/**
+	 * Writes in the store while a transaction is open, and in its layers, which
+	 * its commit makes the store (D-484). The last layer goes first: each shares
+	 * the tables it has not changed with the one before it.
+	 */
+	const besides = (write: Write, layers: readonly Store[]): Row[] => {
+		const done: Draft[] = []
+		try {
+			for (const each of layers.toReversed()) {
+				const writing = draft(each)
+				writing.write({ changes: write.changes })
+				done.push(writing)
+			}
+			const writing = draft(store)
+			const rows = writing.write(write)
+			deliver(writing.changed)
+			return rows
+		} catch (error) {
+			for (const each of done) each.journal.undo()
+			throw error
+		}
+	}
+	/** Whether this query must not wait for the open transaction. */
+	const isAside = () => aside.getStore() === true && holding !== undefined
 
 	return {
 		start: async (started, _logger, given) => {
@@ -150,6 +187,10 @@ export function memory(): Adapter {
 		},
 		...readsOf(() => draft(store)),
 		write: async (write) => {
+			if (isAside()) {
+				await Promise.resolve()
+				return besides(write, holding ?? [])
+			}
 			const release = await acquire()
 			try {
 				const writing = draft(store)
@@ -161,16 +202,24 @@ export function memory(): Adapter {
 			}
 		},
 		begin: async (): Promise<Transaction> => {
-			const release = await acquire()
-			let next = layer(store)
+			// Apart from the open one, it writes in the store when it commits.
+			const apart = isAside()
+			const release = apart ? () => undefined : await acquire()
+			const layers = [layer(store)]
+			if (!apart) holding = layers
 			const changed: Changed[] = []
+			const changes: Change[] = []
 			let open = true
 			const active = (): Draft => {
-				if (!open) throw new Error('The transaction has ended.')
-				return draft(next)
+				const last = layers.at(-1)
+				if (!open || last === undefined) {
+					throw new Error('The transaction has ended.')
+				}
+				return draft(last)
 			}
 			const end = (): void => {
 				open = false
+				if (!apart) holding = undefined
 				release()
 			}
 			return {
@@ -181,31 +230,40 @@ export function memory(): Adapter {
 					const writing = active()
 					const rows = writing.write(write)
 					for (const each of writing.changed) changed.push(each)
+					if (apart) for (const each of write.changes) changes.push(each)
 					return rows
 				},
 				// A layer over the transaction's tables, kept or dropped (D-417).
 				savepoint: async (run) => {
 					active()
-					const saved = next
-					const mark = changed.length
-					next = layer(saved)
+					const at = layers.length
+					const [saved = store] = layers.slice(-1)
+					const marks = [changed.length, changes.length] as const
+					const next = layer(saved)
+					layers.push(next)
 					try {
 						const result = await run()
 						const copied = [...(saved.copied ?? []), ...(next.copied ?? [])]
-						next = { ...next, copied: new Set(copied) }
+						layers.splice(at - 1, 2, { ...next, copied: new Set(copied) })
 						return result
 					} catch (error) {
-						next = saved
-						changed.length = mark
+						layers.length = at
+						;[changed.length, changes.length] = marks
 						throw error
 					}
 				},
 				commit: async () => {
 					active()
-					// Now the store, changed in place by the writes after it.
-					store = { tables: next.tables, joins: next.joins }
-					end()
-					deliver(changed)
+					if (apart) {
+						besides({ changes }, holding ?? [])
+						end()
+					} else {
+						// Now the store, changed in place by the writes after it.
+						const [{ tables, joins } = store] = layers
+						store = { tables, joins }
+						end()
+						deliver(changed)
+					}
 					await Promise.resolve()
 				},
 				rollback: async () => {

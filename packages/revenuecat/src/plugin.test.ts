@@ -32,7 +32,7 @@ async function started(
 		database: memory(),
 		models,
 		plugins: [
-			httpPlugin(),
+			httpPlugin({ port: 0 }),
 			jobsPlugin({ jobs: [] }),
 			revenueCatPlugin({
 				projectId: fake.projectId,

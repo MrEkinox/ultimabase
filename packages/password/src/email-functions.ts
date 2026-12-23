@@ -87,8 +87,9 @@ export function emailFunctions(
 			// A taken email is told, as at sign-up, and as often (D-353).
 			if (client !== undefined)
 				await requestLimited('emailChange', client.address)
-			await checkCurrent(id, input.currentPassword, attemptOf(id, client))
-			await requestChange(stateOf(), mail, id, input.newEmail)
+			const attempt = attemptOf(id, client)
+			const stamp = await checkCurrent(id, input.currentPassword, attempt)
+			await requestChange(stateOf(), mail, id, input.newEmail, stamp)
 			return true
 		}),
 	}).with({ access: allow.public })

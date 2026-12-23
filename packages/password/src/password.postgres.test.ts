@@ -69,6 +69,38 @@ for (const url of urls) {
 		}
 	})
 
+	it(`counts the failures of a serializable transaction that rolls back on ${new URL(url).host}`, async () => {
+		const running = await started(undefined, database(url))
+		try {
+			const { id } = await User.signUp({ ...ada, data: { name: 'Ada' } })
+			const codes: unknown[] = []
+			const rolledBack = transaction(
+				async () => {
+					// It sees nothing committed after this read.
+					await User.count({}, M)
+					for (let tried = 0; tried < 11; tried += 1) {
+						await User.checkPassword(
+							{ id, password: 'wrong password' },
+							M,
+						).catch((error: unknown) =>
+							codes.push(Reflect.get(Object(error), 'code')),
+						)
+					}
+					throw new Error('A later step failed.')
+				},
+				{ isolation: 'serializable' },
+			)
+			await expect(rolledBack).rejects.toThrow('A later step failed.')
+			expect(codes.slice(9)).toEqual([
+				'INVALID_CREDENTIALS',
+				'TOO_MANY_ATTEMPTS',
+			])
+			expect(await PasswordAttempt.count({}, M)).toBe(10)
+		} finally {
+			await running.app.stop()
+		}
+	})
+
 	it(`resets a password on ${new URL(url).host}`, async () => {
 		const outbox: Email[] = []
 		const sendEmail = async (email: Email) => {
@@ -91,19 +123,19 @@ for (const url of urls) {
 				)
 			// Each email goes before the next request: requests at once replace
 			// each other's token in any order, and the last email held a gone one.
-			for (const sent of [2, 3, 3, 3]) {
+			for (const sent of [2, 3, 4, 4]) {
 				await request()
 				await vi.waitFor(() => {
 					expect(outbox).toHaveLength(sent)
 				})
 			}
 			await vi.waitFor(async () => {
-				expect(outbox).toHaveLength(3)
+				expect(outbox).toHaveLength(4)
 				expect(
 					await PasswordRequest.count({ where: { kind: 'email' } }, M),
-				).toBe(3)
+				).toBe(1)
 			})
-			// Sign-up's verification email counts among the three.
+			// Sign-up's verification email is not one of the three (D-502).
 			expect(await PasswordToken.count({}, M)).toBe(2)
 			const reset = async (token: string) =>
 				graphqlOf(
@@ -135,11 +167,10 @@ for (const url of urls) {
 			vi.spyOn(Date, 'now').mockReturnValue(now + 60 * 60 * 1000)
 			await request()
 			await vi.waitFor(() => {
-				expect(outbox).toHaveLength(5)
+				expect(outbox).toHaveLength(6)
 			})
-			expect(await PasswordRequest.count({ where: { kind: 'email' } }, M)).toBe(
-				1,
-			)
+			const where = { subject: user?.id ?? '' }
+			expect(await PasswordRequest.count({ where }, M)).toBe(1)
 		} finally {
 			vi.restoreAllMocks()
 			await running.app.stop()

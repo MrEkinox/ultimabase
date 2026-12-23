@@ -2,64 +2,37 @@
 // relations below, its virtuals as the read computed them (D-151), without
 // the fields the caller's read rules hide (D-44).
 import type { Shape } from './query-args.ts'
-import type { ModelInfo } from './schema.ts'
 import { folded } from './one-of-read.ts'
 import { concealed } from './one-sided.ts'
 import { isCount } from './count-view.ts'
 import { isObject } from './query-where.ts'
 
-/** The fields of a row its field read rules hide (D-44). */
-export type Hidden = (
-	model: ModelInfo,
-	row: { readonly [field: string]: unknown },
-	fields: Iterable<string>,
-) => ReadonlySet<string>
-
-/** The values of each row's virtuals, as a read computed them (D-151). */
-export type Computed = WeakMap<object, Map<string, unknown>>
-
-const nothing: ReadonlySet<string> = new Set()
-
-/** The virtuals of `shape` a field read rule hides, its own or a need's. */
-export function unseenVirtuals(
-	shape: Shape,
-	row: { readonly [field: string]: unknown },
-	hidden: Hidden | undefined,
-): ReadonlySet<string> {
-	if (hidden === undefined) return nothing
-	const names: string[] = []
-	for (const { info } of shape.virtuals.values()) {
-		names.push(info.name, ...info.needs)
-	}
-	const unseen = hidden(shape.model, row, names)
-	if (unseen.size === 0) return nothing
-	const hiding = new Set<string>()
-	for (const { info } of shape.virtuals.values()) {
-		if ([info.name, ...info.needs].some((name) => unseen.has(name))) {
-			hiding.add(info.name)
-		}
-	}
-	return hiding
+/** What a row needs beside its columns to be shown. */
+export type Shown = {
+	/** The names of the shape's `ruled` the read rules hide (D-44). */
+	readonly unseen: ReadonlySet<string>
+	/** The values of the virtuals the caller sees, as the read computed them. */
+	readonly values: Map<string, unknown>
 }
 
+/** Each shape's rows, for the shapes with a read rule or a virtual. */
+export type Reading = ReadonlyMap<Shape, ReadonlyMap<object, Shown>>
+
+/** Whether a shape's own rows are shown through a `Reading`. */
+export const reads = (shape: Shape): boolean =>
+	shape.ruled.length > 0 || shape.virtuals.size > 0
+
 /** A row as the query returns it, through the shape, without hidden fields. */
-export function project(
-	row: unknown,
-	shape: Shape,
-	hidden?: Hidden,
-	computed?: Computed,
-): unknown {
+export function project(row: unknown, shape: Shape, reading: Reading): unknown {
 	if (Array.isArray(row)) {
-		return row.map((item: unknown) => project(item, shape, hidden, computed))
+		return row.map((item: unknown) => project(item, shape, reading))
 	}
 	if (!isObject(row)) return null
-	const names = [
-		...shape.fields,
-		...shape.relations.keys(),
-		...shape.oneOfs.keys(),
-		...shape.counts,
-	]
-	const unseen = hidden?.(shape.model, row, names)
+	const shown = reading.get(shape)?.get(row)
+	if (shown === undefined && reads(shape)) {
+		throw new Error(`A row of ${shape.model.name} skipped its read rules.`)
+	}
+	const unseen = shown?.unseen
 	const result: { [field: string]: unknown } = {}
 	for (const field of shape.fields) {
 		if (!unseen?.has(field)) result[field] = row[field] ?? null
@@ -73,21 +46,18 @@ export function project(
 		result[name] =
 			field?.kind === 'many' && field.exists
 				? Array.isArray(rows) && rows.length > 0
-				: project(rows, nested, hidden, computed)
+				: project(rows, nested, reading)
 	}
-	for (const [name, shown] of shape.oneOfs) {
+	for (const [name, kinds] of shape.oneOfs) {
 		const info = shape.model.oneOfs.get(name)
 		if (unseen?.has(name) || info === undefined) continue
-		result[name] = folded(info, shown, row, (field, target) => {
+		result[name] = folded(info, kinds, row, (field, target) => {
 			const nested = shape.relations.get(field)
-			return nested && project(target, nested, hidden, computed)
+			return nested && project(target, nested, reading)
 		})
 	}
-	const values = computed?.get(row)
-	const unseenVirtual =
-		shape.virtuals.size > 0 ? unseenVirtuals(shape, row, hidden) : nothing
 	for (const name of shape.virtuals.keys()) {
-		if (!unseenVirtual.has(name)) result[name] = values?.get(name) ?? null
+		if (shown?.values.has(name)) result[name] = shown.values.get(name) ?? null
 	}
 	if (shape.counts.length > 0) {
 		const counts: { readonly [name: string]: unknown } = isObject(row['_count'])

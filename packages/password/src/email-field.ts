@@ -1,14 +1,11 @@
 // The user's `email` (D-162): the password account's subject, which
 // password's hooks keep in step with the field, whichever path writes it.
 import type { Caller } from 'ultimabase'
-import { isMaster, master, PublicError } from 'ultimabase'
+import { isMaster, PublicError } from 'ultimabase'
 import type { State } from './core.ts'
-import { method, passwordSet } from './core.ts'
+import { endLinks, method, passwordSet } from './core.ts'
 import { deliver, later } from './email-flows.ts'
 import { emailOf, valid } from './input.ts'
-import { PasswordToken } from './tokens.ts'
-
-const M = { as: master }
 
 type Emailed = { readonly id: string; readonly email: string | null }
 type Draft = {
@@ -78,9 +75,7 @@ export async function updated(
 	if (subject === record.email) return
 	if (subject !== undefined) await auth.unlinkAccount(record.id, method)
 	await auth.linkAccount(record.id, method, record.email)
-	const user = { is: { id: record.id } }
-	const where = { user, kind: { in: ['reset', 'verify'] } }
-	await PasswordToken.deleteMany({ where }, M)
+	await endLinks(record.id, ['reset', 'verify'])
 }
 
 /**
@@ -96,8 +91,12 @@ export async function committed(
 	const { sendEmail, auth } = state
 	const { id: userId, passwordSetAt } = record
 	const set = passwordSetAt !== null && passwordSet(userId, passwordSetAt)
-	// Again once the new stamp is visible, in any transaction (see `signedIn`).
-	if (set) await auth.revokeSessions(userId)
+	// Again once the new stamp is visible, in any transaction (see `signedIn`
+	// and `stillCurrent`).
+	if (set) {
+		await auth.revokeSessions(userId)
+		await endLinks(userId, ['reset', 'emailChange'])
+	}
 	if (sendEmail === undefined) return
 	if (set) {
 		later(state, async () => {

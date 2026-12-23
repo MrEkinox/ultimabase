@@ -82,7 +82,7 @@ export async function answer(
 	return undefined
 }
 
-/** Sends `response` on the raw socket, then closes it. */
+/** Sends `response` on the raw socket, then closes it, whatever its client does. */
 async function send(socket: Duplex, response: Response): Promise<void> {
 	const body = Buffer.from(await response.arrayBuffer())
 	const headers = new Headers(response.headers)
@@ -93,7 +93,9 @@ async function send(socket: Duplex, response: Response): Promise<void> {
 		`HTTP/1.1 ${response.status} ${STATUS_CODES[response.status] ?? ''}`,
 	]
 	for (const [name, value] of headers) head.push(`${name}: ${value}`)
-	socket.end(Buffer.concat([Buffer.from(`${head.join('\r\n')}\r\n\r\n`), body]))
+	const sent = [Buffer.from(`${head.join('\r\n')}\r\n\r\n`), body]
+	// A client that keeps its side open would hold the socket for good.
+	socket.end(Buffer.concat(sent), () => socket.destroy())
 }
 
 /** Answers `status` with an error as D-72 sends it, then closes the socket. */

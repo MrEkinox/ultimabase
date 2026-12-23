@@ -84,10 +84,14 @@ export async function portal(args: PortalArgs): Promise<string | null> {
 	const { model } = await subscriptionModel(entry, args.payer)
 	const client = clientOf(entry)
 	const named = await namedOf(model, args.payer.id, args.subscription)
-	const live = (await client.subscriptions(args.payer.id)).filter(
-		(one) => isLive(one) && (named === undefined || one.id === named),
+	// One in billing retry gives no access: its payer fixes the card there.
+	const open = (await client.subscriptions(args.payer.id)).filter(
+		(one) =>
+			(isLive(one) || isRenewing(one)) &&
+			(named === undefined || one.id === named),
 	)
-	const [one, other] = live
+	const live = open.filter(isLive)
+	const [one, other] = live.length > 0 ? live : open
 	if (one === undefined) {
 		throw new PublicError('NOT_SUBSCRIBED', 'The payer has no subscription.')
 	}

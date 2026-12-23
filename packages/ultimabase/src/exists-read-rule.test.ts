@@ -188,7 +188,7 @@ describe('the start of a view with readRule', () => {
 			'Story.seen: readRule is an option of a view read as a value; a view returns rows.',
 		)
 		await expect(start('one')).rejects.toThrow(
-			'Story.seen is a view and takes no readRule.',
+			'Story.seen: f.one takes no readRule, only from,',
 		)
 	})
 })

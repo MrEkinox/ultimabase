@@ -15,7 +15,7 @@ import type { Caller, Row } from 'ultimabase'
 import { InvalidQuery, PublicError } from 'ultimabase'
 import type { Api, Args, Entry } from './entries.ts'
 import type { Read } from './fields.ts'
-import { defaultShape, defaultVirtuals, filterOf, readerOf } from './fields.ts'
+import { defaultShape, defaultVirtuals, readerOf } from './fields.ts'
 import { shaped } from './shapes.ts'
 import { bounded } from './limits.ts'
 import type { Live } from './streams.ts'
@@ -67,11 +67,12 @@ async function list(
 	const read = readerOf(api, caller.kind === 'master').list(entry, args, '')
 	// A count reads the rows it counts, however few the page returns.
 	const size = totalCount === true ? Math.max(read.size, entry.take) : read.size
-	bounded(api, caller, read.shape, size)
-	const { queries } = entry.exposed
 	const { relay } = read
+	bounded(api, caller, read.shape, size, size + (relay === undefined ? 0 : 1))
+	const { queries } = entry.exposed
+	const where = read.read['where']
 	const counting = () =>
-		queries.count(filterOf(api, entry, args['where'], 'where'), { as: caller })
+		queries.count(where === undefined ? {} : { where }, { as: caller })
 	// A count alone reads no row (D-226).
 	if (totalCount === true && relay !== undefined && readsNoRow(read)) {
 		const count = await counting()

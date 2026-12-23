@@ -55,12 +55,12 @@ it runs are spans under it:
 	../examples/sentry/src/app.test.ts#trace
 </include>
 
-| Work            | Span name                       | Op                     | Attributes                                                      |
-| --------------- | ------------------------------- | ---------------------- | --------------------------------------------------------------- |
-| a query         | `Post.findMany`                 | `ultimabase.operation` | `ultimabase.model`, `ultimabase.operation`, `ultimabase.caller` |
-| a hook          | `Post.beforeFind (soft-delete)` | `ultimabase.hook`      | `ultimabase.model`, `ultimabase.hook`, `ultimabase.plugin`      |
-| a virtual field | `Post.likedByMe`                | `ultimabase.virtual`   | `ultimabase.model`, `ultimabase.field`, `ultimabase.rows`       |
-| a function      | `countPosts`                    | `ultimabase.function`  | `ultimabase.function`, `ultimabase.caller`                      |
+| Work            | Span name                      | Op                     | Attributes                                                      |
+| --------------- | ------------------------------ | ---------------------- | --------------------------------------------------------------- |
+| a query         | `Post.findMany`                | `ultimabase.operation` | `ultimabase.model`, `ultimabase.operation`, `ultimabase.caller` |
+| a hook          | `Post.beforeFind (softDelete)` | `ultimabase.hook`      | `ultimabase.model`, `ultimabase.hook`, `ultimabase.plugin`      |
+| a virtual field | `Post.likedByMe`               | `ultimabase.virtual`   | `ultimabase.model`, `ultimabase.field`, `ultimabase.rows`       |
+| a function      | `countPosts`                   | `ultimabase.function`  | `ultimabase.function`, `ultimabase.caller`                      |
 
 - `ultimabase.caller` is `anonymous`, `master` or `user:<id>`; a hook's
   plugin is left out for the application's own hooks.
@@ -150,7 +150,7 @@ Takes no options.
 
 ### Warnings
 
-| Message                                                                                                      | When                                                                                 |
-| ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------ |
-| `Sentry is not initialized: call Sentry.init before the app starts.`                                         | At start, outside `NODE_ENV=test`; the plugin then does nothing.                     |
-| `Sentry’s spans of UltimaBase are flat: the application has two versions of @sentry/core; deduplicate them.` | At start: the spans are all under the request's, and the SQL is not under its query. |
+| Message                                                                                             | When                                                                                 |
+| --------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `Sentry is not initialized: call Sentry.init before the app starts.`                                | At start, outside `NODE_ENV=test`; the plugin then does nothing.                     |
+| `Sentry’s spans of UltimaBase are flat: @sentry/node <version> binds no store to tracing channels.` | At start: the spans are all under the request's, and the SQL is not under its query. |

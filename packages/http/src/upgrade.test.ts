@@ -268,6 +268,30 @@ describe('an upgrade', () => {
 	})
 })
 
+describe('a refused upgrade', () => {
+	it('is closed though its client keeps its side open', async () => {
+		const { app, url } = await started()
+		const client = connect({
+			port: Number(new URL(url).port),
+			host: 'localhost',
+			allowHalfOpen: true,
+		})
+		client.on('error', () => undefined)
+		client.write(
+			'GET /nope HTTP/1.1\r\nhost: localhost\r\nconnection: Upgrade\r\nupgrade: websocket\r\n\r\n',
+		)
+		client.resume()
+		await new Promise((done) => client.once('end', done))
+		// `stop` waits 10 seconds for a socket still open (D-106).
+		const stopped = app.stop().then(() => 'stopped')
+		const timedOut = new Promise((done) => setTimeout(done, 3000, 'late'))
+		const first = await Promise.race([stopped, timedOut])
+		client.destroy()
+		await stopped
+		expect(first).toBe('stopped')
+	})
+})
+
 describe('the gate', () => {
 	it('sends its response as it is, before the plugin sees the upgrade', async () => {
 		const gated: Request[] = []

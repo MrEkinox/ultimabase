@@ -47,7 +47,19 @@ const File = defineModel({
 	fields: (f) => ({ folder: f.one(() => Folder, { optional: true }) }),
 })
 
-const models = [Album, Shoot, Photo, Folder, File]
+const Rack = defineModel({
+	name: 'Rack',
+	fields: (f) => ({
+		items: f.many(() => Slot, { inverse: 'rack', size: { min: 1 } }),
+	}),
+})
+
+const Slot = defineModel({
+	name: 'Slot',
+	fields: (f) => ({ rack: f.one(() => Rack, { optional: true }) }),
+})
+
+const models = [Album, Shoot, Photo, Folder, File, Rack, Slot]
 
 const codeOf = async (write: Promise<unknown>): Promise<string> =>
 	write.then(
@@ -260,6 +272,20 @@ describe('a many with a size (D-242)', () => {
 			const cascaded = Shoot.delete({ where: { id: shoot.id } }, M)
 			expect(await codeOf(cascaded)).toBe('RELATION_SIZE')
 			expect(await sizes()).toEqual({ one: 1 })
+		})
+
+		it('refuses a disconnect that empties a parent', async () => {
+			const rack = await Rack.create({ data: { items: { create: [{}] } } }, M)
+			const disconnect = { rack: { disconnect: true } } as const
+			const [item] = await Slot.findMany({}, M)
+			const where = { id: item?.id ?? '' }
+			const taken = Slot.update({ where, data: disconnect }, M)
+			expect(await codeOf(taken)).toBe('RELATION_SIZE')
+			const { items } = await Rack.findUniqueOrThrow(
+				{ where: { id: rack.id }, include: { items: true } },
+				M,
+			)
+			expect(items).toHaveLength(1)
 		})
 
 		it('bounds a bulk write by max only', async () => {

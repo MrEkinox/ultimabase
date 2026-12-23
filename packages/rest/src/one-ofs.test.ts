@@ -84,7 +84,7 @@ let sky = ''
 let clip = ''
 beforeAll(async () => {
 	running = await started(
-		{ maxDepth: 3, maxRows: 1000 },
+		{ maxDepth: 3, maxRows: 1000, maxTake: 500 },
 		memory(),
 		[],
 		[Post, Photo, Comment, Note, Clip, Reel, Pin],
@@ -359,6 +359,20 @@ describe('a oneOf over REST', () => {
 		).toBe(200)
 	})
 
+	it('counts the row read past each page its kinds nest (D-480)', async () => {
+		const none = { comments: { first: 0 }, notes: { first: 0 } }
+		const target = { photo: { include: none } }
+		// Read: n + 1 comments, and for each its photo, 1 comment and 1 note.
+		const read = async (first: number) =>
+			get('/api/comments', { first, include: { target } })
+		expect(await read(500)).toStrictEqual(
+			refused(
+				'The request reads more than 2,000 rows, the one past each page included. Nest fewer lists.',
+			),
+		)
+		expect((await read(499)).status).toBe(200)
+	})
+
 	it('is described as GraphQL types it', async () => {
 		expect(await schemaOf('CommentTarget')).toStrictEqual({
 			type: 'object',
@@ -410,6 +424,14 @@ describe('a oneOf over REST', () => {
 
 	it('describes the writes of one kind', async () => {
 		const nested = await schemaOf('CommentTargetCreateNestedInput')
+		expect(await schemaOf('CommentTargetConnectInput')).toMatchObject({
+			properties: { post: { $ref: '#/components/schemas/ConnectInput' } },
+		})
+		expect(await schemaOf('ConnectInput')).toMatchObject({
+			properties: { id: { type: 'string' } },
+			required: ['id'],
+			additionalProperties: false,
+		})
 		expect(propertiesOf(nested)).toStrictEqual([
 			'connect',
 			'connectOrCreate',

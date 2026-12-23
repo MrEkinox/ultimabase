@@ -29,6 +29,8 @@ async function server(options: PasswordOptions = { sendEmail }) {
 	return { ...running, user, asAda }
 }
 
+const reset = async () => User.requestPasswordReset({ email: ada.email })
+
 const grace = async () => {
 	const user = await User.signUp({
 		email: 'grace@example.com',
@@ -103,6 +105,27 @@ describe('User.requestPasswordReset', () => {
 			User.requestPasswordReset({ email: ada.email }),
 		).rejects.toMatchObject({ code: 'TOO_MANY_ATTEMPTS' })
 		expect(outbox).toHaveLength(3)
+	})
+
+	it('leaves the user their verification and email-change emails, and the reverse (D-502)', async () => {
+		const { user } = await server()
+		const refused = { code: 'TOO_MANY_ATTEMPTS' }
+		for (let sent = 0; sent < 3; sent += 1) await reset()
+		await expect(reset()).rejects.toMatchObject(refused)
+		const verify = async () => User.sendVerificationEmail({ id: user.id }, M)
+		const change = async () =>
+			User.requestEmailChange({ id: user.id, newEmail: 'ada@new.example' }, M)
+		await verify()
+		await verify()
+		await change()
+		await expect(verify()).rejects.toMatchObject(refused)
+		await expect(change()).rejects.toMatchObject(refused)
+		expect(outbox).toHaveLength(6)
+		// A new hour: what the user asked leaves the resets alone too.
+		vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 60 * 60 * 1000)
+		for (let sent = 0; sent < 3; sent += 1) await verify()
+		await reset()
+		expect(outbox).toHaveLength(10)
 	})
 
 	it('rejects with the error sendEmail throws', async () => {

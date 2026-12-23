@@ -9,6 +9,9 @@ export type {
 } from './define.ts'
 export { ledgerDefiners } from './define.ts'
 export type { LedgerKind } from './fields.ts'
+export type { Deleted } from './guard.ts'
+export { goneWith } from './guard.ts'
+export { payersAmong } from './payers.ts'
 export type { FoundLedger } from './found.ts'
 export { findLedger, findLedgers } from './found.ts'
 export { checkKey, ownKeys, whereOf } from './keys.ts'
@@ -17,6 +20,7 @@ export {
 	grantAs,
 	heldLedger,
 	holdLedger,
+	movesOf,
 	settleCredits,
 	spendAs,
 	totals,

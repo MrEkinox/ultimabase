@@ -7,6 +7,7 @@ import { defineCreditHistory } from './billing.ts'
 import { revenueCat } from './calls.ts'
 import {
 	Balance,
+	gems,
 	M,
 	purchase,
 	Purchases,
@@ -26,7 +27,7 @@ const { app, fake } = revenueCatApp({}, [
 	Balance,
 	History,
 ])
-testApplication(app)
+const test = testApplication(app)
 
 const gemsOf = async (owner: { readonly id: string }) => {
 	const where = { owner: { is: { id: owner.id } }, credit: 'gems' }
@@ -53,5 +54,17 @@ describe('a ledger row', () => {
 		await revenueCat.sync(ada)
 		await User.delete({ where: { id: ada.id } }, M)
 		expect(await History.count({}, M)).toBe(0)
+	})
+
+	it('asks once to close its customer, however long the history', async () => {
+		const ada = await User.create({ data: { email: 'ada@example.com' } }, M)
+		for (const reason of ['daily', 'support', 'daily']) {
+			await revenueCat.grant(ada, gems(1), { reason })
+		}
+		const where = { id: ada.id }
+		const asked = await test.queries(() => User.delete({ where }, M))
+		// Its balance asks, not each move of its history.
+		const written = asked.filter((query) => query === 'write JobsRun')
+		expect(written).toHaveLength(1)
 	})
 })

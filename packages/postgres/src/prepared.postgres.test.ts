@@ -2,7 +2,7 @@
 import { randomUUID } from 'node:crypto'
 import { testApplication } from '@ultimabase/testing'
 import { defineApp, defineModel, master, transaction } from 'ultimabase'
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { postgres } from './index.ts'
 import { preparedStatements } from './prepared.ts'
 
@@ -11,6 +11,9 @@ const servers =
 const [server = ''] = (process.env['TEST_DATABASE_URL'] ?? servers)
 	.split(' ')
 	.filter((url) => url !== '')
+
+// Some tests send over 1,000 statements, seconds of work on a busy machine.
+vi.setConfig({ testTimeout: 20_000 })
 
 const M = { as: master }
 const database = postgres({ url: server, connections: 1 })

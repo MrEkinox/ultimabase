@@ -31,7 +31,7 @@ The user names one of three scopes:
   they added or changed. Code the commits did not touch is read only to
   judge the change. This scope adds the [release check](#release-check).
 
-## Five questions
+## Six questions
 
 In this order:
 
@@ -45,8 +45,12 @@ In this order:
    written (an operator, an option, a hook, a helper, a faster path) and
    that a plugin, an example or the kernel itself still does by hand, or
    does not use where it would make the code shorter, faster or safer.
-3. **Performance.** What is still slow on a hot path, and above all: did a
-   change since the reference release make something slower?
+3. **Performance.** Did a change since the reference release make something
+   slower? And what can be made faster, even when nothing got slower? Each
+   audit looks for gains: walk each hot path (a read, a write, a request, a
+   live event, a job), list what it does per call and per row, and try to do
+   less of it. A gain is kept when a measure shows it beyond the noise, the
+   same tests pass and no check is lost.
 4. **Tests that protect nothing.** A test no credible bug turns red: no
    assertion, a value compared with itself, an expected value the code under
    test produced, a mock that does what the test asserts, a copy of the
@@ -64,20 +68,32 @@ In this order:
    question is whether the decision was wrong, not only whether the code
    follows it.
 
+6. **Code that works but could be better.** Knowing what the code must do,
+   would one write it this way today? A simpler algorithm, a state that need
+   not exist, two passes that are one, a special case the general one already
+   covers, a query the database does better, a type that would make a check
+   useless. The proof is the rewrite itself: the same tests pass, and it is
+   faster by a measure, or removes branches, states or lines that can be
+   counted. "Cleaner" with no number is an opinion.
+
 A finding is a concrete case that fails, leaks, costs, duplicates, protects
-nothing, or shows a decision missing its goal. Opinions on style, naming or
-structure are not findings.
+nothing, shows a decision missing its goal, or has a better rewrite that a
+number proves. Opinions on style, naming or structure are not findings.
 
 ## Rules
 
 - One unit at a time: a package, a slice of one, or the changes of one
   package since the tag. When its report holds no public choice, the next
   starts at once; when it holds one, the user decides before the next
-  starts, while the context is fresh, and the chosen fix is made then.
+  starts, while the context is fresh, and the chosen fix is made then. The
+  user may ask for all the public choices at the end instead.
 - A unit of more than about 8,000 lines to read is split in slices of
-  related files, one agent per slice, one after the other. In the scope
-  since a release, the small changes of several small packages may share
-  one agent.
+  related files, one agent per slice. In the scope since a release, the
+  small changes of several small packages may share one agent.
+- Agents run one after the other, or up to four at once when the user agrees
+  to the cost. In parallel, each has a checkout of its own
+  (`git worktree add --detach`), since a mutation in a shared one would
+  break the tests of the others, and the kernel's units come first.
 - A recorded decision (`docs/decisions.md`) is never a code finding: code
   that follows it is right. Whether the decision itself is right is question 5. When changing it changes the public API, or trades security against
   performance, the answer goes to the user, with the decision's text, the
@@ -128,7 +144,7 @@ structure are not findings.
 
 ## 2. The agent's report
 
-Start one agent (a single heavy agent at a time) with this brief, filled in:
+Start each agent with this brief, filled in:
 
 > Audit `<unit>` of UltimaBase, read-only, in `<checkout>`. You may run its
 > tests (`yarn vitest run packages/<package> --coverage.enabled=false`), try
@@ -160,7 +176,10 @@ Start one agent (a single heavy agent at a time) with this brief, filled in:
 > 3. Performance: work done per request or per row that could be done once;
 >    a query per item; a list or map that only grows; a hot path that
 >    allocates, copies or serializes more than it needs; and anything the
->    commits since `<tag>` added to a hot path.
+>    commits since `<tag>` added to a hot path. Then look for gains where
+>    nothing is wrong: for each hot path, the work per call and per row, what
+>    could be cached, precomputed, batched, joined or skipped, and the change
+>    that would do it.
 > 4. Tests that protect nothing: for each test, the bug that would turn it
 >    red; a test with none (no assertion, an expected value the code made, a
 >    mock that does the asserted work, a copy of the source, a duplicate of
@@ -171,6 +190,11 @@ Start one agent (a single heavy agent at a time) with this brief, filled in:
 >    or a measure show it reaches its stated goal? Do the examples, the
 >    documentation or a later decision work around it? Does its "Why" still
 >    hold? Quote the decision's line and the evidence.
+> 6. Code that works but could be better: a simpler algorithm, a state or a
+>    branch that need not exist, passes that merge, a special case the
+>    general one covers. Write the rewrite, run the tests on it, restore the
+>    file, and give the numbers: lines, branches, queries or allocations. No
+>    number, no finding.
 >
 > Code that follows a recorded decision is not a finding against the code;
 > the decision itself may be one, under 5. What the tools check (types,
@@ -207,7 +231,11 @@ The main session checks each finding before the user sees it:
 - Code that can go: the grep, then remove it in a scratch copy and run the
   package's tests and `yarn validate`.
 - A performance lead: a measure, as in step 4. Unmeasured, it stays
-  "plausible".
+  "plausible". Try each lead rather than only list it: write the faster
+  version, measure both, keep it if it wins, and report the ones that did
+  not, with their numbers, so that the next audit does not retry them.
+- Code that could be better: apply the rewrite, run the package's tests, and
+  count or measure what it gains.
 - A decision to revisit: the decision's text, and the probe, measure or
   quote that shows its goal missed or its "Why" gone.
 
@@ -408,3 +436,31 @@ a step that cost more than it found. The skill improves one audit at a time.
   two runs of one commit: bisect only with runs interleaved across commits,
   and compare the reference with `origin/main` as well as the audit branch,
   so that a cost the release made is not charged to the audit.
+- Every package (2026-12-22, the first audit by Opus 5.6), the findings: an
+  agent's fix is a proposal. Several were partial, two were wrong (a guard
+  that would have broken a documented use of `identify`), and one speed-up
+  had a bug no test saw. Read its diff, check it against the documentation,
+  and measure its speed again: a gain announced at 36 % was 11 %. A hole found
+  in one transport is probed in the others at once. A fix that reuses a
+  mechanism is tried in the states its first user never met: `apart` hung on
+  `memory()` after a query in the same transaction.
+- Every package, the tests: a fake that leaves out what the real service
+  sends hides a defect (RevenueCat's price of 0 on a cancellation). A contract
+  case that does nothing when a capability is absent does not notice a wrapper
+  that drops it. A type error met while writing a test may be a defect of the
+  public types. A test of "after the write" needs a gate, not a timer, and
+  `vi.waitFor` moves a faked clock. Compare the number of tests before and
+  after a scripted edit of a test file.
+- Every package, the mutations: start green, run `unit` and `unit-mocking`
+  both, and check that the test that fails is the one meant to. "No test file
+  found" is not a killed mutation. A lock's mutation is run several times with
+  slowed writes: one that survived led to a second deadlock. Save the patch
+  before and compare it after, since a run cut by its time limit leaves its
+  mutation, and end the whole process group: a worker looped for two hours. A
+  line whose only effect is speed has no mutation: keep it on a measure.
+- Every package, the speed: a query made faster for a large table is measured
+  on a small nested page too. D-489 made a page 9 times faster and a nested
+  list 11 % slower, which only `bench/http` showed; the SQL sent on both
+  sides, recorded by a preload on `pg`, told why. A gap on one short case is
+  measured again with more writes before it is called one: two of three were
+  noise. The final checks come after the last code change.

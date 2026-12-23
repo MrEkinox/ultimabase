@@ -121,6 +121,61 @@ describe('liveFetch', () => {
 		expect(errors).toEqual([])
 	})
 
+	it('keeps handing results when a listener throws, its error uncaught', async () => {
+		const url = await tasks()
+		const urls = requested()
+		// Node tells an error of `queueMicrotask` as it tells any uncaught one.
+		const uncaught: unknown[] = []
+		vi.spyOn(globalThis, 'queueMicrotask').mockImplementation((run) => {
+			try {
+				run()
+			} catch (error) {
+				uncaught.push(error)
+			}
+		})
+		const broken = new Error('The page is gone.')
+		const breaks = () => {
+			throw broken
+		}
+		const live = liveFetch(`${url}?${ranked(2)}`, { headers: ada })
+		stops.push(live.subscribe(breaks))
+		const watched = seen(live)
+		await watched.at(1)
+		await Task.create({ data: { title: 'z', rank: 0, owner: 'ada' } }, M)
+		expect(titles(await watched.at(2))).toEqual(['z', 'a'])
+		expect(uncaught).toEqual([broken, broken])
+		// A late one, handed the current result as it subscribes.
+		stops.push(live.subscribe(breaks))
+		expect(uncaught).toHaveLength(3)
+		expect(urls).toHaveLength(1)
+		expect(watched.failures).toEqual([])
+	})
+
+	it('tells every listener of a failure, one that throws included', async () => {
+		const url = await tasks()
+		const uncaught: unknown[] = []
+		vi.spyOn(globalThis, 'queueMicrotask').mockImplementation((run) => {
+			try {
+				run()
+			} catch (error) {
+				uncaught.push(error)
+			}
+		})
+		const broken = new Error('The page is gone.')
+		const live = liveFetch(`${url}?first=nope`, { headers: ada })
+		stops.push(
+			live.subscribe(
+				() => undefined,
+				() => {
+					throw broken
+				},
+			),
+		)
+		const watched = seen(live)
+		expect(await failed(watched)).toMatchObject({ name: 'LiveError' })
+		expect(uncaught).toEqual([broken])
+	})
+
 	it('grows a list by resuming it, even with no row to add', async () => {
 		const url = await tasks()
 		const urls = requested()

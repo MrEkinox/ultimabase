@@ -34,6 +34,10 @@ export const User = defineUser({
 		note: f.string({ optional: true }).with({
 			access: { read: allow.private },
 		}),
+		prefs: f.json({
+			optional: true,
+			validate: z.object({ roles: z.array(z.string()) }),
+		}),
 		visits: f.virtual(z.number()).with({ access: allow.private }),
 	}),
 }).with({

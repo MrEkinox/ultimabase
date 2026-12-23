@@ -185,6 +185,9 @@ function usersOf(
 	return first
 }
 
+const unknown = (userId: string): PublicError =>
+	new PublicError('NOT_FOUND', `User ${userId} does not exist.`)
+
 /** Runs `onSignIn` on the user `userId`, then opens its session (D-410). */
 async function guarded(
 	onSignIn: NonNullable<AuthOptions['onSignIn']>,
@@ -198,12 +201,19 @@ async function guarded(
 			M,
 		)
 		if (user === null) {
-			throw new PublicError('NOT_FOUND', `User ${userId} does not exist.`)
+			throw unknown(userId)
 		}
 		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the user model is the one the application registers (D-62, D-80).
 		await onSignIn({ user: user as UserOf<Register>, client, method })
 		return openSession(userId, durations)
 	})
+}
+
+/** Freezes a row and the `json` its fields hold (D-332). */
+function freeze(value: unknown): void {
+	if (typeof value !== 'object' || value === null) return
+	Object.freeze(value)
+	for (const held of Object.values(value)) freeze(held)
 }
 
 /** A session token's caller, read; `undefined` for an unknown one. */
@@ -220,7 +230,7 @@ async function readCaller(
 	)
 	if (user === null || typeof user !== 'object') return undefined
 	// Every request the cache gives it to reads the same row (D-332).
-	Object.freeze(user)
+	freeze(user)
 	const { id, userId, expiresAt, renewAt } = session
 	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the user model is the one the application registers (D-62, D-80).
 	const row = user as UserOf<Register>
@@ -272,10 +282,12 @@ const auth = definePlugin<Auth>({
 			droppedUser(record.id)
 		},
 	},
-	commands: () => ({
+	commands: ({ queries }) => ({
 		revokeSessions: async ({ id }, options) => {
 			selfOrMaster(options?.as, id, 'revokeSessions')
 			await revokeSessions(id)
+			// The sessions of a user in the trash are kept (D-333): say so.
+			if ((await queries.count({ where: { id } }, M)) === 0) throw unknown(id)
 		},
 	}),
 	// Its own cookie and user model: this context is not the API's.

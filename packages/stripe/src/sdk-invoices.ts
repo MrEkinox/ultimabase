@@ -72,6 +72,7 @@ export async function invoicesOf(
 				id: invoice.id ?? '',
 				customerId: refOf(invoice.customer) ?? '',
 				periods: await periodsOf(client, invoice, keys),
+				paidAt: dateOf(invoice.status_transitions.paid_at ?? invoice.created),
 				amount: invoice.amount_paid,
 				refunded: paidBy.reduce((sum, one) => sum + one.refunded, 0),
 				disputeLost: paidBy.some(({ disputeLost }) => disputeLost),

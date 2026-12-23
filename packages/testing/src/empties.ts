@@ -1,7 +1,8 @@
 // `empty()` in the contract (D-188): every model's rows go, join rows
 // included, whatever references them; the tables stay, and take new rows.
 // A database without migrations starts empty every time.
-import type { Adapter, Identity } from 'ultimabase'
+import { randomUUID } from 'node:crypto'
+import type { Adapter, Change, Identity } from 'ultimabase'
 import { defineApp, defineModel, master } from 'ultimabase'
 import { describe, expect, it } from 'vitest'
 import { silent } from './silent.ts'
@@ -34,9 +35,22 @@ const Tag = defineModel({
 	}),
 })
 
+const Loan = defineModel({
+	name: 'Loan',
+	fields: (f) => ({ readers: f.many(() => Reader, { inverse: 'loans' }) }),
+})
+
+const Reader = defineModel({
+	name: 'Reader',
+	fields: (f) => ({ loans: f.many(() => Loan, { inverse: 'readers' }) }),
+})
+
+const loans = async () =>
+	Loan.findMany({ select: { readers: { select: { id: true } } } }, M)
+
 export function empties(create: () => Adapter): void {
 	describe('empty', () => {
-		const database = started(create, [Shelf, Book, Tag])
+		const database = started(create, [Shelf, Book, Tag, Loan, Reader])
 
 		it('removes every row, a restricted relation and join rows included', async () => {
 			const shelf = await Shelf.create({ data: { name: 'Top' } }, M)
@@ -54,6 +68,31 @@ export function empties(create: () => Adapter): void {
 			expect(await Shelf.count({}, M)).toBe(0)
 			expect(await Book.count({}, M)).toBe(0)
 			expect(await Tag.count({}, M)).toBe(0)
+		})
+
+		it('removes the join rows, so the same ids come back unlinked', async () => {
+			const [loan, reader] = [randomUUID(), randomUUID()]
+			const dates = { createdAt: new Date(), updatedAt: new Date() }
+			const rows: Change[] = [
+				{
+					kind: 'insert',
+					model: 'Loan',
+					row: { id: loan, ...dates },
+				},
+				{ kind: 'insert', model: 'Reader', row: { id: reader, ...dates } },
+			]
+			const link: Change = {
+				kind: 'link',
+				model: 'Loan',
+				field: 'readers',
+				id: loan,
+				targets: [reader],
+			}
+			await database().write({ changes: [...rows, link] })
+			expect(await loans()).toEqual([{ readers: [{ id: reader }] }])
+			await database().empty()
+			await database().write({ changes: rows })
+			expect(await loans()).toEqual([{ readers: [] }])
 		})
 
 		it('keeps the tables, which take the same rows again', async () => {

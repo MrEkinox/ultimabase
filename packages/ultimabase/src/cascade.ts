@@ -39,12 +39,19 @@ export type Except = {
 	readonly id: string
 }
 
+type References = readonly (Reference & { readonly onDelete: string })[]
+
+/** The references to each model: the models never change once defined. */
+const known = new WeakMap<Models, Map<string, References>>()
+
 /** The stored `one` relations to `target`, each with its `onDelete`. */
-function referencesTo(
-	models: Models,
-	target: string,
-): readonly (Reference & { readonly onDelete: string })[] {
+function referencesTo(models: Models, target: string): References {
+	const byTarget = known.get(models) ?? new Map<string, References>()
+	known.set(models, byTarget)
+	const before = byTarget.get(target)
+	if (before) return before
 	const references: (Reference & { readonly onDelete: string })[] = []
+	byTarget.set(target, references)
 	for (const model of models.values()) {
 		for (const field of model.fields.values()) {
 			if (field.kind !== 'one' || !field.stored || field.target !== target) {

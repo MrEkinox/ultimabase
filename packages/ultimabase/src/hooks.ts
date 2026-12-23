@@ -1,8 +1,10 @@
 // The fixed hooks of D-15 at run time (D-71, D-88): the plugins', then the
 // model's `.with` (D-89), run with their facts; `after*` hooks in the
 // transaction, the `*Commit` hooks once it commits.
+import { isDeepStrictEqual } from 'node:util'
 import { and, recordOf } from './access.ts'
 import type { Filter, Row } from './adapter.ts'
+import { copied, entriesCopied } from './copied.ts'
 import type { hookNames } from './plugin-code.ts'
 import { commandOf, outsideCommands } from './plugin-code.ts'
 import type { FindOperation } from './model.ts'
@@ -18,6 +20,7 @@ import { hooks as traces, traced } from './traced.ts'
 import type { Commit, Store } from './transaction.ts'
 import { changedSince } from './stale.ts'
 import { writesSoFar } from './transaction.ts'
+import type { Draft } from './write-data.ts'
 
 type HookName = (typeof hookNames)[number]
 
@@ -95,9 +98,26 @@ export function hasHook(model: ModelInfo, name: HookName): boolean {
 export async function runHook(
 	model: ModelInfo,
 	name: 'beforeCreate' | 'beforeUpdate' | 'beforeDelete',
-	facts: object,
+	facts: {
+		readonly caller: Caller
+		readonly record?: object
+		readonly data?: Draft
+	},
 ): Promise<void> {
-	for (const hook of hooksOf(model, name)) await hook.run(facts)
+	const hooks = hooksOf(model, name)
+	if (hooks.length === 0) return
+	const { data = {} } = facts
+	// A hook changes in place the values of its row, no one else's (D-133).
+	const given = Object.entries(data).filter(
+		([field, value]) =>
+			typeof value === 'object' && model.fields.get(field)?.kind === 'scalar',
+	)
+	for (const [field, value] of given) data[field] = copied(value)
+	for (const hook of hooks) await hook.run(facts)
+	// Left as it was, it stays the value that rows share (D-347).
+	for (const [field, value] of given) {
+		if (isDeepStrictEqual(data[field], value)) data[field] = value
+	}
 }
 
 /** The filters every `beforeFind` ANDs into each read of the model (D-71). */
@@ -185,26 +205,8 @@ type RowOf = (event: Event, at: number) => Promise<Row | undefined>
 /** The rows a write returned, and the count of writes they stand for. */
 type Seed = { readonly rows: readonly Row[]; stamp: number | undefined }
 
-/**
- * A copy of what a hook may change in place: a date, a list, a json object.
- * A frozen value or a class's, as a plugin's, stays the plugin's (D-429).
- */
-function copied(value: unknown): unknown {
-	if (typeof value !== 'object' || value === null) return value
-	if (Object.isFrozen(value)) return value
-	if (value instanceof Date) return new Date(value)
-	if (Array.isArray(value)) return value.map(copied)
-	if (Object.getPrototypeOf(value) !== Object.prototype) return value
-	return entriesCopied(value)
-}
-
-const entriesCopied = (value: object): { [key: string]: unknown } =>
-	Object.fromEntries(
-		Object.entries(value).map(([k, v]): [string, unknown] => [k, copied(v)]),
-	)
-
 /** The most rows read at once for the `after*` hooks (D-329). */
-const most = 1000
+export const mostRows = 1000
 
 /**
  * The rows the hooks of `events` get, read a few at a time and twice as many
@@ -212,6 +214,7 @@ const most = 1000
  * next row is read alone (D-329, D-426). Those the write returned come first (D-423).
  */
 function rowsOf(store: Store, events: readonly Event[], seed?: Seed): RowOf {
+	const returned = new Set<Row | undefined>(seed?.rows)
 	let model = seed && events[0]?.model
 	let rows = new Map<string, Row | undefined>(seed?.rows.map((r) => [r.id, r]))
 	let stamp = seed?.stamp
@@ -222,7 +225,7 @@ function rowsOf(store: Store, events: readonly Event[], seed?: Seed): RowOf {
 		if (fresh && model === event.model && rows.has(event.id)) {
 			const row = rows.get(event.id)
 			// The caller gets the rows written: a hook gets copies (D-429).
-			if (!row || !seed?.rows.includes(row)) return row
+			if (!row || !returned.has(row)) return row
 			return { ...entriesCopied(row), id: row.id }
 		}
 		if (!fresh) size = 1
@@ -244,7 +247,7 @@ function rowsOf(store: Store, events: readonly Event[], seed?: Seed): RowOf {
 		rows = new Map([...ids].map((id) => [id, undefined]))
 		for (const row of found) rows.set(row.id, row)
 		stamp = now
-		size = Math.min(size * 2, most)
+		size = Math.min(size * 2, mostRows)
 		return rows.get(event.id)
 	}
 }
@@ -272,9 +275,9 @@ export async function settle(
 	caller: Caller,
 	events: readonly Event[],
 	commits: Commit[],
-	written?: Seed,
+	written?: Seed | false,
 ): Promise<void> {
-	const rowOf = rowsOf(store, events, written)
+	const rowOf = rowsOf(store, events, written || undefined)
 	for (const [at, event] of events.entries()) {
 		const [now, later] = names[event.operation]
 		const afters = hooksOf(event.model, now)

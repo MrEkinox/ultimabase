@@ -1,6 +1,7 @@
 // Access rules at run time (D-10, D-44, D-86): each model's read filter, the
 // fields a caller may not filter on or see, and the rules a write runs.
 // Master skips them all (D-48): its queries get no `Access`.
+import { append } from './append.ts'
 import {
 	fieldValue,
 	recordOf,
@@ -233,22 +234,18 @@ export class Access {
 		)
 	}
 
-	/** The fields of a row its field read rules hide (D-44). */
-	hidden(
+	/** Which of `fields`, each with a read rule, the rules hide of a row (D-44). */
+	hiding(
 		model: ModelInfo,
-		row: Values,
-		fields: Iterable<string>,
-	): ReadonlySet<string> {
-		const hidden = new Set<string>()
-		let record: Values | undefined
-		for (const field of fields) {
-			const rule = this.readRule(model, field)
-			if (rule === undefined) continue
-			record ??= recordOf(model, row)
+		fields: readonly string[],
+	): (row: Values) => ReadonlySet<string> {
+		const rules = fields.map((name) => [name, this.readRule(model, name)])
+		return (row) => {
+			const record = recordOf(model, row)
 			const facts = { caller: this.caller, operation: 'read', record }
-			if (!decide(rule, facts)) hidden.add(field)
+			const hidden = rules.filter(([, rule]) => !decide(rule, facts))
+			return new Set(hidden.map(([name]) => String(name)))
 		}
-		return hidden
 	}
 
 	/**
@@ -328,7 +325,7 @@ export class Access {
 			if (probing) return false
 			throw denied({ ...refusal, field }, this.caller, this.logger)
 		}
-		this.written.push(...rows)
+		append(this.written, rows)
 		return true
 	}
 

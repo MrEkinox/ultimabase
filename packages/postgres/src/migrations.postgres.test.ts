@@ -1348,6 +1348,23 @@ describe('a sync on postgres()', () => {
 			"postgres() searches in 'nope', a text search configuration this server does not have.",
 		)
 		await unknown.stop()
+		// One out of the search path is found by its schema's name only.
+		const hidden = `${schema}_words`
+		await query(inSchema(schema), `create schema ${hidden}`)
+		await query(
+			inSchema(schema),
+			`create text search configuration ${hidden}.plain (copy = simple)`,
+		)
+		const bare = postgres({ url: inSchema(schema), searchLanguage: 'plain' })
+		await expect(bare.start({ models: [] }, logger)).rejects.toThrow(
+			"postgres() searches in 'plain'",
+		)
+		await bare.stop()
+		const searchLanguage = `${hidden}.plain`
+		const named = postgres({ url: inSchema(schema), searchLanguage })
+		await expect(named.start({ models: [] }, logger)).resolves.not.toThrow()
+		await named.stop()
+		await query(inSchema(schema), `drop schema ${hidden} cascade`)
 	})
 
 	it('limits each element of an enum list to its values (D-127)', async () => {

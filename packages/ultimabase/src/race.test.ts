@@ -44,6 +44,15 @@ const Note = defineModel({
 	fields: (f) => ({ text: f.string(), tag: f.one(() => Tag) }),
 })
 
+const Mark = defineModel({
+	name: 'Mark',
+	fields: (f) => ({
+		text: f.string({ optional: true }),
+		tag: f.one(() => Tag, { optional: true }),
+		about: f.oneOf({ tag: () => Tag, note: () => Note }, { optional: true }),
+	}),
+})
+
 /** A post's `afterCreate` upserts the tag `h`. */
 const Post = defineModel({
 	name: 'Post',
@@ -135,7 +144,8 @@ describe('a create that races on its unique index (D-417)', () => {
 		inserted.length = 0
 		collide = undefined
 		const plugins = [feed.plugin()]
-		app = defineApp({ database: memory(), models: [Tag, Note, Post], plugins })
+		const models = [Tag, Note, Mark, Post]
+		app = defineApp({ database: memory(), models, plugins })
 		await app.start()
 	})
 	afterEach(async () => app.stop())
@@ -166,6 +176,23 @@ describe('a create that races on its unique index (D-417)', () => {
 			M,
 		)
 		expect(note.tag).toStrictEqual({ code: 'n' })
+		expect(await codes()).toStrictEqual(['n'])
+		expect(log).toStrictEqual(['created n'])
+	})
+
+	it.each([
+		['of a oneOf', { about: 'tag' }],
+		['beside an undefined value', { tag: true, text: undefined }],
+	] as const)('runs a raced connectOrCreate once more %s', async (_, how) => {
+		collide = taken('n')
+		const { where, create } = upserted('n')
+		const connectOrCreate = { where, create }
+		const data =
+			'about' in how
+				? { about: { connectOrCreate: { tag: connectOrCreate } } }
+				: { tag: { connectOrCreate }, text: how.text }
+		await Mark.create({ data }, M)
+		expect(await Mark.count({}, M)).toBe(1)
 		expect(await codes()).toStrictEqual(['n'])
 		expect(log).toStrictEqual(['created n'])
 	})

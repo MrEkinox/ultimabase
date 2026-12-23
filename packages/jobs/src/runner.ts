@@ -7,6 +7,7 @@ import type { RecordOf } from 'ultimabase'
 import { PublicError } from 'ultimabase'
 import { appLogger, logFailure } from 'ultimabase/internal'
 import type { JobRecord } from './define-job.ts'
+import { nextOn } from './define-job.ts'
 import { hold, lease } from './lease.ts'
 import { JobsRun, M } from './model.ts'
 import type { Claimed } from './claims.ts'
@@ -60,12 +61,11 @@ async function release(app: Running, key: string): Promise<void> {
 	}
 }
 
-/** The first due time of a recurring job after `now`, on its cadence. */
-function following(job: JobRecord, row: Row, now: number): Date {
-	let next = job.next(row.dueAt.getTime())
+/** A recurring row's first due time after `now`, on its cadence. */
+function following(row: Row, cadence: string, now: number): Date {
+	const next = nextOn(cadence, row.dueAt.getTime())
 	// Missed occurrences run once: the next is the first after now.
-	if (next <= now) next = job.next(now)
-	return new Date(next)
+	return new Date(next <= now ? nextOn(cadence, now) : next)
 }
 
 /** An error's message as the database stores it: no NUL, no lone surrogate. */
@@ -79,18 +79,12 @@ function messageOf(error: unknown): string {
 }
 
 /** What a failed run writes to its row. */
-function failed(
-	app: Running,
-	row: Row,
-	job: JobRecord,
-	error: unknown,
-	now: number,
-) {
+function failed(app: Running, row: Row, error: unknown, now: number) {
 	const message = messageOf(error)
 	const facts = { job: row.job, run: row.id }
-	if (job.schedule !== undefined && row.recurring !== null) {
+	if (row.schedule !== null) {
 		logFailure(app.logger, error, `The job ${row.job} failed.`, facts)
-		const dueAt = following(job, row, now)
+		const dueAt = following(row, row.schedule, now)
 		return { dueAt, attempts: 0, lockedUntil: null, error: message }
 	}
 	const freed = { lockedUntil: null, holding: null, error: message }
@@ -114,7 +108,7 @@ function failed(
 		...freed,
 		...(last
 			? { state: 'failed' }
-			: { dueAt: new Date(now + backoff * 2 ** (tried - 1)) }),
+			: { dueAt: new Date(Date.now() + backoff * 2 ** (tried - 1)) }),
 	}
 }
 
@@ -127,10 +121,10 @@ async function ran(app: Running, row: Row, job: JobRecord, now: number) {
 			job.input === undefined ? { id, logger } : { id, input, logger },
 		)
 	} catch (error) {
-		return failed(app, row, job, error, now)
+		return failed(app, row, error, now)
 	}
-	if (row.recurring === null) return undefined
-	const dueAt = following(job, row, now)
+	if (row.schedule === null) return undefined
+	const dueAt = following(row, row.schedule, now)
 	return { dueAt, attempts: 0, lockedUntil: null, error: null }
 }
 
@@ -169,10 +163,18 @@ async function runRow(
 	}
 	// Only while this instance holds the row: another took it over after.
 	const where = { id, lockedUntil: held }
-	const { count } =
+	let { count } =
 		data === undefined
 			? await JobsRun.deleteMany({ where }, M)
-			: await JobsRun.updateMany({ where, data }, M)
+			: await JobsRun.updateMany(
+					{ where: { ...where, schedule: row.schedule }, data },
+					M,
+				)
+	if (count === 0 && row.schedule !== null) {
+		// A newer version set its schedule meanwhile: its due time stays (D-485).
+		const freed = { attempts: 0, lockedUntil: null }
+		;({ count } = await JobsRun.updateMany({ where, data: freed }, M))
+	}
 	if (count === 0) {
 		const facts = { job: row.job, run: id }
 		const message = `The job ${row.job} outlived its lease: another instance took it over.`
@@ -277,7 +279,10 @@ async function pass(app: Running): Promise<boolean> {
 	try {
 		const rows = await JobsRun.findMany(
 			{
-				where: due(app, new Date()),
+				// Not a row whose run waits here for its key's transaction (D-427).
+				where: {
+					AND: [due(app, new Date()), { id: { notIn: [...running.values()] } }],
+				},
 				orderBy: [{ dueAt: 'asc' }],
 				take: places,
 				select: { id: true, key: true },
@@ -330,7 +335,10 @@ export async function settledWithin(wait: number): Promise<readonly string[]> {
  */
 export async function drain(app: Running): Promise<void> {
 	failure = undefined
-	for (let rounds = 0; rounds < 100; rounds++) {
+	const where = due(app, new Date())
+	// The passes of the rows due now, and 100 for those their runs enqueue.
+	const most = 100 + Math.floor((await JobsRun.count({ where }, M)) / atOnce)
+	for (let rounds = 0; rounds < most; rounds++) {
 		await settled()
 		const found = await pass(app)
 		if (failure !== undefined) {
@@ -340,7 +348,7 @@ export async function drain(app: Running): Promise<void> {
 		if (!found && running.size === 0) return
 	}
 	throw new Error(
-		'runJobs stopped after 100 passes: a job enqueues a run due at once each time it runs.',
+		`runJobs stopped after ${most} passes: a job enqueues a run due at once each time it runs.`,
 	)
 }
 
@@ -358,7 +366,7 @@ export async function schedule(app: Running): Promise<void> {
 			await JobsRun.deleteMany({ where: { id: row.id } }, M)
 		} else if (job.schedule !== row.schedule || row.state !== 'pending') {
 			const { schedule: given } = job
-			const dueAt = new Date(job.next(now))
+			const dueAt = new Date(nextOn(job.schedule, now))
 			const data = { schedule: given, state: 'pending', attempts: 0, dueAt }
 			await JobsRun.update({ where: { id: row.id }, data }, M)
 		}
@@ -371,7 +379,7 @@ export async function schedule(app: Running): Promise<void> {
 			recurring: job.name,
 			schedule: job.schedule,
 			state: 'pending',
-			dueAt: new Date(job.next(now)),
+			dueAt: new Date(nextOn(job.schedule, now)),
 			attempts: 0,
 		}
 		await JobsRun.create({ data: create }, M).catch((error: unknown) => {

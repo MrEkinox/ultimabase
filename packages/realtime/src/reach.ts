@@ -24,6 +24,10 @@ export type Step = {
 	readonly keyOnTarget: boolean
 }
 
+/** The relations of `steps`, as one name. */
+export const named = (steps: readonly Step[]): string =>
+	steps.map(({ relation }) => relation).join('.')
+
 /** A level of a filter: its rows are those its steps reach from the root. */
 export type Level = {
 	readonly steps: readonly Step[]
@@ -308,7 +312,10 @@ function further(
 			deep.push(deepOf(level, [...to, ...level.steps]))
 		}
 	}
-	return fields
+	const sorted = (orderBy ?? []).map(
+		({ field, through }) => through?.[0]?.relation ?? field,
+	)
+	return union(fields, new Set(sorted))
 }
 
 /** Adds what `nested`, read on `model`'s rows through `at`, shows. */

@@ -77,14 +77,16 @@ async function delivered(
 	logger: Logger,
 	message: Readonly<Record<string, unknown>>,
 	devices: ReadonlyMap<string, Date>,
+	settled: number,
 ): Promise<ReadonlyMap<string, Outcome>> {
-	const token = await google.token()
+	let current = await google.token()
+	let refused = false
 	const failed = failures(logger)
-	// FCM may answer that it does not know a device for some seconds after it
-	// registered: only an older one has left.
-	const settled = Date.now() - google.settles()
 	const one = async (fid: string, registered: Date): Promise<Outcome> => {
 		try {
+			// A send may outlast its token; one FCM refused, it asks for no other.
+			if (!refused) current = await google.token()
+			const token = current
 			const answer = await google.send(
 				token,
 				JSON.stringify({ message: { ...message, fid } }),
@@ -95,7 +97,10 @@ async function delivered(
 				return 'gone'
 			}
 			// 401 is also a missing APNs key, which another token does not mend.
-			if (refusal.code === 'UNAUTHENTICATED') google.forget(token)
+			if (refusal.code === 'UNAUTHENTICATED') {
+				refused = true
+				google.forget(token)
+			}
 			failed.add(
 				JSON.stringify(refusal),
 				refusal,
@@ -161,9 +166,12 @@ export async function send(
 	const { registered, ended } = await liveDevices(userIds)
 	const fids = [...registered.keys()]
 	if (fids.length === 0) return { sent: 0, gone: ended, failed: 0 }
+	// FCM may answer that it does not know a device for some seconds after it
+	// registered: only an older one has left.
+	const settled = Date.now() - google.settles()
 	let outcomes: ReadonlyMap<string, Outcome>
 	try {
-		outcomes = await delivered(google, logger, written, registered)
+		outcomes = await delivered(google, logger, written, registered, settled)
 	} catch (error) {
 		// No access token: a notification does not fail what sends it.
 		logger.error(
@@ -176,7 +184,9 @@ export async function send(
 		fids.filter((fid) => outcomes.get(fid) === outcome)
 	const left = having('gone')
 	if (left.length > 0) {
-		await FcmDevice.deleteMany({ where: { fid: { in: left } } }, M)
+		// Not one registered again since: it may only just be known to FCM.
+		const updatedAt = { lte: new Date(settled) }
+		await FcmDevice.deleteMany({ where: { fid: { in: left }, updatedAt } }, M)
 	}
 	return {
 		sent: having('sent').length,

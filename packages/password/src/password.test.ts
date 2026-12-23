@@ -636,7 +636,16 @@ describe('the commands', () => {
 		const bare = await User.create({ data: { name: 'Bare' } }, M)
 		await expect(
 			User.setPassword({ id: bare.id, password: 'battery staple' }, M),
-		).rejects.toMatchObject({ code: 'NOT_FOUND' })
+		).rejects.toMatchObject({
+			code: 'NOT_FOUND',
+			message: `User ${bare.id} has no password: sign it up with signUp.`,
+		})
+		await expect(
+			User.setPassword({ id: 'nobody', password: 'battery staple' }, M),
+		).rejects.toMatchObject({
+			code: 'NOT_FOUND',
+			message: 'User nobody does not exist.',
+		})
 	})
 
 	it('deleting the user deletes its hash', async () => {

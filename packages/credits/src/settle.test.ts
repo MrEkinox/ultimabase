@@ -2,7 +2,7 @@
 // its credits once, a lost one takes back what it gave once, down to zero,
 // and a refund its store reverses gives back what it took (D-466).
 import type { Logger } from 'ultimabase'
-import { defineApp, defineModel, master, memory } from 'ultimabase'
+import { defineApp, defineModel, master, memory, transaction } from 'ultimabase'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import {
 	credits,
@@ -40,7 +40,10 @@ const logger: Logger = {
 const settle = (
 	id: string,
 	payment: { id: string; lost: boolean; restores?: boolean },
-) => settleCredits(logger, id, payment, new Map([['gems', 10]]), 'purchase')
+) =>
+	transaction(async () =>
+		settleCredits(logger, id, payment, new Map([['gems', 10]]), 'purchase'),
+	)
 const amount = async (id: string) =>
 	(await Balance.findMany({ where: { owner: { is: { id } } } }, M))[0]?.amount
 const changes = async (payment: string) =>

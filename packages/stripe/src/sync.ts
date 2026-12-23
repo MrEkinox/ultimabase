@@ -10,17 +10,14 @@ import type {
 	StripeSubscription,
 } from './billing-gateway.ts'
 import { liveStatuses } from './billing-gateway.ts'
-import { lost, settleCredits, totals } from './credits.ts'
+import { lost, movesOf, settleCredits, totals } from './credits.ts'
 import type { Customer } from './customer.ts'
+import { forget, ownModel } from './customer.ts'
 import { duplicateJob, duplicatesOf } from './duplicates.ts'
 import { fits } from './enums.ts'
 import { M, StripeCustomer } from './models.ts'
 import type { Billing, Row, Running } from './running.ts'
-import { runningOf, stripeOf } from './running.ts'
-
-/** The model when its payer is the customer's, else nothing to write. */
-const ownModel = (model: Billing | undefined, row: Customer) =>
-	model?.payer.name === row.model ? model : undefined
+import { payersOf, runningOf, stripeOf } from './running.ts'
 
 const connect = (id: string) => ({ connect: { id } })
 
@@ -106,6 +103,15 @@ async function writeSubscription(
 	await save(model, one.id, { payer: connect(row.payer) }, values)
 }
 
+/** What a payment's row holds and a refund changes. */
+const paidOf = (payment: StripePayment) => ({
+	amount: payment.amount,
+	refunded: payment.disputeLost ? payment.amount : payment.refunded,
+	// A free purchase, after a full discount, is paid, not refunded.
+	status: lost(payment) ? 'refunded' : 'paid',
+	receiptUrl: payment.receiptUrl,
+})
+
 async function writePayment(
 	running: Running,
 	row: Customer,
@@ -120,19 +126,17 @@ async function writePayment(
 			{ payment: id, product: key, customer },
 			'A Stripe payment has a product outside the catalog: its payer gets nothing.',
 		)
+		// Its row and its credits, if any, still follow a refund.
+		const held = ownModel(running.purchase, row)
+		if (held !== undefined) await save(held, id, null, paidOf(payment))
+		if (ownModel(running.balance, row) !== undefined) {
+			await settleCredits(row.payer, payment, new Map(), 'purchase')
+		}
 		return
 	}
 	const purchase = ownModel(running.purchase, row)
 	if (purchase !== undefined) {
-		const refunded = payment.disputeLost ? payment.amount : payment.refunded
-		const values = {
-			amount: payment.amount,
-			...currencyOf(purchase, payment),
-			refunded,
-			// A free purchase, after a full discount, is paid, not refunded.
-			status: lost(payment) ? 'refunded' : 'paid',
-			receiptUrl: payment.receiptUrl,
-		}
+		const values = { ...paidOf(payment), ...currencyOf(purchase, payment) }
 		const create = {
 			product: product.key,
 			quantity: payment.quantity,
@@ -156,14 +160,27 @@ async function writeInvoice(
 	row: Customer,
 	invoice: StripeInvoice,
 	readAt: Date,
+	lastReadAt: Date,
 ): Promise<void> {
 	const sums = new Map<string, number>()
+	let ended = false
 	for (const { product: key, price, quantity, end } of invoice.periods) {
 		const product = key === null ? undefined : running.products.get(key)
-		if (end <= readAt || price === null || !product || !('prices' in product)) {
-			continue
+		if (price === null || !product || !('prices' in product)) continue
+		const gives = product.prices[price]?.gives ?? []
+		if (end > readAt) totals(gives, quantity, sums)
+		else ended ||= gives.length > 0
+	}
+	// Paid since the last sync, so no `gives` added later: a sync came late.
+	if (ended && invoice.paidAt > lastReadAt && !lost(invoice)) {
+		const { id, customerId: customer } = invoice
+		// By a clock behind Stripe's, the last sync may have given them.
+		if ((await movesOf([id])).get(id)?.given.size === 0) {
+			running.logger.error(
+				{ invoice: id, customer, payer: row.payer },
+				'A Stripe invoice was read after the period it paid ended: its payer gets no credits for it.',
+			)
 		}
-		totals(product.prices[price]?.gives ?? [], quantity, sums)
 	}
 	if (sums.size === 0 && !lost(invoice)) return
 	await settleCredits(row.payer, invoice, sums, 'subscription')
@@ -179,32 +196,19 @@ const readsInvoices = ({ products, balance }: Running): boolean =>
 	)
 
 /** The next time one of the live subscriptions changes by itself. */
-function renewsAt(state: CustomerState): Date | null {
+function renewsAt(state: CustomerState, readAt: Date): Date | null {
 	const times = state.subscriptions
 		.filter(({ status }) => liveStatuses.includes(status))
 		.flatMap((one) => [
 			one.currentPeriodEnd,
-			one.cancelAt,
-			one.trialEnd,
-			one.scheduled?.at ?? null,
+			// A date already passed, as an ended trial's, changes nothing more.
+			...[one.cancelAt, one.trialEnd, one.scheduled?.at ?? null].filter(
+				(time) => time !== null && time > readAt,
+			),
 		])
 		.filter((time) => time !== null)
 		.map((time) => time.getTime())
 	return times.length === 0 ? null : new Date(Math.min(...times))
-}
-
-/** Ends the live rows of a customer Stripe deleted, and forgets it. */
-async function forget(running: Running, row: Customer): Promise<void> {
-	const subscription = ownModel(running.subscription, row)
-	if (subscription !== undefined) {
-		const where = {
-			payer: { is: { id: row.payer } },
-			status: { in: liveStatuses },
-		}
-		const data = { status: 'canceled', canceledAt: new Date() }
-		await subscription.queries.updateManyAndReturn({ where, data }, M)
-	}
-	await StripeCustomer.delete({ where: { id: row.id } }, M)
 }
 
 /** Writes what was read of the customer, under its lock. */
@@ -213,9 +217,10 @@ async function write(
 	row: Customer,
 	state: CustomerState,
 	readAt: Date,
+	lastReadAt: Date,
 ) {
 	if (state.deleted) {
-		await forget(running, row)
+		await forget(row)
 		return
 	}
 	const subscription = ownModel(running.subscription, row)
@@ -229,7 +234,7 @@ async function write(
 	}
 	if (ownModel(running.balance, row) !== undefined) {
 		for (const invoice of state.invoices) {
-			await writeInvoice(running, row, invoice, readAt)
+			await writeInvoice(running, row, invoice, readAt, lastReadAt)
 		}
 	}
 	// Enqueued with the write: a sync that writes nothing read older.
@@ -256,6 +261,18 @@ export async function syncCustomer(id: string): Promise<void> {
 	const stripeId = begun?.stripeId ?? null
 	if (begun === undefined || stripeId === null) return
 	const readAt = new Date()
+	const payers = payersOf(running).get(begun.model)
+	const where = { id: begun.payer }
+	if (
+		payers !== undefined &&
+		(await payers.findUnique({ where }, M)) === null
+	) {
+		// A payer in the trash connects to no row: the hourly job syncs it once
+		// it is back (D-503).
+		const data = { renewsAt: readAt }
+		await StripeCustomer.updateMany({ where: { id }, data }, M)
+		return
+	}
 	const invoices = readsInvoices(running)
 	// Only a catalog that sells once has Checkouts a discount made free.
 	const free = [...running.products.values()].some((one) => !('prices' in one))
@@ -265,14 +282,15 @@ export async function syncCustomer(id: string): Promise<void> {
 		const data = {
 			syncWritten: number,
 			syncedAt: readAt,
-			renewsAt: renewsAt(state),
+			renewsAt: renewsAt(state, readAt),
 		}
 		// The customer's lock, taken by the write.
 		const [row] = await StripeCustomer.updateManyAndReturn(
 			{ where: { id, stripeId, syncWritten: { lt: number } }, data },
 			M,
 		)
-		if (row !== undefined) await write(running, row, state, readAt)
+		const lastReadAt = begun.syncedAt ?? begun.createdAt
+		if (row !== undefined) await write(running, row, state, readAt, lastReadAt)
 	})
 	// Outside the lock, as any call to Stripe (D-380).
 	for (const one of state.subscriptions) {

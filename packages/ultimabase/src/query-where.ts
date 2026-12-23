@@ -5,6 +5,9 @@ import type { Condition, Filter, ScalarType } from './adapter.ts'
 import { storedValue } from './decimal.ts'
 import { InvalidQuery } from './errors.ts'
 import type { FieldInfo, ModelInfo } from './schema.ts'
+import type { Nesting } from './filter-nesting.ts'
+import { checkNesting, copying, sentFilter, under } from './filter-nesting.ts'
+import type { Related } from './one-of-where.ts'
 import { oneOfFilters } from './one-of-where.ts'
 import { concealed } from './one-sided.ts'
 import { listCondition } from './query-conditions.ts'
@@ -104,18 +107,19 @@ const base = new Set(['equals', 'not', 'in', 'notIn'])
 const ordered = new Set(['lt', 'lte', 'gt', 'gte'])
 const text = new Set(['contains', 'startsWith', 'endsWith'])
 
-function operators(type: Single): ReadonlySet<string> {
-	if (
-		type === 'number' ||
-		type === 'decimal' ||
-		type === 'dateTime' ||
-		type === 'date'
-	)
-		return new Set([...base, ...ordered])
-	if (type === 'string') return new Set([...base, ...text, 'mode'])
-	if (type === 'id' || type === 'enum') return new Set([...base, ...text])
-	return base
-}
+const sorted = new Set([...base, ...ordered])
+const texts = new Set([...base, ...text])
+
+/** The operators of each type; the others take `base` alone. */
+const operators: ReadonlyMap<Single, ReadonlySet<string>> = new Map([
+	['number', sorted],
+	['decimal', sorted],
+	['dateTime', sorted],
+	['date', sorted],
+	['string', new Set([...texts, 'mode'])],
+	['id', texts],
+	['enum', texts],
+])
 
 /**
  * The operands of a value other than the field's, as an aggregate's in a
@@ -150,7 +154,7 @@ function scalarCondition(
 	if (value === null || !isObject(value)) {
 		return { equals: check(value, path, true) }
 	}
-	const allowed = operators(type)
+	const allowed = operators.get(type) ?? base
 	const condition: { [operator: string]: unknown } = {}
 	let insensitive = false
 	for (const [operator, operand] of entries(value, path)) {
@@ -247,7 +251,7 @@ function relationFilters(
 	value: unknown,
 	path: string,
 	scope: Scope | undefined,
-	depth: number,
+	nesting: Nesting,
 ): Filter[] {
 	const target = modelOf(models, field.target)
 	const view = viewWhere(models, model, field, value, path, scope)
@@ -266,7 +270,15 @@ function relationFilters(
 		const inner =
 			operand === null && field.kind === 'one'
 				? null
-				: normalizeWhere(models, target, operand, at, scope, false, depth + 1)
+				: normalizeWhere(
+						models,
+						target,
+						operand,
+						at,
+						scope,
+						false,
+						under(nesting),
+					)
 		filters.push({
 			[field.name]:
 				readable === undefined
@@ -285,27 +297,15 @@ function list(
 	single: boolean,
 	scope: Scope | undefined,
 	stored: boolean,
-	depth: number,
+	nesting: Nesting,
 ): Filter[] {
 	const at = (item: unknown, to: string) =>
-		normalizeWhere(models, model, item, to, scope, stored, depth + 1)
+		normalizeWhere(models, model, item, to, scope, stored, under(nesting))
 	if (Array.isArray(value)) {
 		return value.map((item: unknown, index) => at(item, `${path}.${index}`))
 	}
 	if (single) return [at(value, path)]
 	throw new InvalidQuery(path, `${path} must be a list.`)
-}
-
-/** The most levels a filter nests, well within the stack (D-228). */
-export const maxFilterDepth = 32
-
-/** Refuses a filter `depth` levels deep, past `maxFilterDepth` (D-228). */
-export function checkDepth(depth: number, path: string): void {
-	if (depth <= maxFilterDepth) return
-	throw new InvalidQuery(
-		path,
-		`${path}: the filter is nested more than ${maxFilterDepth} levels deep.`,
-	)
 }
 
 /**
@@ -322,16 +322,25 @@ export function normalizeWhere(
 	path: string,
 	scope?: Scope,
 	stored = false,
-	depth = 1,
+	nesting: Nesting = sentFilter(),
 ): Filter {
-	checkDepth(depth, path)
+	checkNesting(nesting, path)
 	const filter: { [key: string]: Condition | Filter[] } = {}
 	const relations: Filter[] = []
 	for (const [key, value] of entries(where, path)) {
 		const at = `${path}.${key}`
 		if (key === 'AND' || key === 'NOT' || key === 'OR') {
 			const single = key !== 'OR'
-			filter[key] = list(models, model, value, at, single, scope, stored, depth)
+			filter[key] = list(
+				models,
+				model,
+				value,
+				at,
+				single,
+				scope,
+				stored,
+				nesting,
+			)
 			continue
 		}
 		if (key === '_search' && searchedFields(model.fields.values()).length > 0) {
@@ -341,10 +350,11 @@ export function normalizeWhere(
 		const oneOf = model.oneOfs.get(key)
 		if (oneOf !== undefined) {
 			scope?.check(model, key, at, 'filters')
-			const related = (name: string, operand: unknown, to: string) => {
+			const related: Related = (name, operand, to, copied) => {
 				const one = model.fields.get(name)
 				if (one?.kind !== 'one') throw new Error('A kind has its one.')
-				return relationFilters(models, model, one, operand, to, scope, depth)
+				const inside = copied ? copying(nesting) : nesting
+				return relationFilters(models, model, one, operand, to, scope, inside)
 			}
 			relations.push(...oneOfFilters(model.name, oneOf, value, at, related))
 			continue
@@ -360,7 +370,7 @@ export function normalizeWhere(
 		scope?.check(model, key, at, 'filters')
 		if (field !== undefined && field.kind !== 'scalar') {
 			relations.push(
-				...relationFilters(models, model, field, value, at, scope, depth),
+				...relationFilters(models, model, field, value, at, scope, nesting),
 			)
 			continue
 		}
@@ -376,8 +386,10 @@ export function normalizeWhere(
 	}
 	const [only, ...others] = relations
 	if (only === undefined) return filter
-	// One relation filter stays in place; more join `AND`.
-	if (others.length === 0 && filter['AND'] === undefined) {
+	// One relation filter stays in place; more join `AND`, and so does one
+	// whose key the `where` holds: the `OR` of a `oneOf`'s `is` (D-247).
+	const apart = Object.keys(only).every((key) => filter[key] === undefined)
+	if (others.length === 0 && apart && filter['AND'] === undefined) {
 		return { ...filter, ...only }
 	}
 	const and = filter['AND']

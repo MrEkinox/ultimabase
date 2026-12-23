@@ -36,7 +36,7 @@ const Reader = defineModel({
 	name: 'Reader',
 	fields: (f) => ({
 		name: f.string(),
-		featured: f.one(() => Book, { optional: true, unique: true }),
+		featured: f.one(() => Book, { optional: true }),
 	}),
 })
 
@@ -125,11 +125,17 @@ describe('the indexes in a test schema', () => {
 			[{ endsWith: 'dune', mode: 'insensitive' }, ['Children of DUNE', 'Dune']],
 			[{ equals: 'dune', mode: 'insensitive' }, ['Dune']],
 			[{ startsWith: 'dune', mode: 'insensitive' }, ['Dune', 'Dune Messiah']],
+			[{ in: ['dune', 'EMMA'], mode: 'insensitive' }, ['Dune', 'Emma']],
 		]
 		for (const [where, expected] of cases) {
 			expect(await found(where)).toStrictEqual(expected)
 			expect(await plan(async () => found(where))).toContain('book_title_trgm')
 		}
+		// Past 20 items, lowering each row once costs less (D-488).
+		const others = Array.from({ length: 20 }, (_, at) => `nope ${at}`)
+		const long = { in: [...others, 'EMMA'], mode: 'insensitive' }
+		expect(await found(long)).toStrictEqual(['Emma'])
+		expect(await plan(async () => found(long))).not.toContain('book_title_trgm')
 	})
 
 	it('serves an insensitive equality with a case-insensitive key', async () => {
@@ -137,16 +143,19 @@ describe('the indexes in a test schema', () => {
 			{ data: [{ username: 'Alice' }, { username: 'Bob' }] },
 			M,
 		)
-		const find = async () =>
-			Account.findMany(
-				{
-					where: { username: { equals: 'ALICE', mode: 'insensitive' } },
-					select: { username: true },
-				},
-				M,
-			)
-		expect(await find()).toStrictEqual([{ username: 'Alice' }])
-		expect(await plan(find)).toContain('account_username_lower_key')
+		const mode = 'insensitive'
+		const listed = { username: { in: ['ALICE', 'eve'], mode } } as const
+		const wheres = [
+			{ username: { equals: 'ALICE', mode } },
+			listed,
+			{ OR: [listed, { username: { equals: 'eve', mode } }] },
+		] as const
+		for (const where of wheres) {
+			const find = async () =>
+				Account.findMany({ where, select: { username: true } }, M)
+			expect(await find()).toStrictEqual([{ username: 'Alice' }])
+			expect(await plan(find)).toContain('account_username_lower_key')
+		}
 	})
 
 	it("pages a room's newest messages through the index over createdAt", async () => {

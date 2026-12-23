@@ -19,7 +19,7 @@ import type { Limiter, RateLimit } from './limit.ts'
 import { tooMany } from './limit.ts'
 import type { Probes } from './probes.ts'
 import { probeRoutes } from './probes.ts'
-import { hold } from './request.ts'
+import { hold, isLeaving } from './request.ts'
 import { resetRoutes } from './reset.ts'
 import { bodyLimitOf } from './server.ts'
 import type { Gate } from './upgrade.ts'
@@ -115,15 +115,6 @@ function refused(error: HTTPException, c: Context): Response {
 	const message = error.message === '' ? (name ?? code) : error.message
 	return c.json({ code, message }, error.status)
 }
-
-/**
- * Whether `error` came from the client leaving: its body read cut, or the
- * request's signal, as a `fetch` given it throws.
- */
-const isLeaving = (error: unknown, signal: AbortSignal) =>
-	signal.aborted &&
-	(error === signal.reason ||
-		(error instanceof Error && Reflect.get(error, 'code') === 'ECONNRESET'))
 
 /** A `PublicError` as is; any other error masked, logged with its id. */
 function failed(error: unknown, c: Context, logger: Logger): Response {

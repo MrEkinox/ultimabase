@@ -65,6 +65,7 @@
 		"@ultimabase/jobs": "workspace:*",
 		"@ultimabase/postgres": "workspace:*",
 		"@ultimabase/rest": "workspace:*",
+		"@ultimabase/soft-delete": "workspace:*",
 		"@ultimabase/stripe": "workspace:*",
 		"@ultimabase/testing": "workspace:*",
 		"pg": "8.23.1",

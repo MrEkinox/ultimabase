@@ -90,12 +90,38 @@ const dated = defineJob({
 	},
 })
 
+const ordered: string[] = []
+const noting = defineJob({
+	name: 'noting',
+	run: ({ id }) => {
+		ordered.push(id)
+	},
+})
+// A provider that answers no call: each run fails after 30 seconds.
+const slowly = defineJob({
+	name: 'slowly',
+	run: () => {
+		vi.setSystemTime(Date.now() + 30_000)
+		throw new Error('Timed out.')
+	},
+})
+
 const app = defineApp({
 	database: memory(),
 	models: [],
 	plugins: [
 		jobsPlugin({
-			jobs: [closeRoom, flaky, chain, forever, dated, throwing, noted],
+			jobs: [
+				closeRoom,
+				flaky,
+				chain,
+				forever,
+				dated,
+				throwing,
+				noted,
+				noting,
+				slowly,
+			],
 		}),
 	],
 	logger: appLogger,
@@ -218,6 +244,28 @@ describe('a job enqueued', () => {
 		expect(chained).toBe(3)
 	})
 
+	it('runs the oldest due runs first', async () => {
+		ordered.length = 0
+		for (let nth = 0; nth < 25; nth++) {
+			await noting.enqueue({ after: minute - nth * 1000 })
+		}
+		const oldest = (await rows()).slice(0, 20).map(({ id }) => id)
+		vi.setSystemTime(start.getTime() + minute)
+		await runJobs()
+		expect(ordered).toHaveLength(25)
+		expect(ordered.slice(0, 20).toSorted()).toStrictEqual(oldest.toSorted())
+	})
+
+	it('has runJobs() run every due run, however many', async () => {
+		ordered.length = 0
+		await transaction(async () => {
+			for (let nth = 0; nth < 2001; nth++) await noting.enqueue({ after: 1000 })
+		})
+		vi.setSystemTime(start.getTime() + 1000)
+		await runJobs()
+		expect(ordered).toHaveLength(2001)
+	}, 30_000)
+
 	it('stops runJobs() after 100 passes of a job that enqueues itself', async () => {
 		await forever.enqueue()
 		await expect(runJobs()).rejects.toThrow('runJobs stopped after 100 passes')
@@ -252,6 +300,13 @@ describe('a run that fails', () => {
 			{ level: 'warn', message: 'The job flaky failed: it runs again.' },
 		])
 		expect(warned).toStrictEqual([new Error('Not yet.'), new Error('Not yet.')])
+	})
+
+	it('waits from its failure, not from its start', async () => {
+		await slowly.enqueue()
+		await runJobs()
+		const dueAt = new Date(start.getTime() + 30_000 + 10_000)
+		expect(await rows()).toMatchObject([{ attempts: 1, dueAt }])
 	})
 
 	it('turns failed after ten attempts, and is kept', async () => {
@@ -342,6 +397,25 @@ describe('a run that fails', () => {
 		vi.setSystemTime(start.getTime() + minute + 1)
 		await runJobs()
 		expect(closed).toHaveLength(1)
+	})
+})
+
+describe('the poll', () => {
+	it('runs a delayed run within five seconds of its time', async () => {
+		ordered.length = 0
+		vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
+		await app.start()
+		try {
+			await noting.enqueue({ after: 1000 })
+			vi.advanceTimersByTime(5000)
+			// Not vi.waitFor, which would move the clock on.
+			for (let turn = 0; turn < 100 && ordered.length === 0; turn++) {
+				await new Promise((resolve) => setImmediate(resolve))
+			}
+			expect(ordered).toHaveLength(1)
+		} finally {
+			await app.stop()
+		}
 	})
 })
 

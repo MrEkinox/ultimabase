@@ -98,5 +98,21 @@ export function decimals(create: () => Adapter): void {
 				_max: { amount: '9.00', code: null },
 			})
 		})
+
+		it('averages exactly, rounded to a double once', async () => {
+			const cases = [
+				[['57.31', '21.27', '81.50'], 53.36],
+				[['0.05', '48.46', '100.04'], 49.516666666666666],
+				[['-0.10', '-0.10', '0.10'], -0.03333333333333333],
+			] as const
+			for (const [prices, amount] of cases) {
+				await Price.deleteMany({ where: {} }, M)
+				const data = prices.map((price) => ({ amount: price }))
+				await Price.createMany({ data }, M)
+				expect(await Price.aggregate({ _avg: { amount: true } }, M)).toEqual({
+					_avg: { amount },
+				})
+			}
+		})
 	})
 }

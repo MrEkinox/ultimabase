@@ -24,13 +24,14 @@ function counted(): Adapter {
 		count: trip(adapter.count),
 		aggregate: trip(adapter.aggregate),
 		write: trip(adapter.write),
-		begin: trip(async (): Promise<Transaction> => {
-			const tx = await adapter.begin()
+		begin: trip(async (options): Promise<Transaction> => {
+			const tx = await adapter.begin(options)
 			return {
 				find: trip(async (read) => tx.find(read)),
 				count: trip(async (read) => tx.count(read)),
 				aggregate: trip(async (read) => tx.aggregate(read)),
 				write: trip(async (write) => tx.write(write)),
+				...(tx.savepoint && { savepoint: tx.savepoint.bind(tx) }),
 				commit: trip(async () => tx.commit()),
 				rollback: trip(async () => tx.rollback()),
 			}

@@ -3,7 +3,7 @@ import { httpPlugin } from '@ultimabase/http'
 import type { Adapter, Transaction } from 'ultimabase'
 import { allow, defineApp, definePlugin, memory, transaction } from 'ultimabase'
 import { files, filesPlugin, memoryFiles } from './index.ts'
-import { sweep } from './lifecycle.ts'
+import { purged, sweep } from './lifecycle.ts'
 import { FilesBlob } from './model.ts'
 import {
 	alice,
@@ -16,7 +16,7 @@ import {
 	started,
 	text,
 } from './test/app.ts'
-import { shown } from './media.ts'
+import { shown, typeOf } from './media.ts'
 import { upload } from './upload.ts'
 
 type Started = Awaited<ReturnType<typeof started>>
@@ -330,6 +330,47 @@ describe('an upload', () => {
 		expect(types).toStrictEqual(['application/octet-stream', 'application/pdf'])
 	})
 
+	it('takes an SVG with an XML prolog when accept lists it, as a download (D-482)', async () => {
+		const svg = new TextEncoder().encode(
+			'<?xml version="1.0"?>\n<svg xmlns="http://www.w3.org/2000/svg"/>',
+		)
+		const listed = ['image/*', 'image/svg+xml']
+		expect(await typeOf(svg, 'image/svg+xml', listed)).toStrictEqual({
+			type: 'image/svg+xml',
+			attachment: true,
+		})
+		const refused = { code: 'UNSUPPORTED_MEDIA_TYPE' }
+		await expect(
+			typeOf(svg, 'image/svg+xml', ['image/*']),
+		).rejects.toMatchObject(refused)
+		// Its bytes say XML: no other type is believed.
+		await expect(
+			typeOf(svg, 'text/plain', ['text/plain']),
+		).rejects.toMatchObject(refused)
+	})
+
+	it('detects a type without its parameters, and a TIFF from its first bytes (D-482)', async () => {
+		// The first page of an Ogg stream that holds Opus.
+		const opus = new Uint8Array(64)
+		opus.set(new TextEncoder().encode('OggS'))
+		opus.set(new TextEncoder().encode('OpusHead'), 28)
+		expect(await typeOf(opus, undefined, ['audio/ogg'])).toStrictEqual({
+			type: 'audio/ogg',
+			attachment: false,
+		})
+		// Its directory is at 1 MB, past the bytes the type is read from.
+		const small = new Uint8Array(4100)
+		small.set([0x49, 0x49, 0x2a, 0, 0, 0, 0x10, 0])
+		const big = new Uint8Array(4100)
+		big.set([0x4d, 0x4d, 0, 0x2a, 0, 0x10, 0, 0])
+		for (const tiff of [small, big]) {
+			expect(await typeOf(tiff, undefined, ['image/tiff'])).toStrictEqual({
+				type: 'image/tiff',
+				attachment: false,
+			})
+		}
+	})
+
 	it('serves only images, audio, video and PDF inline (D-351)', async () => {
 		const { storage } = await start()
 		// Detected as application/xml; a browser runs their scripts.
@@ -598,6 +639,7 @@ describe('a write', () => {
 			{ where: { id: post.id }, data: { cover: second } },
 			{ as: alice },
 		)
+		await purged()
 		const rows = await blobs()
 		expect(rows.map(({ name }) => name)).toStrictEqual(['second.png', 'thumb'])
 		expect(storage.objects.size).toBe(2)
@@ -610,6 +652,7 @@ describe('a write', () => {
 			{ where: { id: post.id }, data: { cover: null } },
 			{ as: alice },
 		)
+		await purged()
 		expect(await blobs()).toStrictEqual([])
 		expect(storage.objects.size).toBe(0)
 	})
@@ -647,8 +690,52 @@ describe('a write', () => {
 			{ where: { id: post.id }, select: { id: true } },
 			{ as: alice },
 		)
+		await purged()
 		expect(await blobs()).toStrictEqual([])
 		expect(storage.objects.size).toBe(0)
+	})
+
+	it('answers before the storage deletes, a few deletions at a time, which the stop waits for (D-501)', async () => {
+		const storage = memoryFiles()
+		const touched: string[] = []
+		const { app, warnings } = await start({ storage }, watched(touched))
+		const posts = await Promise.all(
+			['a', 'b', 'c'].map(async (name) => {
+				const { id } = await attachment(name)
+				const data = { title: name, attachments: [id] }
+				return Post.create({ data }, { as: alice })
+			}),
+		)
+		const freed = Promise.withResolvers<undefined>()
+		const remove = storage.delete.bind(storage)
+		const deleting = vi.spyOn(storage, 'delete')
+		deleting.mockImplementation(async (key) => {
+			await freed.promise
+			await remove(key)
+		})
+		const [first, ...others] = posts
+		await Post.delete({ where: { id: first?.id ?? '' } }, { as: alice })
+		await vi.waitFor(() => expect(deleting).toHaveBeenCalledOnce())
+		for (const { id } of others) {
+			await Post.delete({ where: { id } }, { as: alice })
+		}
+		// The purge under way is not over: the two others wait for it.
+		expect(deleting).toHaveBeenCalledOnce()
+		let stopped = false
+		const stopping = (async () => {
+			await app.stop()
+			stopped = true
+		})()
+		await new Promise((resolve) => setTimeout(resolve, 10))
+		expect(stopped).toBe(false)
+		touched.length = 0
+		freed.resolve(undefined)
+		await stopping
+		running = undefined
+		expect(storage.objects.size).toBe(0)
+		// One read for both.
+		expect(touched.filter((kind) => kind === 'find')).toHaveLength(1)
+		expect(warnings).toStrictEqual([])
 	})
 
 	it('reads no blob when a deleted row holds no file (D-351)', async () => {
@@ -735,6 +822,7 @@ describe('a list', () => {
 			{ as: alice },
 		)
 		expect(ids(removed)).toStrictEqual([a?.id, c?.id])
+		await purged()
 		expect(storage.objects.size).toBe(2)
 		const set = await Post.update(
 			{ where, data: { attachments: { set: [c?.id ?? ''] } } },
@@ -746,6 +834,7 @@ describe('a list', () => {
 			{ as: alice },
 		)
 		expect(ids(reordered)).toStrictEqual([c?.id])
+		await purged()
 		expect((await blobs()).map(({ name }) => name)).toStrictEqual(['c'])
 		expect(storage.objects.size).toBe(1)
 	})
@@ -870,6 +959,36 @@ describe('the sweep', () => {
 		expect(most).toBe(16)
 		expect(new Set(deleted).size).toBe(1001)
 		expect(await blobs()).toStrictEqual([])
+	})
+
+	it('goes past the objects the storage refuses to delete, and stops after 500 of them (D-482)', async () => {
+		const { storage, warnings } = await start()
+		await FilesBlob.createMany(
+			{ data: Array.from({ length: 1001 }, (_, at) => releasedRow(at)) },
+			M,
+		)
+		const locked = await FilesBlob.findMany({ where: {}, take: 300 }, M)
+		const keys = new Set(locked.map(({ key }) => key))
+		const deleting = vi
+			.spyOn(storage, 'delete')
+			.mockImplementation(async (key) => {
+				if (keys.has(key)) throw new Error('Locked.')
+				return Promise.resolve()
+			})
+		await sweep()
+		expect(new Set((await blobs()).map(({ key }) => key))).toStrictEqual(keys)
+		// Each one is tried once.
+		expect(deleting).toHaveBeenCalledTimes(1001)
+		expect(warnings).toHaveLength(1)
+		await FilesBlob.createMany(
+			{ data: Array.from({ length: 1001 }, (_, at) => releasedRow(at + 2000)) },
+			M,
+		)
+		deleting.mockReset().mockRejectedValue(new Error('Down.'))
+		await sweep()
+		expect(deleting).toHaveBeenCalledTimes(500)
+		expect(await blobs()).toHaveLength(1301)
+		expect(warnings).toHaveLength(2)
 	})
 
 	it('deletes the rows of the objects it deleted only (D-351)', async () => {

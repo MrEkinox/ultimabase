@@ -173,8 +173,16 @@ export async function resolveOneOf(
 	if (id !== undefined) {
 		return { kind, field, operation: 'connect', operand: { id } }
 	}
-	origins.set(write.create, [...at, 'create'])
-	return { kind, field, operation: 'create', operand: write.create }
+	const origin = [...at, 'create']
+	const operand = filled(
+		model,
+		write.where,
+		write.create,
+		['data', ...origin].join('.'),
+	)
+	origins.set(operand, origin)
+	mayRace(model, write.where)
+	return { kind, field, operation: 'create', operand }
 }
 
 /** The row a hook's `delete` item already holds (D-128). */

@@ -55,6 +55,8 @@ export function eventsTo(request: Request, closed: () => void): Events {
 		stream.end()
 	}
 	request.signal.addEventListener('abort', () => stream.destroy())
+	// A client that left before this has no `abort` to come.
+	if (request.signal.aborted) stream.destroy()
 	const headers: Record<string, string> = {
 		'content-type': 'text/event-stream; charset=utf-8',
 		'cache-control': 'no-store',

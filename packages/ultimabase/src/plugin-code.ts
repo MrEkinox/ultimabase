@@ -82,11 +82,14 @@ function apisOf(plugin: string, names: readonly string[]): object {
 const isList = (value: unknown): value is readonly unknown[] =>
 	Array.isArray(value)
 
+const indexKeys = ['fields', 'unique', 'contains']
+
 /** `addedIndexes`, each `{ fields, unique?, contains? }`; startup checks the fields. */
 function indexesOf(value: unknown, path: string): readonly IndexDefinition[] {
 	const indexes = value ?? []
 	const valid = (index: unknown): index is IndexDefinition =>
 		isObject(index) &&
+		Object.keys(index).every((key) => indexKeys.includes(key)) &&
 		isList(index['fields']) &&
 		index['fields'].every((field) => typeof field === 'string') &&
 		(index['unique'] === undefined || typeof index['unique'] === 'boolean') &&

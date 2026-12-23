@@ -17,6 +17,7 @@ import {
 	readableOneOfs,
 	rowsOf,
 	run,
+	sortDepth,
 } from './internal.ts'
 
 const limits = { take: 2, maxTake: 5, model: { name: 'Post' } }
@@ -29,6 +30,17 @@ const stops = (value: object, message: string) =>
 	expect(() => jsonSchemaOf(value, 'input', 'f')).toThrow(new Refused(message))
 const refused = (args: { readonly [key: string]: unknown }) => () =>
 	pageOf('connection', limits, args, false, at)
+
+describe('sortDepth', () => {
+	it('counts the relations of the deepest path', () => {
+		expect(sortDepth({ title: 'asc' })).toBe(0)
+		expect(sortDepth([{ a: { b: { c: 'asc' } } }, { a: { b: 'asc' } }])).toBe(2)
+	})
+
+	it('takes a list longer than a call takes arguments', () => {
+		expect(sortDepth(Array.from({ length: 300_000 }, () => ({})))).toBe(0)
+	})
+})
 
 describe('pageOf', () => {
 	it('reads one row more than asked, after a cursor', () => {

@@ -3080,7 +3080,7 @@ await User.delete({ where: { id } }, { as: caller })
 
 ## D-91: `start` and `stop` at run time
 
-Amended by D-204 and D-395.
+Amended by D-204, D-395, D-497.
 
 Choice: eight details of D-58 and D-59 at run time.
 
@@ -3184,7 +3184,7 @@ few lines.
 
 ## D-93: The default logger is readable in a terminal
 
-Amended by D-455.
+Amended by D-455, D-499.
 
 Choice: amends D-58. Without a `logger`, the kernel's console logger writes a
 readable line when the stream it writes to is a terminal (`isTTY`; stdout
@@ -4100,7 +4100,7 @@ await Ticket.update({ where: { id }, data: { label: 'x' } }, { as: master })
 
 ## D-105: `ultimabase.config.ts`, the `ultimabase` commands and a schema snapshot
 
-Amended by D-171, D-232, D-280, D-307, D-347, D-356, D-445 and D-446.
+Amended by D-171, D-232, D-280, D-307, D-347, D-356, D-445, D-446, D-496.
 
 Choice: amends D-26, D-73 and D-98 point 1.
 
@@ -4688,7 +4688,8 @@ curl -X POST localhost:3000/webhooks/stripe -d '{"id":"…"}' \
 
 ## D-107: `graphqlPlugin()`, the schema it generates and how it mounts
 
-Amended by D-125, D-128, D-132, D-153, D-185, D-206, D-227 and D-349.
+Amended by D-125, D-128, D-132, D-153, D-185, D-206, D-227, D-349, D-480
+and D-481.
 
 Choice: completes D-16, D-34, D-41, D-45 and D-55.
 
@@ -5443,7 +5444,8 @@ curl localhost:3000/graphql -H 'authorization: Bearer expired…' -d '…'
 
 ## D-113: `passwordPlugin()`, linked accounts, plugin functions and `viewer`
 
-Amended by D-115, D-125, D-160, D-161, D-162, D-198, D-209, D-212 and D-354.
+Amended by D-115, D-125, D-160, D-161, D-162, D-198, D-209, D-212, D-354 and
+D-483.
 
 Choice: completes D-33, D-56, D-109 and D-112, and amends D-56, D-109 and
 D-112.
@@ -5829,7 +5831,7 @@ before.
 
 ## D-117: Password reset and email verification
 
-Amended by D-162, D-212, D-357 and D-368.
+Amended by D-162, D-212, D-357, D-368, D-483, D-502.
 
 Choice: completes D-113 point 12 and D-115.
 
@@ -6087,7 +6089,7 @@ await Post.findMany({ where: { tags: { hasSome: ['ts', 'node'] } } })
 
 ## D-121: Plugins complete a user caller
 
-Amended by D-126 and D-332.
+Amended by D-126, D-332 and D-478.
 
 Choice: completes D-15 and D-19, which promise plugin keys on the caller.
 
@@ -7126,6 +7128,8 @@ examples/
 
 ## D-132: Integer fields, and number updates computed on the locked row
 
+Amended by D-489.
+
 Choice: completes D-09; amends D-20, D-98 point 2 and D-107's scalars.
 
 1. `f.number({ integer: true })` is a whole number from -2,147,483,648 to
@@ -7860,7 +7864,7 @@ import { isRow, issueOf } from 'ultimabase/internal'
 
 ## D-140: Case-insensitive string filters
 
-Amended by D-170.
+Amended by D-170, D-488.
 
 Choice: amends D-20, which left them to a search plugin.
 
@@ -9491,9 +9495,7 @@ api: ({ plugins }) => plugins.http.mount(uploads, { bodyLimit: false })
 
 ## D-154: Realtime: live lists and live rows
 
-Amended by D-163, D-166, D-178, D-186, D-187, D-195, D-196, D-223, D-226,
-D-229, D-230, D-252, D-254, D-266, D-271, D-272, D-273, D-310,
-D-311, D-312, D-315, D-317, D-332, D-442, D-444 and D-472.
+Amended by D-163, D-166, D-178, D-186, D-187, D-195, D-196, D-223, D-226, D-229, D-230, D-252, D-254, D-266, D-271, D-272, D-273, D-310, D-311, D-312, D-315, D-317, D-332, D-442, D-444, D-472, D-479, D-481, D-492.
 
 Choice: completes D-25; amends D-106 (WebSocket upgrades), D-107 (the
 `Subscription` type), D-109 (live functions) and D-129 (live reads over
@@ -9692,7 +9694,7 @@ maxConnectionRows })`; a subscribe past either fails with
    - The transport keeps every completed live list 10 seconds, with what it
      sent: `complete` carries nothing, so any may be resumed. A kept list
      still follows its changes, which wait, and still counts against the
-     connection's limits.
+     connection's limits, until a new live read needs its place (D-481).
    - A resume sends the changes that waited, then the new rows only, as a
      `changes` message; the revision goes on. A grow always sends that
      message, empty when no row follows, so that `fetchMore` knows it is
@@ -10504,6 +10506,8 @@ api: ({ plugins }) => {
 
 ## D-161: Checking the current password
 
+Amended by D-483.
+
 Choice: completes D-113 and amends D-113 and D-114.
 
 1. `User.checkPassword({ id, password }, { as, client })` checks the user's
@@ -11093,6 +11097,8 @@ if (email.kind === 'passwordChanged') {
 
 ## D-170: Case-insensitive unique keys
 
+Amended by D-488.
+
 Choice: amends D-52 and D-140.
 
 1. A `string` field takes `unique: 'insensitive'`:
@@ -11352,7 +11358,7 @@ export const { plugin: archivePlugin, use: archive } = definePlugin<Archive>({
 
 ## D-173: `yarn validate` runs in 90 seconds at most
 
-Amended by D-210, D-304 and D-321.
+Amended by D-210, D-304, D-321, D-493.
 
 Choice: amends D-06. `yarn validate` stays under 90 seconds locally, instead
 of one minute. The other budgets of D-06 are unchanged: PostgreSQL tests in a
@@ -12145,7 +12151,7 @@ most.
 
 ## D-184: A virtual's `needs` takes a stored `one` relation's key
 
-Amended by D-456.
+Amended by D-456, D-475.
 
 Choice: amends D-151.
 
@@ -13336,6 +13342,8 @@ Rejected:
 
 ## D-201: `ultimabase generate` writes the plugins' generated files
 
+Amended by D-496.
+
 Choice: amends D-191 points 1, 2 and 6.
 
 1. A plugin declares the files it generates with `generate`: it receives
@@ -13944,6 +13952,8 @@ plugins: [
 
 ## D-208: A transaction ends once its queries settle
 
+Amended by D-477.
+
 Choice: amends D-36.
 
 1. A transaction sends its `ROLLBACK` or its `COMMIT` only once every
@@ -14157,6 +14167,8 @@ await User.delete({ where: { id } }, { as: master })
 ```
 
 ## D-212: A new password ends the links and sessions of the old one
+
+Amended by D-483.
 
 Choice: amends D-113 point 11 and D-117 point 5.
 
@@ -14845,7 +14857,7 @@ cycle of models such as `Task` and `Milestone`, makes the types circular).
 
 ## D-221: Jobs: an outbox and scheduled jobs, a plugin
 
-Amended by D-302, D-352, D-365 and D-427.
+Amended by D-302, D-352, D-365, D-427 and D-485.
 
 Choice: the plugin `@ultimabase/jobs` runs work after a write commits, later,
 or on a schedule, with no kernel change (D-25):
@@ -15459,7 +15471,7 @@ graphqlPlugin({ extend: () => brokenSchema })
 
 ## D-228: A filter nests at most 32 levels
 
-Amended by D-330.
+Amended by D-330, D-494.
 
 Choice: amends D-20, D-55 and D-149.
 
@@ -15589,6 +15601,8 @@ wakes); counting a model's live list in `maxRows` (its own limits bound it,
 and REST does not count it).
 
 ## D-230: Each operation over a WebSocket counts as a request
+
+Amended by D-481.
 
 Choice: amends D-218 point 1 and D-154 point 5.
 
@@ -15728,7 +15742,7 @@ interface Password extends PluginTypes {
 
 ## D-232: A rename hint lists every added column alike, never one twice
 
-Amended by D-251.
+Amended by D-251, D-490.
 
 Choice: amends D-105.
 
@@ -17008,6 +17022,8 @@ query {
 ```
 
 ## D-247: `f.oneOf`, a `one` whose target is one model among several
+
+Amended by D-494.
 
 Choice: completes D-37, D-54 and D-237.
 
@@ -18822,6 +18838,8 @@ case; requests a second in brackets:
 
 ## D-285: A read builds its rows as `json`, without numbering them
 
+Amended by D-489.
+
 Status: agreed, 2026-11-06. No public API changes: what a read returns is the
 same, keys and values alike.
 
@@ -19546,6 +19564,8 @@ Rejected:
 
 ## D-305: A `memory()` write changes the rows in place
 
+Amended by D-484.
+
 Choice: a write outside a transaction changes the stored rows and links in
 place, and records how to put each change back. If the write fails, it puts
 them back in reverse order; the first removal from a table or a link set
@@ -20131,6 +20151,8 @@ Rejected:
 
 ## D-325: A list of values is one parameter
 
+Amended by D-488.
+
 Choice: amends D-140 and D-264 point 3. `postgres()` sends the values of an
 `in` or a `notIn` as one array parameter, `column = any($1)`, and those of an
 insensitive `in` as one array of patterns, `ilike any($1)`. A many-to-many
@@ -20214,7 +20236,7 @@ Rejected:
 
 ## D-329: The rows of many `after*` hooks are read a few at a time
 
-Amended by D-426.
+Amended by D-426, D-491.
 
 Choice: `createMany`, `updateMany` and a nested write read the rows their
 `after*` and `*Commit` hooks get (D-88) a few at a time: one row, then
@@ -20355,7 +20377,7 @@ await database.sql`select pg_sleep(3600)`
 
 ## D-332: A signed-in caller is kept until something changes it
 
-Amended by D-343.
+Amended by D-343 and D-478.
 
 Choice: amends D-121 (point 4) and D-154 (the feed's signals).
 
@@ -20463,6 +20485,8 @@ definePlugin({
 ```
 
 ## D-333: A plugin's model relates to the application's user
+
+Amended by D-498.
 
 Choice: amends D-110 (point 1).
 
@@ -20968,6 +20992,8 @@ await Badge.upsert({
 
 ## D-342: A user's write under rules that need no row loads none
 
+Amended by D-476.
+
 Choice: amends D-99 point 5, D-104 point 1 and its rejected "Locking inside
 the check", D-214 point 6 and D-341 point 1; no developer code changes.
 
@@ -21384,6 +21410,8 @@ query {
 
 ## D-350: rest after its audit
 
+Amended by D-494.
+
 Choice: amends D-128 point 4 and D-144 point 1.
 
 1. A write nests at most 32 levels, for every caller, Master included, as a
@@ -21445,6 +21473,8 @@ restPlugin() // NODE_ENV=production
 ```
 
 ## D-351: files after its audit
+
+Amended by D-482, D-501.
 
 Choice: amends D-152 point 5.
 
@@ -21593,6 +21623,8 @@ await remind.enqueue({ at: new Date(), note: undefined })
 ```
 
 ## D-353: password after its audit
+
+Amended by D-483.
 
 Choice: amends D-115, D-162 and D-209.
 
@@ -22075,7 +22107,7 @@ or any OpenTelemetry viewer:
 POST /graphql                         42 ms   Node's HTTP server
 └ query Feed                          40 ms   graphql 17
   └ Post.findMany                     31 ms   ultimabase:operation
-    ├ Post.beforeFind (soft-delete)    1 ms   ultimabase:hook
+    ├ Post.beforeFind (softDelete)    1 ms   ultimabase:hook
     ├ SELECT … FROM "post"            12 ms   pg
     └ Post.likedByMe (20 rows)        14 ms   ultimabase:virtual
       └ Like.findMany                 13 ms   ultimabase:operation
@@ -22115,7 +22147,7 @@ Choice: builds on D-360; D-92 for its dependency.
    listed after it would stop with its errors unread (amended 2026-11-14).
 2. Each message of `ultimabase:operation`, `ultimabase:hook`,
    `ultimabase:virtual` and `ultimabase:function` is a span:
-   - named `Post.findMany`, `Post.beforeFind (soft-delete)`,
+   - named `Post.findMany`, `Post.beforeFind (softDelete)`,
      `Post.likedByMe` and `countPosts`, so spans of one kind group;
    - with the op `ultimabase.operation`, `ultimabase.hook`,
      `ultimabase.virtual` or `ultimabase.function`;
@@ -22752,6 +22784,8 @@ export const app = defineApp({
 
 ## D-370: A definition refuses the keys of `.with`
 
+Amended by D-495.
+
 Choice: completes D-12 and D-42.
 
 1. `defineModel`, and `defineUser` through it, refuse a key of their
@@ -22976,7 +23010,7 @@ await applyStripeCatalog({
 
 ## D-373: The application's billing models: `defineSubscription`, `definePurchase`, `defineBalance`
 
-Amended by D-375, D-376, D-377, D-383, D-384, D-387, D-394, D-419, D-425 and D-471.
+Amended by D-375, D-376, D-377, D-383, D-384, D-387, D-394, D-419, D-425, D-471, D-486, D-503.
 
 Choice: what a payer bought lives in the application's own models, which
 the plugin fills, as `defineRole` builds a role model (D-13, D-123).
@@ -23113,7 +23147,7 @@ export const changePlan = defineFunction({
 
 ## D-374: Credits are bought with a product and spent by the application
 
-Amended by D-376, D-377 and D-462.
+Amended by D-376, D-377, D-462 and D-486.
 
 Choice: a payer buys credits with a one-time product (D-372), and the
 application spends them in its own writes.
@@ -23171,7 +23205,7 @@ await transaction(async () => {
 
 ## D-375: Stripe's sync holds no lock across Stripe, and recovers from Stripe's events
 
-Amended by D-385.
+Amended by D-385, D-503.
 
 Choice: amends D-371 points 2, 4 and 6, and D-373 points 3, 4 and 6.
 
@@ -23317,7 +23351,7 @@ defineProduct({
 
 ## D-377: Credits are granted, given by subscriptions, and kept in a history the application reads
 
-Amended by D-467.
+Amended by D-467, D-486, D-504.
 
 Choice: amends D-372 point 2, D-373 point 2 and D-374 points 4 and 5.
 
@@ -23848,6 +23882,8 @@ await User.update({ where: { id }, data: { email: 'new@example.com' } })
 ```
 
 ## D-386: A sync logs what it cannot give
+
+Amended by D-486.
 
 Choice: builds on D-371 point 4 and D-372.
 
@@ -24608,6 +24644,8 @@ Rejected: counting each request from its first byte, which Node does not
 tell; waiting for every open connection, which D-395 already rejected.
 
 ## D-400: An upload is written apart from the open transaction
+
+Amended by D-484.
 
 Choice: amends D-152; nothing changes in a developer's code.
 
@@ -26013,7 +26051,7 @@ Rejected:
 
 ## D-423: A write returns the row its `after*` hook gets
 
-Amended by D-426 and D-429.
+Amended by D-426, D-429, D-491.
 
 Choice: internal; amends how D-329 reads the row of one `after*` hook.
 
@@ -26196,6 +26234,9 @@ Choice: internal; amends D-221 point 7 and D-302.
 4. A run its commit starts claims its row alone, as before.
 5. A claim that fails, as when the database is down, ends the poll and fails
    `runJobs()` as a run that fails outside its job does (D-302).
+6. A pass leaves out the rows whose run this instance already started. A keyed
+   run waits when an open transaction joins it: its row still read as due, so
+   each pass started it again, until every place and connection waited.
 
 Why: each run claimed its row with its own update, so 20 due runs took 42
 statements: the read, 20 claims, 20 deletes and the last read that found
@@ -27167,6 +27208,8 @@ Rejected:
 
 ## D-445: `migrate check` says, without a database, whether the migrations lead to the models
 
+Amended by D-496.
+
 Choice: amends D-105.
 
 1. `npx ultimabase migrate check` reads `migrations/` and the models, and
@@ -27783,6 +27826,8 @@ await Complaint.create(
 
 ## D-455: The default logger's format, chosen in code
 
+Amended by D-499.
+
 Choice: amends D-93.
 
 1. `ultimabase` exports `consoleLogger(options?)`, the logger the kernel
@@ -28132,7 +28177,7 @@ export const PackSubscription = defineSubscription({
 
 ## D-460: RevenueCat's sync reads a customer back, and catches up per customer
 
-Amended by D-465, D-470.
+Amended by D-465, D-470, D-487.
 
 Choice: like Stripe's (D-375), the sync holds no lock across RevenueCat and
 writes what RevenueCat holds; unlike Stripe, RevenueCat has no feed of all
@@ -28184,7 +28229,7 @@ export const syncPurchases = defineFunction({
 
 ## D-461: RevenueCat's calls carry Stripe's names
 
-Amended by D-465, D-468.
+Amended by D-465, D-468, D-487, D-500, D-503.
 
 Choice: the plugin's calls are what RevenueCat's API lets a server do, named
 as `stripe`'s calls (D-371, D-373) where they do the same, so that an
@@ -28400,7 +28445,7 @@ defineApp({ plugins: [creditsPlugin()], models: [User, Balance, History] })
 
 ## D-465: How the RevenueCat plugin reads events, amounts and credits
 
-Amended by D-466.
+Amended by D-466, D-487.
 
 Choice: the internal details D-457 to D-461 leave open, and the points of theirs
 that the code shows wrong or impossible.
@@ -28503,6 +28548,8 @@ Rejected:
   needs none.
 
 ## D-466: A refund a store reverses gives back what it took
+
+Amended by D-486, D-487.
 
 Choice: amends D-462 point 1 and D-465 point 6. Until now, a payment
 whose credits a refund took back never gave again.
@@ -28935,6 +28982,7 @@ Android, through Firebase Cloud Messaging (FCM).
    answer for up to six seconds after a browser registered, about one time
    in four, then delivered. Deleted, such a device would receive nothing
    until its next weekly registration.
+   A device registered again while the send runs is kept as well.
 7. Nothing is retried. FCM asks to wait 10 seconds before a retry, 60 for a
    quota: no request waits that long. A job that must insist sends again,
    with a `tag`, so that a device that had it shows it once.
@@ -28997,4 +29045,1062 @@ await fcm.send([user.id], {
 	android: { notification: { channel_id: 'messages' } },
 	apns: { payload: { aps: { badge: 3 } } },
 })
+```
+
+## D-475: A field read rule sees the stored keys of an included relation
+
+Choice: amends D-184 point 3, for the field read rules of D-44.
+
+1. A field read rule's `record` holds the stored key of each `one` and
+   `oneOf` of the row, `{ id }` or `null`, whatever the query includes. An
+   included relation the caller cannot read stays `null` in the result, and
+   its key still reaches the rule.
+2. The keys are read again as D-184 does: in one query for the page, only
+   for the rows whose included relation reads `null`, and only when the
+   query reads a field a rule may hide, or a virtual that needs the key.
+3. A virtual is hidden by the rule of each field it needs, on the whole row,
+   whether or not the query reads that field.
+4. One pass prepares what a query's rows need beside their columns, the names
+   the rules hide and the virtuals, before any row is shaped. A row that
+   skipped it fails the query instead of being shown whole.
+
+Why:
+
+- A rule such as `({ record }) => record.reviewer === null` hid the field of
+  a plain query, and showed it once the caller added `reviewer: true` with a
+  reviewer it could not read: the caller chose what the rule saw.
+- A rule written on `hidePhone` hid `phone`, and a virtual that needs `phone`
+  showed it when the query selected only the virtual.
+
+Rejected:
+
+- Refusing the query, or hiding the field, when the key is unknown: a caller
+  would learn, or lose, something by including a relation.
+- Reading the key beside the included row in the same query: a row holds one
+  value per field (D-184), so both adapters would change for a rare case.
+
+Example, for a reviewer the caller cannot read:
+
+```ts
+await Post.findMany({ select: { draft: true, reviewer: true } })
+// before: [{ draft: 'not published yet', reviewer: null }]
+// after:  [{ reviewer: null }]
+```
+
+## D-476: A rule that comes back to its model is checked after the update
+
+Choice: amends D-342 point 4.
+
+The check after an update is also kept when the rule's filter reads its own
+model again through a relation, at any depth, or counts rows by keys that may
+follow relations of their own.
+
+Why: D-342 skips that check when the update sets no field the filter reads,
+since "the row matched before the write, so it still does". A filter such as
+`{ project: { is: { tasks: { every: { closed: false } } } } }` reads the
+`closed` of every task of the project, the updated one included. An update
+that set `closed` was accepted, though the row it left no longer matched the
+rule; before D-342 it was refused.
+
+Rejected:
+
+- Comparing the written fields with those each level reads: an update of one
+  row may change what an aggregate, a count or a view reads further on, and a
+  wrong comparison is a bypassed rule. Such filters are rare, and the check
+  costs them what it cost before D-342.
+- Always checking after an update: D-342 measured what that costs the common
+  rule, "a user edits their own rows".
+
+Example, a task whose project holds only open tasks:
+
+```ts
+const Task = defineModel({
+	name: 'Task',
+	fields: (f) => ({
+		title: f.string(),
+		closed: f.boolean({ default: false }),
+		project: f.one(() => Project),
+	}),
+}).with({
+	access: {
+		update: ({ where }) =>
+			where({ project: { tasks: { every: { closed: false } } } }),
+	},
+})
+
+await Task.update({ where: { id }, data: { closed: true } }, { as: user })
+// before: the task is closed
+// after:  'Task update refused.'
+```
+
+## D-477: A query left running after its write ended is refused
+
+Choice: amends D-208.
+
+1. Once a write or a transaction has ended, a query started in it is refused:
+   "The write or transaction this query belongs to has ended: await each query
+   that a hook or a callback makes."
+2. A `*Commit` hook runs outside the transaction, so what it starts and does
+   not wait for still runs.
+
+Why: D-208 left open what happens to a query that arrives after the end, from
+a hook that starts work without waiting for it. A create of one statement
+opens no transaction (D-99). The late query found none open and began one,
+which nobody ended: the caller was told the row was written, the row was never
+committed, and its connection stayed "idle in transaction" with its locks
+until the pool ran out. In a `transaction` callback the same query failed with
+the driver's "Transaction is already committed".
+
+Rejected:
+
+- Running the late query on its own: after a rollback, it would keep a write
+  that belongs to work undone.
+- Waiting for it: nothing tells the kernel it is coming.
+
+Example, a hook that records who ordered:
+
+```ts
+hooks: {
+	beforeCreate: ({ data }) => {
+		void sendToAudit(data).then(() =>
+			Log.create({ data: { text: 'ordered' } }, { as: master }),
+		)
+	},
+}
+// before: the promise resolves, no Log row exists, a connection is lost
+// after:  the promise rejects: "The write or transaction this query belongs
+//         to has ended: ..."
+// to run it after the write, start it from `afterCreateCommit`
+```
+
+## D-478: A held caller is completed again from who it was
+
+Choice: amends D-121 (point 4) and D-332 (its last limit).
+
+1. When a change makes the kernel forget its completed callers, one that code
+   still holds, such as the `caller` a hook passes to a later query, is
+   completed again the next time the kernel receives it.
+2. It is completed from the identity it was first completed from, `{ kind,
+user }`, never from its own keys: a plugin's `caller` sees what it saw the
+   first time, and a key it no longer gives is gone.
+
+Why: D-332 forgets every completed caller, the held ones included, so they
+were already completed again, against the sentence of D-121 that D-332 kept.
+But they were completed from themselves: `{ ...identity, ...keys }` kept a key
+the plugin no longer gave. A member removed from the staff kept `staff: true`
+for as long as the code held the caller, a job or a long request.
+
+Rejected: never completing a completed caller again, as D-121 said: a held
+caller would keep the rights it lost for as long as something holds it.
+
+Example, a plugin that gives `staff` to the members only:
+
+```ts
+caller: async ({ user }) => ((await isMember(user.id)) ? { staff: true } : {})
+
+const held = event.caller // { kind: 'user', user, staff: true }
+await Member.delete({ where: { userId: held.user.id } }, { as: master })
+await Secret.findMany({}, { as: held })
+// before: the staff's rows: the caller kept `staff: true`
+// after:  none
+```
+
+## D-479: A live read holds from its first moment
+
+Choice: completes D-154 (points 9 to 11) and D-277.
+
+1. What changes while a live read opens counts as if it were open:
+   - a right lost while `identify` runs builds the caller again before the
+     connection takes a read;
+   - a right lost while a read is planned plans it again as the new caller;
+   - a write that lands during a live function's run is judged once the run
+     ends, and may run it again; a run whose caller was built again meanwhile
+     sends nothing, and runs again as the new one.
+2. A many-to-many link lost anywhere along a filter or a read rule makes the
+   rows of the window candidates, and not only a link of the live model.
+3. A nested list follows the fields that order it, selected or not.
+4. A `send` that throws ends its own connection and is logged; the other
+   connections keep following.
+5. `liveFetch` calls each listener apart. One that throws does not stop the
+   stream nor the other listeners: its error is uncaught, as an event
+   listener's is.
+
+Why: rights must never be served from a stale caller (D-154, point 10), and
+each of these reads kept a caller, a plan or a row that a write had already
+changed. Nothing corrected them before the next refresh, 5 minutes later; the
+lost link of point 2 was never corrected.
+
+Rejected: reading every window once more as soon as it opens. It would double
+the cost of each opening for a race that a list of the changes seen meanwhile
+settles for nothing.
+
+Example, a list of the documents of the caller's teams:
+
+```ts
+read: ({ caller, where }) =>
+	where({ team: { is: { members: { some: { id: caller.user.id } } } } })
+
+await User.update({
+	where: { id },
+	data: { teams: { disconnect: { id: team } } },
+})
+// before: the open list kept the team's documents
+// after:  { changes: [{ remove: '…', gone: true }] }
+```
+
+## D-480: The rows read are bounded, not only the rows returned
+
+Choice: amends D-107 point 6 and D-154, over GraphQL and REST alike.
+
+1. A document or a request that reads more than twice `maxRows` rows, 40,000 by
+   default, is refused before it runs with `BAD_USER_INPUT`: "The document reads
+   more than 40,000 rows, the one past each page included. Nest fewer lists."
+   REST says "The request". The row a page reads to know `hasNextPage` counts,
+   and what is nested under it, whatever the page returns: `first: 0` reads one
+   row. A list with `pagination: 'list'` reads none past its own.
+2. A live read, whose rows `maxLive` bounds, is refused past 50 times `maxRows`
+   for one row it follows and the rows it nests, the bound of its values
+   (D-349).
+3. `maxRows` keeps its meaning and its message, the one sent when both are over.
+   Master is not counted. It is no option: `maxRows` sets both.
+4. Over REST, a virtual whose output is a `defineType` counts the rows the type
+   holds, as D-151 point 6 says and as GraphQL counts them.
+
+Why: the budget counted what each page returns, while each page reads one row
+more, whose relations are read too. Eight nested `first: 0` under five aliases,
+723 bytes of an anonymous caller, returned nothing, counted as nothing and held
+the server for 7 seconds; a REST address of 336 bytes, for 8 seconds.
+
+Rejected: not reading what is nested under the row past the page. The kernel
+reads relations with their page in one query, and would need a second one per
+list. Counting the row in `maxRows` itself: `first: 100` nested twice, 10,100
+rows, would count 10,302, and every limit an application chose would change.
+Once `maxRows`: a legal document of 20,000 rows reads a little more.
+
+Example:
+
+```graphql
+# graphqlPlugin({ maxRows: 10 })
+{
+	users(first: 0) {
+		edges {
+			node {
+				posts(first: 20) {
+					edges {
+						cursor
+					}
+				}
+			}
+		}
+	}
+}
+# before: runs, and reads 22 rows
+# after:  The document reads more than 20 rows, the one past each page
+#         included. Nest fewer lists.
+```
+
+## D-481: What a GraphQL client costs without asking for a row
+
+Choice: amends D-107 point 6, D-230 point 1 and D-154.
+
+1. An introspection that asks for one field twice at one place under other
+   names, or for `__schema` twice, is refused with `BAD_USER_INPUT`: "The
+   introspection asks for a field twice under other names. Ask for it once."
+   `__type` may be asked for several times, each one of the 20 root fields.
+   Master is not limited.
+2. A client that has over 1 MB of answers to read gets no `pong` until it has
+   read some. A ping still counts as no request.
+3. A message that comes after the server closed the socket is dropped, though
+   the client has 30 seconds to answer the close.
+4. A live read refused for a limit of its connection ends the completed lists
+   the connection keeps for a resume, then is opened again. A list kept for 10
+   seconds, which nobody shows, never costs a new page its place.
+
+Why: with the introspection open, 2 KB of aliases returned 104 MB, since it
+reads no row that `maxRows` counts. Pings alone filled the server's memory,
+600 MB in seconds, as a pong waited for no reader. Under maintenance, a client
+that did not answer the close went on writing. And a page of 60 live lists left
+for another one of 60 was refused past 100 reads, for 10 seconds.
+
+Rejected: counting the values of an introspection against the schema. The
+standard query of a large application is itself large, and a limit that lets it
+through lets its aliases through. Counting pings as requests: a client's keep
+alive would use up its limit.
+
+Example, on a development server:
+
+```graphql
+{
+	__schema {
+		a: types {
+			name
+		}
+		b: types {
+			name
+		}
+	}
+}
+# before: every type, once per alias
+# after:  The introspection asks for a field twice under other names.
+#         Ask for it once.
+```
+
+## D-482: A file the storage refuses, and the types a file's bytes do not say
+
+Amended by D-501.
+
+Choice: amends D-351 point 4 and D-152 point 5.
+
+1. A deletion the storage refuses no longer ends the sweep: its row stays, the
+   sweep goes on with the other files, and logs one warning at its end. 500
+   refusals end it: the storage is down.
+2. A file detected as `application/xml` and declared as a type of XML, one that
+   ends with `+xml`, takes its declared type when `accept` lists it as is. It
+   is served as a download, as every declared type is.
+3. A detected type is stored and compared without its parameters:
+   `audio/ogg`, not `audio/ogg; codecs=opus`.
+4. A TIFF is detected by its first four bytes when `file-type` cannot tell:
+   it reads the directory of the image, which most writers put at the end of
+   the file, past the 4,100 bytes a type is read from.
+
+Why: one object its bucket locks kept every file released after it: each sweep
+deleted one page, then stopped. `accept: ['image/svg+xml']` took an SVG without
+an XML prolog and refused the same one with it, which most editors write.
+`accept: ['audio/ogg']` refused every voice message recorded in Opus, and
+`accept: ['image/tiff']` nearly every TIFF.
+
+Rejected: sniffing `<svg` in the XML, as D-351 did: the declared type changes
+only the label of a download. Skipping refused rows for good: the refusal may
+end.
+
+Example:
+
+```ts
+logo: file({ accept: ['image/svg+xml'] })
+// before: <?xml version="1.0"?><svg …> is refused: application/xml is not accepted.
+// after:  it is stored as image/svg+xml, and served as a download
+```
+
+## D-483: What a password check counts and ends while something else happens
+
+Choice: amends D-113, D-117, D-161, D-212 and D-353.
+
+1. A failed password and a requested email are counted apart from the
+   transaction the caller opened, as an upload is (D-400): they stay when it
+   rolls back. On PostgreSQL the count takes a second connection.
+2. `changePassword` and `requestEmailChange` check the current password, then
+   act. If another password was set in between, they refuse with
+   `Wrong password.`, and no email-change link asked with the old password
+   stays.
+3. `resetPassword` uses its link up in the transaction that stores the new
+   password. If that write fails, the link still works. A link sent to an
+   email the account has left is used up all the same.
+4. A link verifies the email it was sent to: an account whose email changed
+   while the link was opened is not marked verified, and the link is refused.
+5. A sign-in, and an email to a user, no longer run the user's default
+   virtuals to read the row given to `onSignIn` and `sendEmail`, as
+   `caller.user` does not (D-357).
+
+Why: `User.checkPassword` in a `transaction` that rolled back left no trace, so
+the limit of 10 failures never came. A thief who knew the old password could
+overwrite the owner's reset, or keep a link that takes the account's email. A
+lost connection during a reset cost the user its link, and an hour's wait after
+three. A slow or failing virtual slowed or broke every sign-in.
+
+Rejected: refusing a check inside a transaction, which breaks code that works.
+Locking the password's row while its check runs: a hash or a breach check takes
+up to seconds.
+
+Example:
+
+```ts
+await transaction(async () => {
+	await User.checkPassword({ id, password: guess }, { as: master })
+	await Order.update({ where, data }, { as: master })
+})
+// before: a wrong guess rolls its own count back; any number of guesses
+// after:  the 11th in 15 minutes is refused with TOO_MANY_ATTEMPTS
+```
+
+## D-484: On `memory()`, what is sent apart does not wait
+
+Choice: amends D-305 and D-400.
+
+`memory()` holds one write lock while a transaction is open. A write or a
+transaction that `apart` sends from inside it no longer waits for that lock. It
+writes in the store at once, and in the open transaction's own copies, which
+become the store when it commits. As on PostgreSQL, the open transaction sees
+it, and it stays when that one rolls back. Every other write still waits.
+
+Why: the transaction waited for the write, and the write for the transaction.
+`files.upload` in a transaction that had already sent a query never answered on
+`memory()`, in a test or under `ultimabase dev`; D-483 would have added
+`User.checkPassword` to it.
+
+Rejected: running it in the open transaction on `memory()`: a test would see an
+upload or a failed password roll back, and PostgreSQL would keep it.
+
+Example, in a test on `memory()`:
+
+```ts
+await transaction(async () => {
+	await Post.create({ data: { title: 'Hello' } }, { as: master })
+	await files.upload(png, { for: 'Post.cover', name: 'a.png' })
+})
+// before: never ends
+// after:  the file is stored, and the transaction commits
+```
+
+## D-485: A recurring row follows the schedule it stores
+
+Choice: internal; amends D-221 points 10 and 11.
+
+1. A recurring row's next due time comes from the schedule its row stores, not
+   from the job of the instance that ran it.
+2. An instance that ends a run whose row was re-timed meanwhile frees the row
+   and leaves its new due time.
+3. A failed run's wait counts from its failure, no longer from its start.
+
+Why: during a deploy, the new version sets `sync` from every day to every
+minute, then a server of the old one ends a run of it, or claims it, and wrote
+its own next time: the row kept the new schedule and was due a day later. No
+start corrected it, since the schedule it stores was the right one. And a call
+that times out after 30 seconds had used up its first waits: the job called the
+provider three times in a row, though the documentation says it waits.
+
+Rejected: writing the old schedule with the old due time, so that the next
+start corrects both: the servers of the new version have already started.
+
+## D-486: A payment's credits settle under one order of locks, and follow a retired product
+
+Choice: internal; amends D-373 points 3 and 7, D-374 points 2 and 3, D-377
+point 1, D-386 point 3 and D-466 point 1.
+
+1. A call that moves several credits first locks the owner's balances with a
+   locked read, in `id` order (D-418), then writes them by credit name.
+2. A refund and a reversal lock the balances they touch, read the payment's
+   history again, and write nothing when it changed meanwhile.
+3. A one-time payment whose product left the catalog still gives nothing and is
+   logged. Its purchase row, if there is one, follows its refund, and the
+   credits its history shows are taken back.
+4. When a checkout finds that Stripe deleted the payer's customer, the payer's
+   live subscription rows end as `canceled`, as on the customer's deletion event.
+5. Deleting a row of the credit history enqueues no close of the customer. The
+   payer's other billing rows still do.
+
+Why: two syncs of one refund, under the locks of two customers, both took the
+credits back: D-467's indexes leave refunds out. A grant of gems then stars and
+a spend of both locked them in opposite orders: in a test on PostgreSQL, 40 of
+80 calls failed. A refund of a pack no longer sold left its credits. A payer
+whose customer was deleted kept an active row, since the new customer's syncs
+never read the old subscription. Deleting a payer with 5,000 moves enqueued
+5,000 jobs.
+
+Rejected: a unique index on refunds, since a payment may be refunded, restored
+and refunded again (D-466); a lock on the owner's row, which would hold the
+application's own writes of its user.
+
+Example:
+
+```ts
+// One refund of 1000 gems, read at once by two syncs
+// Before: [+1000 'purchase', -1000 'refund', -1000 'refund']
+// After:  [+1000 'purchase', -1000 'refund']
+```
+
+## D-487: A RevenueCat sync never undoes a newer one, nor closes a payer it cannot read
+
+Choice: internal; amends D-460 point 6, D-461 point 7, D-465 points 5 and 7
+and D-466.
+
+1. Without a billing model the plugin closes no customer: the hourly scan
+   reads none, and a close enqueued before warns. No payer could be read,
+   so each passed for deleted: a deploy whose `models` lacked the billing
+   ones canceled every web subscription within the hour, and deleted every
+   customer at RevenueCat.
+2. A row's `amount` comes from a payment's event only: `INITIAL_PURCHASE`,
+   `RENEWAL` or `NON_RENEWING_PURCHASE`. The others name the transaction
+   too, at a price of 0.
+3. A sync does not take a row from another payer whose last sync began to
+   read after it did: that sync read the transfer, this one read what was
+   before it. The two payers' syncs share no lock, so their times decide.
+4. A subscription in billing retry gives its customer a date to be read
+   again, though it gives no access: the store may recover it weeks later.
+   The hourly scan also syncs a customer whose last sync begun wrote
+   nothing: RevenueCat was down through all its job's attempts.
+5. A sync reads the rows of its subscriptions, those of its purchases, and
+   the moves of all its payments, each in one query. A payment two records
+   name is read again for the second. A record RevenueCat's pages list
+   twice is written once.
+6. Taking an entitlement back from a payer RevenueCat does not know does
+   nothing, as deleting it does.
+
+Why: points 1 to 3 lost money or a payer's access with no error logged. Point
+5: a sync of a payer with 100 purchases took 220 ms on PostgreSQL, with its
+customer's row locked, and takes 14.
+
+Rejected:
+
+- Refusing to start without a billing model: a project that sells nothing yet
+  configures its plugin first.
+- One lock for both payers of a transfer: a sync does not know the other
+  payer before it reads the row.
+
+## D-488: An insensitive `in` lowers each row once
+
+Choice: internal; amends D-140 points 2 and 3, D-170 points 4 and 6, and D-325.
+
+1. On PostgreSQL, an insensitive `in` or `notIn` compiles to
+   `lower(column) in (select lower(v) from unnest($1) …)`: one parameter still,
+   and a hash of the items that each row is looked up in.
+2. On a field with a case-insensitive key, it is
+   `lower(column) = any(array(…))`, which that key's index serves inside an
+   `OR` too; the form of point 1 reads the whole table there.
+3. On a field with a `contains` index, a list of 20 items or fewer keeps D-325's
+   `ilike any`, which the trigrams serve. A longer one reads the table.
+4. `lower()` folds as `ilike` does, so no result changes on PostgreSQL. Two
+   letters fold differently in `memory()`, by `toLowerCase()`: `İ`, which it
+   turns into two characters, and `Σ` at the end of a word, which it turns into
+   `ς`. PostgreSQL's answer for them depends on its locale. The documentation of
+   `memory()` says so; neither adapter imitates the other.
+
+Why: `ilike any` runs a match for each item on each row, and an anonymous
+request chooses the list. 200 names over 20,000 rows took 5.7 s, and take 20 ms;
+one name took 32 ms, and takes 19 ms. With a trigram index, each item costs one
+read of the index: the two forms cross at 20 items, on 20,000 rows as on
+300,000 (280 ms and 258 ms there; 2,732 ms and 257 ms with 200 items).
+
+Rejected:
+
+- `= any(array(…))` everywhere: PostgreSQL compares the items one by one there,
+  125 ms with 200 items instead of 20 ms.
+- A limit on the list's length: the maintainer's to choose, and no longer
+  needed for this cost.
+
+## D-489: A page sorts plain rows, and a number shrinks to 0
+
+Choice: internal; amends D-285 and D-132 point 5. No developer's code changes.
+
+1. The subquery of a list sorts and cuts the plain rows of the table; the
+   aggregate above it builds the JSON of the rows kept, still in the order
+   they come. A page sorted on a field no index serves used to build the
+   JSON of every matching row, and of every row `skip` passes, to keep
+   twenty. The subquery names the columns that JSON reads, found in its own
+   text, and never `*`: PostgreSQL would carry every column through the sort.
+2. On a float field, `multiply` and `divide` give 0 when the result is too
+   small for a float, as JavaScript and `memory()` do. PostgreSQL refuses
+   it with the same `22003` as a result too large, so a score halved each
+   day ended with `VALIDATION_FAILED`, "Expected a finite number.". The
+   update compares the column first, only for an operation that shrinks.
+
+Why:
+
+- Medians on PostgreSQL 18, in ms, before and after: 100,000 posts by title,
+  `take: 20`, 447 and 41; 10,000 matched rows by title, 74 and 13; `skip`
+  5,000, 29 and 3.5. A read by id and a page of 25 do not move; the worst
+  loss is 2.5 %, on 20,000 rows read whole.
+- With `*` in the subquery, `bench/http` served 11 % fewer GraphQL lists of
+  25 posts with their comments (795 and 706 requests a second); with the
+  columns named, 867 and 865.
+
+Rejected:
+
+- Catching the underflow and writing 0: the statement has failed by then,
+  and its transaction with it.
+
+## D-490: What a migration gets wrong at its edges
+
+Choice: internal; amends D-232 point 5. The files `migrate create` writes
+change in the cases below; no developer's code changes.
+
+1. A column's rename hint also carries its nullability: when the field became
+   optional, or required, a second line drops, or sets, `not null`. The hint
+   compared the types alone and replaced the only line that said it, so
+   following it left a database no command reported as different.
+2. A connection that finds no schema, for a `search_path` that names none or a
+   role without its usage, is refused at once. PostgreSQL gives no lock for a
+   schema without a name, and a sync or a deploy waited for one forever.
+3. PostgreSQL converts no `uuid` to or from a number, a boolean, a date, a
+   JSON value or a list: the column loses its values as D-105 says, where the
+   statement always failed.
+4. A plan reads the tables, the columns and the defaults of a snapshot as its
+   own keys only: a model named `Constructor`, or a field `constructor`, found
+   what every JavaScript object inherits and got no table, or no column.
+5. An index over columns that are all kept, in a table where no kept column
+   changes type, is created before the columns change. `create index` lets the
+   table be read; adding a column holds every read until the transaction ends,
+   which then included the build of each index.
+6. A partial unique key is dropped and created again when a column its
+   condition names changes type, even when the condition's text stays the same.
+7. A type change that can end two rows with one value of a unique key says that
+   it may fail: an instant made a date, or a required column whose values are
+   replaced by one default.
+8. A connection lost during a file outside a transaction names the file, whose
+   effects may have to be undone; the release of the lock no longer throws in
+   its place.
+9. A message in a migration file stays on its comment's line, whatever an
+   enum's value holds.
+
+Why: over 1,000,000 rows, one optional field and two indexes added together
+held a read for up to 1,540 ms, and for 12 ms with the indexes first. The
+migration itself takes 3 to 16 % longer.
+
+Rejected:
+
+- Hinting only between columns of one nullability: a field made optional while
+  it is renamed would lose its data with no hint.
+- Every index first: one over an added column needs it, and a change of type
+  would build the others twice.
+
+Example, a required `label` that became an optional `title`:
+
+```sql
+-- a rename? replace this drop and the line adding Locker.title with:
+--   alter table "locker" rename column "label" to "title";
+--   alter table "locker" alter column "title" drop not null;
+```
+
+## D-491: A write of many rows returns those its `after*` hooks get
+
+Choice: internal; amends D-423 point 5 and D-329.
+
+1. `createMany` and `updateMany` of at most 1000 rows, whose model has an
+   `after*` hook, read the rows as stored in the same statement as the write,
+   as a write of one row does. The hooks get copies of them (D-429) while no
+   write may have changed them (D-430).
+2. `createManyAndReturn` and `updateManyAndReturn` give the caller these rows
+   when none went stale and the caller reads no relation or `_count`, as D-426
+   point 4 says for one row.
+3. Past 1000 rows, the most D-329 reads at once, the hooks read their rows a
+   few at a time, as before: the call does not hold every row twice.
+4. The rows a nested write of one row creates or changes in other models
+   keep their separate read.
+
+Why: point 5 of D-423 gave no reason for the separate read. A `createMany` of
+100 rows with an `afterCreate` hook made seven reads after its write, and one
+more to return the rows. On PostgreSQL 18, medians of three runs, each side
+first in turn:
+
+| Case                       |  Before |  After |
+| -------------------------- | ------: | -----: |
+| `createMany`, 3 rows       |  3.7 ms | 2.4 ms |
+| `createMany`, 100          | 11.8 ms | 6.5 ms |
+| `createManyAndReturn`, 100 | 13.1 ms | 6.4 ms |
+| `updateMany`, 100          | 11.6 ms | 5.8 ms |
+| `createMany`, 1000         |   44 ms |  38 ms |
+
+Rejected:
+
+- No limit: a `createMany` of 50,000 rows would hold them all, read back,
+  until its last hook ends.
+
+## D-492: A caller who changed sends only the rows it reads otherwise
+
+Choice: internal; amends D-154 point 11.
+
+1. When a caller is built again with other values and a live read's plan (its
+   filter, its rights and its order) stays the same, the server reads the rows
+   shown again as that caller and sends those that differ, as a write does
+   (D-252). None differs: nothing is sent.
+2. A changed plan still sends the whole window, and so does a list of 1000 rows
+   or more, whose reads wait their turn (D-254).
+
+Why: point 11 sent every open list whole each time the user's row changed, even
+for a field no rule reads, such as "last seen". One viewer of 20 lists of 50
+rows, whose user row is written 20 times: 400 messages and 7 MB before, none
+after, and 15 % less CPU.
+
+Rejected:
+
+- Asking the application which fields of the user its rules read: the server
+  finds out by reading, and a forgotten field would leave a row unreadable by
+  the caller on its screen.
+
+## D-493: `yarn validate` runs in 120 seconds at most
+
+Choice: amends D-173. `yarn validate` stays under 120 seconds locally, instead
+of 90. The rest of D-173, and what D-210, D-304 and D-321 did to hold it, are
+unchanged.
+Why: it takes 95 seconds with 4121 tests, and took 91 before the audit that
+added 211 of them; D-173 was taken with 1916 tests and 72 seconds. No step is
+slow by itself: the type check (15 seconds), lint (11) and the format check
+(7) take the same time before and after the audit. 120 seconds keep the
+margin D-173 gave itself, a quarter of the run.
+Rejected: fewer tests (each one added guards a defect found); 90 seconds (a
+limit `main` was already over says nothing of a new slowdown). D-173 rejected
+two minutes for a margin of 48 seconds, which is now 25.
+
+## D-494: The copies a filter writes, and the rows a write nests, are bounded
+
+Choice: amends D-228, D-247 and D-350.
+
+1. A `where` whose `oneOf` filters nest writes at most 250 copies, for every
+   caller, Master included, as D-228 does for its levels. `is` and `isNot` on
+   a `oneOf` take their operand once per kind, so nested ones multiply: each
+   filter under two of them or more counts once per kind it is written for.
+   The 251st is an `INVALID_QUERY` with its path.
+2. A single `is`, any number side by side, and a filter that names its kind
+   (`{ post: { is: … } }`) count nothing: they grow as the request does.
+3. The number is the kernel's own, with no option, as the 32 levels are.
+4. The data of one write nests at most 5,000 rows, except Master's: each row a
+   relation or a `oneOf` writes by `create`, `connectOrCreate` or `update`, at
+   every level, counts one. `connect`, `disconnect` and `delete` write no data
+   and count nothing. An `upsert` counts each of its two data apart.
+
+Why: twelve nested `is` on a `oneOf` of three kinds, 492 bytes, held the server
+3.3 s for a caller who is not signed in; at fewer levels, PostgreSQL 18 was
+killed for lack of memory, and every connection with it. With three kinds, on
+PostgreSQL: 3 levels (72 copies) 30 ms, 4 levels (234) 180 ms. 100,000 rows in
+one nested `create` held the process 3.7 s, and its transaction with it.
+
+Rejected:
+
+- Fewer levels for a `oneOf`: with two kinds a level costs little, with ten it
+  costs ten times more. The copies are what the database reads.
+- 1,000 copies: 5 levels of three kinds pass, past what PostgreSQL holds.
+- No bound on the rows "until an application needs one" (D-350): the caller
+  who sends them is not the application.
+- The bound for Master too: an import of a tree is its own code.
+
+Example, a client's request:
+
+```ts
+// Before: answered in seconds, or PostgreSQL killed.
+// After: INVALID_QUERY past 250 copies.
+{ target: { is: { comments: { some: { target: { is: … } } } } } }
+
+// Names its kind: no copy, at any level.
+{ target: { post: { is: { comments: { some: … } } } } }
+
+// Before: 100,000 rows written. After: INVALID_QUERY,
+// "data.items.create.5000: the write nests more than 5,000 rows."
+{ data: { items: { create: rows } } }
+```
+
+## D-495: A field and an index refuse an option they do not take
+
+Choice: completes D-370 and D-152; amends D-247's message on an option.
+
+1. Each field builder refuses an option it does not take, misspelt or of
+   another builder, naming the field and the options the builder has:
+   `User.email: f.string takes no uniqe, only search, list, size, unique, …`.
+   A plugin's field type already refused its own (D-122).
+2. An index of `indexes` does the same:
+   `User: an index takes no uniqe, only fields, unique, contains, mode, where, nulls.`
+   A plugin's `addedIndexes` refuses every key but its three, among them a
+   `mode` or a `where` it dropped before.
+3. An option whose value is `undefined` is taken as absent, whatever its name,
+   so an option built from a condition stays possible.
+   `unique: 'insensitive'` is refused on every field but a string.
+4. It is a `Refused`, thrown when the model is defined. An application that
+   started with such an option no longer does: the option did nothing, so what
+   it asked for was never there. This is a fix, not a break (D-397).
+
+Why: TypeScript refuses an unknown option only when no other is known, as the
+builders infer their options: `f.one(() => User, { optional: true, onDelte:
+'cascade' })` compiles. The application then started, and deleting a user
+kept the rows it should have deleted, or a "unique" e-mail was stored twice.
+The repository had such a case itself: a test model gave `schema` to an
+`f.json`, whose option is `validate`, and nothing was ever checked.
+
+Rejected:
+
+- A type that refuses the extra key: each builder would map its options once
+  more, on every field of every model, and the typing benchmark is a goal
+  (D-97). JavaScript and casts would still pass.
+- A warning in the log: a missing `unique` or `onDelete` loses data, and a
+  warning at startup is read after the fact.
+- The closest name as a suggestion: the list is short enough to read.
+
+Example:
+
+```ts
+// Before: compiles, starts, and stores two users with one e-mail
+email: f.string({ optional: true, uniqe: true })
+
+// After: the same line stops at import
+// User.email: f.string takes no uniqe, only search, list, size, unique, …
+email: f.string({ optional: true, unique: true })
+```
+
+## D-496: A command refuses another command's option, and a snapshot its last migration did not write
+
+Choice: amends D-105 and D-201 (the options), D-445 (the snapshot).
+
+1. `--check` belongs to `generate`, `--force` to `sync` and `reset`. Any
+   other command given one stops before it loads the config:
+   ``'migrate deploy' takes no --check. Run `npx ultimabase --help`.``
+2. `migrate check`, `migrate status` and `migrate deploy` refuse a last
+   migration written for the models beside a `schema.json` that is not
+   theirs. `reset` refuses it too, before it drops anything.
+3. Both refuse in a patch version: the first never did what it said, the
+   second broke the next migration (D-397).
+
+Why: `migrate deploy --check` reads as a dry run, and it deployed. A merge
+finished halfway, with the base branch's `schema.json` and the branch's own
+file, passed every check; the next `migrate create` then started from the old
+snapshot and wrote the same column again, which production refused with
+`column "a" of relation "locker" already exists`.
+
+Rejected:
+
+- Making `migrate deploy --check` a dry run: `migrate status` is one.
+- Writing `schema.json` again from the models: a deploy writes no file, and
+  the pending file may be the wrong one of the two.
+
+Example:
+
+```sh
+# Before: applies the migrations
+npx ultimabase migrate deploy --check
+# Applied 20261222100000_size.sql.
+
+# After: exit 1, nothing applied
+npx ultimabase migrate deploy --check
+# 'migrate deploy' takes no --check. Run `npx ultimabase --help`.
+```
+
+## D-497: `stop` during a `start` waits for it, then stops
+
+Choice: amends D-91 point 7.
+
+`app.stop()` called while `app.start()` runs waits for the start to end, then
+stops what it started. The `start` resolves as usual, or rejects with its own
+error, and `stop` then has nothing left to do. Before any `start`, `stop`
+still does nothing. A plugin's `start` must not await `app.stop()`: each would
+wait for the other.
+
+Why: `stop` returned at once, having stopped nothing, and the application ran
+on: a script or a test that gives up during a slow start kept its port, its
+database connections and its jobs, and its process never ended.
+
+Rejected: cutting the start short, which every plugin's `start` would have to
+support; a `stop` that throws, which leaves the caller to wait and call again.
+
+Example:
+
+```ts
+const starting = app.start()
+await app.stop()
+await starting
+// Before: the application runs. After: it is stopped.
+```
+
+## D-498: `User.revokeSessions` refuses a user it cannot find
+
+Choice: completes D-333 point 6.
+
+1. `User.revokeSessions({ id })` throws `NOT_FOUND`, `User … does not exist.`,
+   when the ordinary read finds no user: one in the trash, deleted for
+   good, or never there. A user without a session still resolves.
+2. `User.setPassword` says the same of such a user, rather than that it
+   has no password.
+3. `auth.revokeSessions(userId)`, which sign-in plugins call, stays silent:
+   they call it for a user they have just read.
+
+Why: a session whose user is in the trash is kept and serves nothing, so the
+command found none to end and resolved. An administrator who closed a stolen
+account, then revoked its sessions, was told it was done; `User.restore`
+brought the thief's session back.
+
+Rejected: deleting the sessions of a user in the trash, which a plugin has no
+way to read past the soft delete's filter (D-96); ending them at the soft
+delete, which D-333 decided against.
+
+Example:
+
+```ts
+await User.delete({ where: { id: ada.id } }, asMaster) // soft delete
+await User.revokeSessions({ id: ada.id }, asMaster)
+// Before: resolves, and `User.restore` brings the session back.
+// After: NOT_FOUND, "User … does not exist." Revoke, then delete.
+```
+
+## D-499: The default logger writes an error's code and the errors behind it
+
+Choice: amends D-93 and D-455.
+
+1. `consoleLogger` writes, with an error's type, message and stack, its
+   `code` when it is a string or a number, and the errors behind it: its
+   `cause` and an `AggregateError`'s `errors`, each written the same way. In
+   JSON they are the list `causes`; in text, `code:` and `cause:` lines
+   indented under the stack.
+2. An error's other properties are left out, and so is a cause that is not
+   an `Error`. An error that leads back to one already written is not
+   written again.
+
+Why: a database that is down fails with an `AggregateError` whose message is
+empty, and a kernel error wraps the driver's in `cause`: the line showed that
+something failed, not what. A driver's error also carries properties that
+hold a row's values, such as PostgreSQL's `detail`.
+
+Rejected: `inspect(error)`, and pino's serializer, which write every
+property; an option, since nobody wants the shorter line.
+
+Example:
+
+```text
+Before
+10:42:12 ERROR [ultimabase] A request failed.
+    AggregateError
+        at ...
+
+After
+10:42:12 ERROR [ultimabase] A request failed.
+    AggregateError
+        at ...
+    code: ECONNREFUSED
+    cause: Error: connect ECONNREFUSED 127.0.0.1:5432
+            at ...
+        code: ECONNREFUSED
+```
+
+## D-500: `revenueCat.portal` opens a subscription in billing retry
+
+Choice: amends D-461 point 1.
+
+`revenueCat.portal({ payer, subscription? })` gives the page of a live
+subscription; when the payer has none, that of a subscription RevenueCat
+still tries to renew. `NOT_SUBSCRIBED` is thrown without either.
+
+Why: a renewal that fails ends the access first, then is retried for days.
+The payer who comes to change the card was told of no subscription, at the
+one moment the page is needed.
+
+Rejected: treating both alike without `subscription`, which would refuse as
+ambiguous a payer with a live subscription and an old one in retry.
+
+Example:
+
+```ts
+// The card of Ada's Web Billing subscription was refused.
+await revenueCat.portal({ payer: ada })
+// Before: NOT_SUBSCRIBED (409)
+// After: 'https://pay.rev.cat/manage/...', where Ada changes the card
+```
+
+## D-501: files deletes from the storage in the background
+
+Choice: amends D-351 point 4 and D-482.
+
+1. A write that replaces or deletes files marks their blobs `released` in
+   its transaction, as before, and answers once committed. Their objects are
+   deleted from the storage after it, without the caller waiting.
+2. One such purge runs at a time in a process. What commits release while it
+   runs is purged together next, so many deletes make few reads and never
+   more than 16 deletions at once.
+3. `app.stop()` waits for it, as for the sweep. A refused deletion is logged
+   and left to the next sweep, as before; so is what a crash cuts short.
+
+Why: the caller waited for the storage although nothing it receives depends
+on it, and each write of a batch ran a purge of its own: 200 posts deleted
+one after the other, with a storage that answers in 20 ms, took 4.4 s, and
+0.15 s in the background. A slow or unreachable bucket slowed every delete.
+
+Rejected: a job of `@ultimabase/jobs`, a dependency for what the sweep
+already recovers; leaving it all to the sweep, which keeps a private file
+readable by its signed link for up to an hour.
+
+Example:
+
+```ts
+await Post.delete({ where: { id } }, { as: ada })
+// Before: resolved once S3 had deleted the cover and its variants
+// After: resolved at the commit; S3 deletes them right after
+```
+
+A test that reads the storage right after such a write waits for the
+deletion, as with `vi.waitFor`.
+
+## D-502: Password resets have their own count of emails
+
+Choice: amends D-117 point 6.
+
+An account receives three reset emails per hour, and three emails its user
+asks for, verifications and email changes together. Past either, the answers
+of D-117 are unchanged.
+
+Why: anyone who knows an address may ask for its reset. Three such requests
+used up the account's one count, so for an hour its user could verify no
+email and change none: a stranger could keep an account from verifying by
+asking again each hour. The most an account receives goes from three emails
+an hour to six.
+
+Rejected: a count for each kind, nine emails an hour for no more protection;
+an option, as the other limits are fixed.
+
+Example:
+
+```ts
+// A stranger asked for three resets of ada@example.com.
+await User.sendVerificationEmail({ id: ada.id }, { as: ada })
+// Before: TOO_MANY_ATTEMPTS
+// After: sent
+```
+
+## D-503: A payer in the trash keeps its Stripe or RevenueCat customer
+
+Choice: amends D-373 point 3, D-375 and D-461 point 7.
+
+1. The Stripe and RevenueCat plugins close a customer only once its payer's
+   row is no longer stored. A payer that soft delete keeps in the trash
+   keeps its customer, its subscription and its card.
+2. A payer in the trash is not synced: no row can connect to it, so its sync
+   failed at every renewal. What changed meanwhile is synced by the first
+   hourly job after its return.
+3. "In the trash" is what an ordinary read, as Master, does not find while
+   the row is stored: the payment plugins name no other plugin (D-13).
+4. The subscription is still billed. An application that ends a paid account
+   cancels it before the delete, with `cancelAtPeriodEnd`.
+
+Why: the plugins read the payer by an ordinary query, which hides the trash,
+so the first hourly job after a soft delete canceled the subscription and
+deleted the customer at the provider, for good. `restore` then brought back
+an account without its subscription, against what soft delete promises.
+
+Rejected: closing the customer on a soft delete at once, as a delete does:
+nothing at the provider can be restored; an option for it: canceling is one
+call, and the application knows when to make it.
+
+Example:
+
+```ts
+await User.delete({ where: { id } }, { as: ada }) // softDelete()
+// an hour later
+await User.restore({ where: { id } }, { as: master })
+// Before: the customer was deleted, the subscription canceled
+// After: both are still there, and synced within the hour
+```
+
+## D-504: A Stripe invoice read after its period ended is logged
+
+Choice: completes D-377 point 4.
+
+1. An invoice paid since the customer's last sync, whose period has ended
+   when the plugin first reads it, still gives no credits, and logs the
+   error `A Stripe invoice was read after the period it paid ended: its
+payer gets no credits for it.`, with `invoice`, `customer` and `payer`.
+2. It is logged once, by the first sync that reads it. An invoice paid
+   before the last sync logs nothing: its product did not give credits then
+   (D-377 point 4). Neither does one that is refunded, or whose credits the
+   history holds.
+
+Why: the rule that keeps a `gives` added later from paying the past also
+skips a payment whose sync came too late: events and hourly jobs stopped for
+a whole period, or a payer in the trash meanwhile (D-503). The payer paid,
+got nothing, and nothing said so.
+
+Rejected: giving them now: it changes when credits are given, and an
+application may have made up for them already; it can call `stripe.grant`
+from the log. Logging every ended period without credits, which would
+repeat at each sync, for 400 days, for each product that began to give.
+
+Example:
+
+```ts
+// A week's subscription, paid while the server was down for eight days
+// Before: no credits, no log
+// After: no credits, and
+// ERROR A Stripe invoice was read after the period it paid ended: ...
+await stripe.grant(payer, gems(100), { reason: 'late-invoice' })
 ```

@@ -113,8 +113,6 @@ export interface JobRecord {
 	readonly input: Standard | undefined
 	/** `every <ms>` or `cron <pattern> <zone>`, for a recurring job. */
 	readonly schedule: string | undefined
-	/** The first due time after `from`, for a recurring job. */
-	readonly next: (from: number) => number
 	/** A keyed job's key, from the run's validated input. */
 	readonly key: ((input: unknown) => unknown) | undefined
 	readonly run: (facts: Facts & { readonly input?: unknown }) => Done
@@ -136,34 +134,40 @@ const isDuration = (value: unknown): value is number =>
 const notDuration = (name: string, key: string): string =>
 	`${name}: ${key} is a positive number of milliseconds, ending before the year 10000.`
 
-/** The next due time of a pattern croner accepts; refuses one it does not. */
-function cronNext(
-	name: string,
-	pattern: unknown,
-	zone: unknown,
-): (from: number) => number {
+const cronOf = (pattern: string, timezone: string): Cron =>
+	new Cron(pattern, { timezone, mode: '5-part' })
+
+/** Refuses a pattern or a zone croner does not accept, or one that never runs. */
+function checkCron(name: string, pattern: unknown, zone: unknown): void {
 	if (typeof pattern !== 'string') {
 		throw new Refused(`${name}: cron is a pattern of five fields.`)
 	}
 	if (zone !== undefined && typeof zone !== 'string') {
 		throw new Refused(`${name}: timeZone is an IANA time zone.`)
 	}
-	let cron: Cron
 	let first: Date | null
 	try {
-		cron = new Cron(pattern, { timezone: zone ?? 'UTC', mode: '5-part' })
-		first = cron.nextRun()
+		first = cronOf(pattern, zone ?? 'UTC').nextRun()
 	} catch (error) {
 		throw new Refused(`${name}: ${String(error)}`, { cause: error })
 	}
 	if (first === null) {
 		throw new Refused(`${name}: cron ${JSON.stringify(pattern)} never runs.`)
 	}
-	return (from) => {
-		const next = cron.nextRun(new Date(from))
-		if (next === null) throw new Error(`${name}: cron has no next time.`)
-		return next.getTime()
-	}
+}
+
+/**
+ * The first due time after `from` on a schedule as a row stores it: the row's
+ * own, which a newer version may have changed (D-485).
+ */
+export function nextOn(schedule: string, from: number): number {
+	const every = /^every (.+)$/u.exec(schedule)?.[1]
+	if (every !== undefined) return from + Number(every)
+	const [, pattern = '', zone = ''] =
+		/^cron "(.+)" "(.+)"$/u.exec(schedule) ?? []
+	const next = cronOf(pattern, zone).nextRun(new Date(from))
+	if (next === null) throw new Error(`${schedule} has no next time.`)
+	return next.getTime()
 }
 
 /** The record of a job's definition, checked at import. */
@@ -203,11 +207,8 @@ function recordFor(definition: object): JobRecord {
 	if (every !== undefined && !isDuration(every)) {
 		throw new Refused(notDuration(name, 'every'))
 	}
-	const next =
-		cron !== undefined
-			? cronNext(name, cron, timeZone)
-			: (from: number) => from + Number(every)
-	// cronNext refused a pattern or a zone that is no string.
+	if (cron !== undefined) checkCron(name, cron, timeZone)
+	// checkCron refused a pattern or a zone that is no string.
 	const schedule =
 		cron !== undefined
 			? `cron ${JSON.stringify(cron)} ${JSON.stringify(timeZone ?? 'UTC')}`
@@ -220,7 +221,7 @@ function recordFor(definition: object): JobRecord {
 		key === undefined
 			? undefined
 			: (value: unknown): unknown => Reflect.apply(key, undefined, [value])
-	return { name, input: standard, schedule, next, key: keys, run: runs }
+	return { name, input: standard, schedule, key: keys, run: runs }
 }
 
 /**

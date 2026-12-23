@@ -63,7 +63,7 @@ export async function cancelAtPeriodEnd(
 	const renewing = subscriptions.filter(
 		(one) =>
 			liveStatuses.includes(one.status) &&
-			one.cancelAt === null &&
+			(one.cancelAt === null || one.cancelAt > one.currentPeriodEnd) &&
 			(named === undefined || one.id === named),
 	)
 	for (const one of renewing) await gateway.cancelAtPeriodEnd(one.id)

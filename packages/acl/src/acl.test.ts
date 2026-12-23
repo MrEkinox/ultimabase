@@ -17,6 +17,12 @@ describe('an ACL', () => {
 		expect(shared.entries()).toEqual(['read:user:u_ada', 'write:user:u_ada'])
 		expect(shared.denyUser(ada, 'write').entries()).toEqual(['read:user:u_ada'])
 		expect(shared.entries()).toHaveLength(2)
+		expect(new ACL().allowUser(bob).allowUser(ada).entries()).toEqual([
+			'read:user:u_ada',
+			'read:user:u_bob',
+			'write:user:u_ada',
+			'write:user:u_bob',
+		])
 	})
 
 	it('allows and denies the public, a user and a role', () => {

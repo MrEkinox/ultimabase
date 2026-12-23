@@ -1,5 +1,6 @@
 // A write's `data` before its hooks (D-67): checked for shape, then given
 // its defaults, its types checked and its values validated (D-23, D-53).
+import { copied } from './copied.ts'
 import type { Issue } from './errors.ts'
 import { InvalidQuery, PublicError } from './errors.ts'
 import type { Caller } from './rules.ts'
@@ -46,11 +47,34 @@ export function issueOf(
 /** The most levels a write nests, well within the stack (D-350). */
 export const maxWriteDepth = 32
 
+/** The most nested rows one write of a caller but Master names (D-494). */
+const maxNestedRows = 5000
+
+/** How deep a row of the write sits, and how many more it may nest. */
+type Nesting = {
+	readonly depth: number
+	readonly rows: { left: number }
+}
+
+/** The nesting of a row under `nesting`'s, refused past either bound. */
+function under(nesting: Nesting, at: string): Nesting {
+	const { rows } = nesting
+	rows.left -= 1
+	if (rows.left < 0) {
+		throw new InvalidQuery(
+			at,
+			`${at}: the write nests more than ${maxNestedRows.toLocaleString('en-US')} rows.`,
+		)
+	}
+	return { depth: nesting.depth + 1, rows }
+}
+
 /**
  * The caller's data, its shape checked, as a draft the hooks may change: a
  * copy, down to the rows it creates and updates, which never write the
  * relation they are written through (D-128, D-138). The written row is
- * level 1, each row it creates or updates one level deeper (D-350).
+ * level 1, each row it creates or updates one level deeper (D-350), and
+ * counts in the write's rows (D-494).
  */
 export function readData(
 	models: Models,
@@ -59,9 +83,9 @@ export function readData(
 	creating: boolean,
 	at = 'data',
 	inverse?: string,
-	depth = 1,
+	nesting: Nesting = { depth: 1, rows: { left: Infinity } },
 ): Draft {
-	if (depth > maxWriteDepth) {
+	if (nesting.depth > maxWriteDepth) {
 		throw new InvalidQuery(
 			at,
 			`${at}: the write is nested more than ${maxWriteDepth} levels deep.`,
@@ -89,7 +113,7 @@ export function readData(
 				value,
 				path,
 				creating,
-				depth,
+				nesting,
 			)
 			continue
 		}
@@ -115,7 +139,7 @@ export function readData(
 						creates,
 						where,
 						field.inverse,
-						depth + 1,
+						under(nesting, where),
 					)
 		const orCreated = (item: OrCreate, where: string): OrCreate => ({
 			where: item.where,
@@ -157,6 +181,22 @@ export function readData(
 	return draft
 }
 
+/** The data a caller sent, its nested rows bounded but for Master (D-494). */
+export function readSent(
+	context: {
+		readonly models: Models
+		readonly model: ModelInfo
+		readonly caller: Caller
+	},
+	data: unknown,
+	creating: boolean,
+): Draft {
+	const { models, model, caller } = context
+	const left = caller.kind === 'master' ? Infinity : maxNestedRows
+	const nesting = { depth: 1, rows: { left } }
+	return readData(models, model, data, creating, 'data', undefined, nesting)
+}
+
 /** A `oneOf` value (D-247), its nested rows read as its kind's target. */
 function oneOfData(
 	models: Models,
@@ -165,7 +205,7 @@ function oneOfData(
 	value: unknown,
 	path: string,
 	creating: boolean,
-	depth: number,
+	nesting: Nesting,
 ): Draft {
 	const named = oneOfWrite(value, path, info, creating)
 	if (named === undefined) return { disconnect: true }
@@ -176,7 +216,15 @@ function oneOfData(
 	const nested = (item: Draft, where: string): Draft =>
 		target === undefined || hidden?.kind !== 'one'
 			? item
-			: readData(models, target, item, true, where, hidden.inverse, depth + 1)
+			: readData(
+					models,
+					target,
+					item,
+					true,
+					where,
+					hidden.inverse,
+					under(nesting, where),
+				)
 	const operand =
 		write.kind === 'connect'
 			? { id: write.id }
@@ -204,7 +252,7 @@ function defaults(model: ModelInfo, draft: Draft, caller: Caller): void {
 		const value: unknown =
 			typeof fallback === 'function'
 				? Reflect.apply(fallback, undefined, [{ caller }])
-				: fallback
+				: copied(fallback)
 		if (value === undefined) continue
 		draft[field.name] =
 			field.kind === 'one'
@@ -230,13 +278,14 @@ export async function prepared(
 	for (const [name, value] of Object.entries(draft)) {
 		const field = model.fields.get(name)
 		if (field?.kind !== 'scalar' || value === null) continue
-		const { codec } = field
+		const { codec, options } = field
 		// A plugin field's schema takes the value or its JSON (D-122).
 		const issue = codec === undefined ? issueOf(value, field) : undefined
 		if (issue !== undefined) {
 			issues.push({ path: [name], message: issue })
 			continue
 		}
+		if (codec === undefined && options['validate'] === undefined) continue
 		const result =
 			codec === undefined
 				? await validated(model, field, value)

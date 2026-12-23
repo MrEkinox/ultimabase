@@ -52,6 +52,32 @@ describe('revenueCat.portal', () => {
 		).toBe('https://apps.apple.com/account/subscriptions')
 	})
 
+	it('gives the page of a subscription in billing retry, when no other is live (D-500)', async () => {
+		const retried = {
+			id: 'sub_retried',
+			gives_access: false,
+			status: 'in_billing_retry',
+			store: 'rc_billing',
+		} as const
+		const ada = await subscribed(retried)
+		const page = 'https://pay.rev.cat/manage/sub_retried'
+		expect(await revenueCat.portal({ payer: ada })).toBe(page)
+		fake.customer(ada.id).subscriptions.push(
+			subscription(ada.id, 'pro_month', { id: 'sub_live' }),
+			subscription(ada.id, 'pro_month', {
+				id: 'sub_over',
+				gives_access: false,
+				status: 'expired',
+			}),
+		)
+		const store = 'https://apps.apple.com/account/subscriptions'
+		expect(await revenueCat.portal({ payer: ada })).toBe(store)
+		const row = await rowOf('sub_retried')
+		expect(
+			await revenueCat.portal({ payer: ada, subscription: row?.id ?? '' }),
+		).toBe(page)
+	})
+
 	it('needs the subscription named among several, and refuses none', async () => {
 		const ada = await subscribed({}, { store: 'play_store' })
 		await expect(revenueCat.portal({ payer: ada })).rejects.toThrow(
@@ -137,7 +163,10 @@ describe('revenueCat.cancelAtPeriodEnd', () => {
 	})
 
 	it('changes nothing for a payer with no renewing subscription', async () => {
-		const ada = await subscribed({ auto_renewal_status: 'will_not_renew' })
+		const ada = await subscribed(
+			{ auto_renewal_status: 'will_not_renew' },
+			{ status: 'expired', auto_renewal_status: 'will_renew' },
+		)
 		const before = fake.calls.length
 		await revenueCat.cancelAtPeriodEnd(ada)
 		expect(fake.calls.slice(before).map(({ path }) => path)).toStrictEqual([
@@ -182,6 +211,12 @@ describe('revenueCat.grantEntitlement', () => {
 		expect(await Subscriptions.findMany({}, M)).toMatchObject([
 			{ store: 'promotional', givesAccess: false, status: 'expired' },
 		])
+	})
+
+	it('takes nothing back from a payer RevenueCat does not know', async () => {
+		const ada = await user()
+		await revenueCat.revokeEntitlement({ payer: ada, entitlement: 'premium' })
+		expect(await Subscriptions.count({}, M)).toBe(0)
 	})
 
 	it('replaces a grant it holds, so its end is the one given (D-468)', async () => {

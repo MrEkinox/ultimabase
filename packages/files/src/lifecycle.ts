@@ -224,40 +224,60 @@ const width = 16
 
 /**
  * Deletes the released blobs `where` names, a page at a time: their objects,
- * then the rows of the objects deleted. The page read next starts where this
- * one ended, its rows deleted; a failure keeps its row and ends the purge,
- * which the next sweep runs again.
+ * then the rows of the objects deleted. A refused deletion keeps its row,
+ * which the next sweep runs again; a page's worth of them ends the purge
+ * (D-482).
  */
 async function purge(where: NonNullable<BlobWhere>): Promise<void> {
 	const { storage, logger } = runningOf()
-	let full = true
+	const kept: string[] = []
 	try {
-		while (full) {
+		let refused: PromiseRejectedResult | undefined
+		for (let full = true; full && kept.length < pageSize;) {
 			const blobs = await FilesBlob.findMany(
 				{
-					where: { AND: [where, { state: 'released' }] },
+					where: { AND: [where, { state: 'released', id: { notIn: kept } }] },
 					select: { id: true, key: true },
 					take: pageSize,
 				},
 				M,
 			)
-			const deleted = await pooled(blobs, width, ({ key }) =>
-				storage.delete(key),
-			)
-			const ids = blobs
-				.filter((_, at) => deleted[at]?.status === 'fulfilled')
-				.map(({ id }) => id)
-			if (ids.length > 0) {
-				await FilesBlob.deleteMany({ where: { id: { in: ids } } }, M)
+			const gone: string[] = []
+			const deleted = await pooled(blobs, width, async ({ id, key }) => {
+				await storage.delete(key)
+				gone.push(id)
+			})
+			if (gone.length > 0) {
+				await FilesBlob.deleteMany({ where: { id: { in: gone } } }, M)
 			}
-			const refused = deleted.find((result) => result.status === 'rejected')
-			if (refused !== undefined) throw refused.reason
+			refused ??= deleted.find((result) => result.status === 'rejected')
+			kept.push(...blobs.map(({ id }) => id).filter((id) => !gone.includes(id)))
 			full = blobs.length === pageSize
 		}
+		if (refused !== undefined) throw refused.reason
 	} catch (error) {
 		logger.warn({ err: error }, 'Released files were not deleted yet.')
 	}
 }
+
+// What commits released and the purge under way has not taken yet (D-501).
+const waiting: NonNullable<BlobWhere>[] = []
+let purging: Promise<void> | undefined
+
+/** Purges what `where` names, once the write has answered. */
+function purgeLater(where: NonNullable<BlobWhere>): void {
+	waiting.push(where)
+	purging ??= (async () => {
+		await Promise.resolve()
+		while (waiting.length > 0) {
+			await purge({ OR: waiting.splice(0, pageSize) })
+		}
+		purging = undefined
+	})()
+}
+
+/** Ends with the purge under way, which the stop waits for. */
+export const purged = async (): Promise<void> => purging
 
 /** `afterUpdateCommit`: the objects of the files the row lost, deleted. */
 export async function deleteLost(
@@ -269,12 +289,12 @@ export async function deleteLost(
 		return idsOf(previous, field).filter((id) => !now.includes(id))
 	})
 	if (lost.length === 0) return
-	await purge({ OR: [{ id: { in: lost } }, { variantOf: { in: lost } }] })
+	purgeLater({ OR: [{ id: { in: lost } }, { variantOf: { in: lost } }] })
 }
 
 /** `afterDeleteCommit`: the objects of a deleted row's files, deleted. */
 export async function deleteHeld({ name, record }: Facts): Promise<void> {
-	if (holdsFiles(name, record)) await purge(heldBy(name, record))
+	if (holdsFiles(name, record)) purgeLater(heldBy(name, record))
 }
 
 /**

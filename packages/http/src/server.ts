@@ -168,6 +168,9 @@ export const stopping = {
 /** Each server's event streams still open. */
 const streams = new WeakMap<Server, Set<ServerResponse>>()
 
+/** How many times `closeStreams` ended each server's streams. */
+const cuts = new WeakMap<Server, number>()
+
 /** `response` as an event stream `closeStreams` ends. */
 function held(server: Server, response: ServerResponse): void {
 	const open = streams.get(server) ?? new Set<ServerResponse>()
@@ -181,6 +184,7 @@ function held(server: Server, response: ServerResponse): void {
  * reconnects, then gets the answer the server gives at that time.
  */
 export function closeStreams(server: Server): void {
+	cuts.set(server, (cuts.get(server) ?? 0) + 1)
 	for (const response of streams.get(server) ?? []) response.destroy()
 }
 
@@ -189,14 +193,19 @@ export function serverOf(
 	fetch: Parameters<typeof getRequestListener>[0],
 ): Server {
 	const listener = getRequestListener(async (request, env) => {
+		const cut = cuts.get(server)
 		const answer = await counted(server, async () => fetch(request, env))
 		if (
 			answer instanceof Response &&
 			answer.headers.get('content-type')?.startsWith('text/event-stream') ===
 				true &&
-			env.outgoing instanceof ServerResponse
+			env.outgoing instanceof ServerResponse &&
+			// Its client left meanwhile: its `close` came already.
+			!env.outgoing.destroyed
 		) {
-			held(server, env.outgoing)
+			// One whose handler still worked as the others ended ends too.
+			if (cuts.get(server) === cut) held(server, env.outgoing)
+			else env.outgoing.destroy()
 		}
 		return answer
 	})

@@ -35,8 +35,9 @@ The full example, with its tests: [`examples/files`](https://github.com/MrEkinox
 | choose S3, a directory or memory      | [`s3()`, `diskFiles()`, `memoryFiles()`](#storage)   |
 
 A client uploads a file first, then writes its id in a row, as any other
-value. A replaced or deleted file leaves the storage after the commit, so no
-object is left without a row.
+value. A replaced or deleted file leaves the storage in the background, right
+after the commit: the write does not wait for it, and no object is left
+without a row.
 
 ## Add a file field
 
@@ -147,7 +148,8 @@ refused:
 - A type it detects must match `accept`.
 - A type it does not detect, such as text, is taken as declared only when
   `accept` lists it as is, as `text/plain`, and the file is then served as a
-  download.
+  download. An SVG is one: its bytes say XML at most, so list
+  `image/svg+xml`.
 - A declared type that is no media type, such as `text` or `a/b/c`, counts
   as none: the file is stored as `application/octet-stream`.
 - Only images, audio, video and PDF are shown in a browser. Anything else,

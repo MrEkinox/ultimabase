@@ -1,10 +1,12 @@
 // The plugin's jobs (D-457 point 5, D-460), named `revenuecat.*`: an event's
 // syncs, a payer's sync and close, the hourly catch-up, and the daily audit.
 import type { Job, RecurringJob } from '@ultimabase/jobs'
+import { payersAmong } from '@ultimabase/credits/internal'
 import { defineJob } from '@ultimabase/jobs'
 import { transaction } from 'ultimabase'
 import { cancelable, isRenewing } from './api.ts'
 import { dailyJob } from './audit.ts'
+import type { Customer } from './customer.ts'
 import { strings } from './job-input.ts'
 import { M, RevenueCatCustomer, RevenueCatEvent } from './models.ts'
 import type { Running } from './running.ts'
@@ -41,17 +43,6 @@ export const syncJob: Job<'revenuecat.sync', { readonly payer: string }> =
 const isStrings = (value: unknown): value is readonly string[] =>
 	Array.isArray(value) && value.every((one) => typeof one === 'string')
 
-/** The ids among `ids` that are payers of the application. */
-async function payersAmong(
-	running: Running,
-	ids: readonly string[],
-): Promise<readonly string[]> {
-	const { payer } = running
-	if (payer === undefined || ids.length === 0) return []
-	const args = { where: { id: { in: ids } }, select: { id: true } }
-	return (await payer.queries.findMany(args, M)).map(({ id }) => id)
-}
-
 /**
  * Enqueues the sync of each payer a stored event names, then marks it
  * processed (D-465 point 7). The sync's key merges the events of one payer
@@ -68,9 +59,16 @@ export const eventJob: Job<'revenuecat.event', { readonly event: string }> =
 			if (event === null || event.processedAt !== null) return
 			const named: unknown = JSON.parse(event.customers)
 			const ids = isStrings(named) ? named : []
-			const payers = await payersAmong(runningOf('revenuecat.event'), ids)
+			const { payer: model } = runningOf('revenuecat.event')
+			// An id that names no payer is not the application's.
+			const strangers =
+				model === undefined
+					? new Set(ids)
+					: (await payersAmong(model, ids)).gone
 			await transaction(async () => {
-				for (const payer of payers) await syncJob.enqueue({ payer })
+				for (const payer of ids) {
+					if (!strangers.has(payer)) await syncJob.enqueue({ payer })
+				}
 				const data = { processedAt: new Date() }
 				await RevenueCatEvent.update({ where, data }, M)
 			})
@@ -80,7 +78,8 @@ export const eventJob: Job<'revenuecat.event', { readonly event: string }> =
 /**
  * Closes the customer of a deleted payer (D-461 point 7): cancels what
  * RevenueCat can cancel, warns about what only the payer can, deletes the
- * customer, then its row. A payer still there keeps it.
+ * customer, then its row. A payer still stored, even in the trash, keeps it
+ * (D-503).
  */
 export const closeJob: Job<'revenuecat.close', { readonly payer: string }> =
 	defineJob({
@@ -89,7 +88,12 @@ export const closeJob: Job<'revenuecat.close', { readonly payer: string }> =
 		key: ({ payer }) => payer,
 		run: async ({ input, logger }) => {
 			const running = runningOf('revenuecat.close')
-			if ((await payersAmong(running, [input.payer])).length > 0) return
+			if (running.payer === undefined) {
+				logger.warn(input, 'No billing model names this payer model.')
+				return
+			}
+			const { gone } = await payersAmong(running.payer, [input.payer])
+			if (!gone.has(input.payer)) return
 			const client = clientOf('revenuecat.close')
 			for (const one of await client.subscriptions(input.payer)) {
 				if (!isRenewing(one)) continue
@@ -108,11 +112,21 @@ export const closeJob: Job<'revenuecat.close', { readonly payer: string }> =
 	})
 
 /**
- * Closes the customers of deleted payers, and syncs those whose period ended
- * more than an hour ago: a renewal or an expiration whose event was lost
- * (D-460 point 6). Pages by id from a cursor.
+ * Whether the customer needs a sync: its period ended more than an hour ago,
+ * and its renewal's or expiration's event was lost (D-460 point 6); or its
+ * last sync begun wrote nothing, RevenueCat being down through its attempts.
+ */
+const stale = (row: Customer, now: number): boolean =>
+	row.syncsBegun > row.syncWritten ||
+	(row.renewsAt !== null && row.renewsAt.getTime() <= now - hour)
+
+/**
+ * Closes the customers of deleted payers, and syncs the stale ones. Pages by
+ * id from a cursor. Without a billing model no payer can be read: every
+ * customer would pass for a deleted payer's.
  */
 async function scanCustomers(running: Running, now: number): Promise<void> {
+	if (running.payer === undefined) return
 	const gone: string[] = []
 	for (let cursor: string | undefined; ;) {
 		const rows = await RevenueCatCustomer.findMany(
@@ -123,15 +137,11 @@ async function scanCustomers(running: Running, now: number): Promise<void> {
 			},
 			M,
 		)
-		const kept = new Set(
-			await payersAmong(
-				running,
-				rows.map(({ payer }) => payer),
-			),
-		)
+		const ids = rows.map(({ payer }) => payer)
+		const payers = await payersAmong(running.payer, ids)
 		for (const row of rows) {
-			if (!kept.has(row.payer)) gone.push(row.payer)
-			else if (row.renewsAt !== null && row.renewsAt.getTime() <= now - hour) {
+			if (payers.gone.has(row.payer)) gone.push(row.payer)
+			else if (payers.found.has(row.payer) && stale(row, now)) {
 				await syncJob.enqueue({ payer: row.payer })
 			}
 		}

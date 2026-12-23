@@ -3,6 +3,7 @@
 import ipaddr from 'ipaddr.js'
 import type { Field, ModelOf, One, ScalarOptions } from 'ultimabase'
 import { AppUser, defineModel, master, PublicError } from 'ultimabase'
+import { apart } from 'ultimabase/internal'
 
 const M = { as: master }
 const limit = 10
@@ -114,11 +115,17 @@ async function nth(
 	id: string,
 	n: number,
 ): Promise<Date | undefined> {
-	const failures = await PasswordAttempt.findMany(
-		{ where: { ...where, id: { not: id } }, orderBy: { at: 'desc' }, take: n },
+	const [failure] = await PasswordAttempt.findMany(
+		{
+			where: { ...where, id: { not: id } },
+			orderBy: { at: 'desc' },
+			skip: n - 1,
+			take: 1,
+			select: { at: true },
+		},
 		M,
 	)
-	return failures[n - 1]?.at
+	return failure?.at
 }
 
 // Where a proxy in front of the server connects from, as http's (D-405).
@@ -154,12 +161,22 @@ async function reached(
 	])
 }
 
+type Forgotten =
+	| { readonly at: { readonly lte: Date } }
+	| { readonly id: string }
+	| { readonly subject: string; readonly address: string }
+
+const forget = async (where: Forgotten) =>
+	apart(async () => PasswordAttempt.deleteMany({ where }, M))
+
 /**
  * Counts an attempt as failed until `run` succeeds, so concurrent attempts
  * cannot pass the limit (D-113, D-114). Within 15 minutes, the 11th from one
  * address on a subject is refused, as the 101st on it or from the address
- * but a nearby one (D-405), and the 11th without an address on a subject (D-161); a success clears
- * its address's count, a busy refusal is not counted.
+ * but a nearby one (D-405), and the 11th without an address on a subject
+ * (D-161); a success clears its address's count, a busy refusal is not
+ * counted. The count is kept apart from the caller's transaction: rolling it
+ * back forgets no attempt (D-483).
  */
 export async function limited<T>(
 	attempt: Attempt,
@@ -172,27 +189,32 @@ export async function limited<T>(
 	const address = network ?? server
 	const now = Date.now()
 	const since = new Date(now - window)
-	await PasswordAttempt.deleteMany({ where: { at: { lte: since } } }, M)
-	const { id } = await PasswordAttempt.create(
-		{ data: { subject, address, at: new Date(now) } },
-		M,
+	await forget({ at: { lte: since } })
+	const { id } = await apart(async () =>
+		PasswordAttempt.create(
+			{ data: { subject, address, at: new Date(now) } },
+			M,
+		),
 	)
 	// Several may be reached: the latest says when to retry.
 	const nearby = attempt.address !== undefined && isNearby(attempt.address)
-	const [oldest] = (await reached(subject, network, nearby, id))
+	const failures = await apart(async () =>
+		reached(subject, network, nearby, id),
+	)
+	const [oldest] = failures
 		.filter((at) => at !== undefined)
 		.toSorted((a, b) => b.getTime() - a.getTime())
 	if (oldest !== undefined) {
-		await PasswordAttempt.deleteMany({ where: { id } }, M)
+		await forget({ id })
 		throw tooMany(oldest, window, now)
 	}
 	try {
 		const result = await run()
-		await PasswordAttempt.deleteMany({ where: { subject, address } }, M)
+		await forget({ subject, address })
 		return result
 	} catch (error) {
 		if (error instanceof PublicError && error.code === 'TOO_MANY_ATTEMPTS') {
-			await PasswordAttempt.deleteMany({ where: { id } }, M)
+			await forget({ id })
 		}
 		throw error
 	}
@@ -205,9 +227,18 @@ export type RequestKind =
 /**
  * Counts a request of `kind` from `subject`; past `most` within one hour,
  * the refusal instead, and the request is not counted. It is counted before
- * the others are, so concurrent requests cannot pass the limit (D-114).
+ * the others are, so concurrent requests cannot pass the limit (D-114), and
+ * apart from the caller's transaction (D-483).
  */
 export async function hourly(
+	kind: RequestKind,
+	subject: string,
+	most: number,
+): Promise<PublicError | undefined> {
+	return apart(async () => counted(kind, subject, most))
+}
+
+async function counted(
 	kind: RequestKind,
 	subject: string,
 	most: number,
@@ -222,11 +253,16 @@ export async function hourly(
 		M,
 	)
 	const where = { kind, subject, id: { not: id } }
-	const recent = await PasswordRequest.findMany(
-		{ where, orderBy: { at: 'desc' }, take: most },
+	const [oldest] = await PasswordRequest.findMany(
+		{
+			where,
+			orderBy: { at: 'desc' },
+			skip: most - 1,
+			take: 1,
+			select: { at: true },
+		},
 		M,
 	)
-	const oldest = recent[most - 1]
 	if (oldest === undefined) return undefined
 	await PasswordRequest.deleteMany({ where: { id } }, M)
 	return tooMany(oldest.at, hour, now)

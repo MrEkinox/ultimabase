@@ -94,7 +94,8 @@ export async function raceable<R>(
 /** Whether `args` hold a `connectOrCreate`, at any depth (D-417). */
 export function connects(args: unknown): boolean {
 	const pending = [args]
-	for (let value = pending.pop(); value !== undefined; value = pending.pop()) {
+	while (pending.length > 0) {
+		const value = pending.pop()
 		if (typeof value !== 'object' || value === null) continue
 		if (value instanceof Date || ArrayBuffer.isView(value)) continue
 		if ('connectOrCreate' in value && !Array.isArray(value)) return true

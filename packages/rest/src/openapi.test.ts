@@ -470,6 +470,27 @@ describe('its schemas', () => {
 			expect(check(put.body, ...answer('/books', 'put', status))).toBe(true)
 		}
 
+		// A row is linked by its id, as GraphQL's `ConnectInput` says, never by
+		// another unique set.
+		const route = `/api/writers/${writerId}`
+		const linked = [{ id }]
+		const named = [{ writer: writerId, title: 'a' }]
+		for (const operation of ['connect', 'disconnect', 'set']) {
+			for (const [rows, taken] of [
+				[linked, true],
+				[named, false],
+			] as const) {
+				const books = { books: { [operation]: rows } }
+				const valid = check(books, ...body('/writers/{id}', 'patch')) === true
+				const { status } = await call(url, 'PATCH', route, { body: books })
+				expect([operation, valid, status]).toEqual([
+					operation,
+					taken,
+					taken ? 200 : 400,
+				])
+			}
+		}
+
 		const update = { title: 'c', writer: { disconnect: true } }
 		expect(check(update, ...body('/books/{id}', 'patch'))).toBe(true)
 		const patched = await call(url, 'PATCH', `/api/books/${id}`, {

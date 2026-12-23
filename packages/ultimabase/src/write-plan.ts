@@ -1,5 +1,6 @@
 // The steps of one write, before access rules and `beforeFind` turn them
 // into the adapter's changes (D-71, D-78, D-86).
+import { append } from './append.ts'
 import { and, recordOf } from './access.ts'
 import type { Change, Check, Filter, Row } from './adapter.ts'
 import type { Except } from './cascade.ts'
@@ -141,9 +142,9 @@ async function hooked(
 		})
 		if (Object.keys(data).length === 0) continue
 		const plan = await writing.replan(target, row.id, data)
-		writing.events.push(...plan.events)
+		append(writing.events, plan.events)
 		await plan.check(writing)
-		changes.push(...(await plan.changes(writing)))
+		append(changes, await plan.changes(writing))
 	}
 	return changes
 }
@@ -326,13 +327,13 @@ export class Plan {
 	async changes(writing: Writing): Promise<Change[]> {
 		const changes: Change[] = []
 		for (const step of this.steps) {
-			if (step.kind === 'move') changes.push(...(await move(step, writing)))
+			if (step.kind === 'move') append(changes, await move(step, writing))
 			else if (step.kind === 'detach') {
-				changes.push(...(await detach(step, writing)))
+				append(changes, await detach(step, writing))
 			} else if (step.kind === 'guard') {
-				changes.push(...(await guard(step, writing)))
+				append(changes, await guard(step, writing))
 			} else if (step.kind === 'drop') {
-				changes.push(...(await writing.drop(step)))
+				append(changes, await writing.drop(step))
 			} else changes.push(step)
 		}
 		return changes

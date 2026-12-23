@@ -392,6 +392,8 @@ GraphQL has no empty input, so what would take one is left out:
 ### What counts toward the limits
 
 - `maxRows` counts each list's `first` times the lists above it.
+- A document reads at most twice `maxRows` rows. Each connection reads one row past
+  its page, to know `hasNextPage`, and what is nested under it: `first: 0` reads one.
 - A document returns at most 50 values a row of `maxRows`: each field, `edges`,
   `node` and `__typename` included, counts one value per row above it.
 - A level of `maxDepth` is a field, root fields included, and each relation an
@@ -403,7 +405,8 @@ GraphQL has no empty input, so what would take one is left out:
   `pagination: 'list'` every field does.
 - A live function's subscription counts as its query; a live list counts in its
   [`maxLive`](/docs/next/realtime#reference) instead, and returns at most 50
-  values a row it reads, the rows it nests included.
+  values a row it reads, the rows it nests included. One row it follows reads at
+  most 50 times `maxRows` rows.
 - Each document is also bounded for every caller, Master included: 2 000 tokens,
   and 1 000 pairs of fields sharing one name. The first is ten times the standard
   introspection query.
@@ -486,6 +489,7 @@ model or the function is served with the defaults.
 | `BAD_USER_INPUT` | `The document repeats fields under one name too often. Ask for each field once.`                                           |
 | `BAD_USER_INPUT` | `Syntax Error: Document contains more than 2000 tokens. Parsing aborted.`                                                  |
 | `BAD_USER_INPUT` | `GraphQL introspection has been disabled, …`, in production.                                                               |
+| `BAD_USER_INPUT` | `The introspection asks for a field twice under other names. Ask for it once.`                                             |
 | none             | `Cannot perform mutations over GET`, a `405`.                                                                              |
 | `BAD_USER_INPUT` | `first is at most 20 on Post.`, `first cannot be negative.`                                                                |
 | `BAD_USER_INPUT` | `after is not a cursor this API returned.`                                                                                 |

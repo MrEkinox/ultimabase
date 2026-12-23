@@ -48,9 +48,11 @@ export function compareValues(a: unknown, b: unknown): number {
 		return a < b ? -1 : a > b ? 1 : 0
 	}
 	if (typeof a === 'string' && typeof b === 'string') {
-		for (let index = 0; index < Math.min(a.length, b.length); index++) {
-			const order = weight(a.charCodeAt(index)) - weight(b.charCodeAt(index))
-			if (order !== 0) return order
+		const shared = Math.min(a.length, b.length)
+		for (let index = 0; index < shared; index++) {
+			const left = a.charCodeAt(index)
+			const right = b.charCodeAt(index)
+			if (left !== right) return weight(left) - weight(right)
 		}
 		return a.length - b.length
 	}

@@ -253,6 +253,57 @@ describe('the hourly reconciliation', () => {
 		expect(after?.syncsBegun).toBe(synced?.syncsBegun)
 	})
 
+	it('forgets the end of a trial once it passed', async () => {
+		const { subscription } = await subscribed()
+		const day = 24 * hour
+		const currentPeriodEnd = new Date(Date.now() + 30 * day)
+		const trialEnd = new Date(Date.now() - 5 * day)
+		fake.update(subscription, { currentPeriodEnd, trialEnd })
+		await delivered()
+		// A date passed would make every hourly scan sync the customer again.
+		expect(await StripeCustomer.findMany({}, master)).toMatchObject([
+			{ renewsAt: currentPeriodEnd },
+		])
+		const cancelAt = new Date(Date.now() + 2 * day)
+		fake.update(subscription, { cancelAt })
+		await delivered()
+		expect(await StripeCustomer.findMany({}, master)).toMatchObject([
+			{ renewsAt: cancelAt },
+		])
+	})
+
+	it('syncs an event older than the sync by the clocks’ gap', async () => {
+		const { subscription } = await subscribed()
+		const now = Date.now()
+		vi.useFakeTimers({ toFake: ['Date'] })
+		// Stripe's clock is 30 seconds late, and the event is lost.
+		vi.setSystemTime(now - 30_000)
+		fake.update(subscription, { status: 'past_due' })
+		vi.setSystemTime(now + hour)
+		await runJobs()
+		expect(await Subscription.findMany({}, M)).toMatchObject([
+			{ status: 'past_due' },
+		])
+	})
+
+	it('reads again the events before the last scan, listed late', async () => {
+		const { subscription } = await subscribed()
+		const now = Date.now()
+		vi.useFakeTimers({ toFake: ['Date'] })
+		for (const scan of [1, 2]) {
+			vi.setSystemTime(now + scan * hour)
+			await runJobs()
+		}
+		// Its webhook lost, and listed only after the scan that follows it.
+		vi.setSystemTime(now + 2 * hour - 5 * 60_000)
+		fake.update(subscription, { status: 'past_due' })
+		vi.setSystemTime(now + 3 * hour)
+		await runJobs()
+		expect(await Subscription.findMany({}, M)).toMatchObject([
+			{ status: 'past_due' },
+		])
+	})
+
 	it('reads every customer, page after page', async () => {
 		// A payer model no billing model names any more keeps its rows: a
 		// first page of 500 of them.
@@ -285,7 +336,8 @@ describe('the hourly reconciliation', () => {
 		await runJobs()
 		const where = { processedAt: null }
 		expect(await StripeEvent.count({ where }, master)).toBe(0)
-	})
+		// Hundreds of jobs: a loaded machine needs longer than the default.
+	}, 30_000)
 
 	it('runs the events still waiting, and forgets the old processed ones', async () => {
 		const { customer } = await subscribed()

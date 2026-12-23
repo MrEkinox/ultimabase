@@ -71,7 +71,10 @@ const Member = defineModel({
 })
 const Badge = defineModel({
 	name: 'Badge',
-	fields: (f) => ({ member: f.one(() => Member) }),
+	fields: (f) => ({
+		member: f.one(() => Member, { optional: true }),
+		of: f.oneOf({ member: () => Member, club: () => Club }, { optional: true }),
+	}),
 }).with({
 	hooks: {
 		afterCreateCommit: () => {
@@ -253,6 +256,22 @@ for (const url of urls) {
 			expect(await Member.count({}, M)).toBe(1)
 			expect(log).toStrictEqual(['badge created'])
 			expect(await fed()).toStrictEqual(['insert Badge'])
+		})
+
+		it('connectOrCreate of a oneOf: its create runs once more too', async () => {
+			const member = { where: { code: 'c' }, create: { code: 'c' } }
+			const outcome = await raced(async () =>
+				Badge.create(
+					{
+						data: { of: { connectOrCreate: { member } }, member: undefined },
+						include: { of: true },
+					},
+					M,
+				),
+			)
+			expect(outcome).toMatchObject({ of: { member: { code: 'c' } } })
+			expect(await Member.count({}, M)).toBe(1)
+			expect(log).toStrictEqual(['badge created'])
 		})
 
 		it('upsert by a partial index: its create runs once more, as the update (D-454)', async () => {

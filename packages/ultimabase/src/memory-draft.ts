@@ -126,7 +126,6 @@ export class Draft {
 
 	private change(changes: readonly Change[]): void {
 		const from = this.changed.length
-		this.reader.removed.clear()
 		for (const [index, change] of changes.entries()) {
 			if (change.kind === 'delete') {
 				const removed = this.remove(change)

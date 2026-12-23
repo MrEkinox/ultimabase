@@ -5,15 +5,10 @@ import type { Http } from '@ultimabase/http'
 import { httpPlugin } from '@ultimabase/http'
 import type { Jobs } from '@ultimabase/jobs'
 import { jobsPlugin } from '@ultimabase/jobs'
-import type {
-	Caller,
-	ExposedModel,
-	PluginOf,
-	PluginTypes,
-	UseOf,
-} from 'ultimabase'
-import { definePlugin, isMaster, PublicError, Refused } from 'ultimabase'
-import { findLedger, holdLedger } from '@ultimabase/credits/internal'
+import type { ExposedModel, PluginOf, PluginTypes, UseOf } from 'ultimabase'
+import { definePlugin, Refused } from 'ultimabase'
+import type { Deleted } from '@ultimabase/credits/internal'
+import { findLedger, goneWith, holdLedger } from '@ultimabase/credits/internal'
 import manifest from '../package.json' with { type: 'json' }
 import { catalogFunctions } from './catalog-query.ts'
 import { revenueCat } from './client.ts'
@@ -22,7 +17,7 @@ import { closeJob, revenueCatJobs } from './jobs.ts'
 import { checkSecret, ownKeys } from './keys.ts'
 import type { Kind } from './kinds.ts'
 import { billingModels, buildingKind } from './kinds.ts'
-import { M, RevenueCatCustomer, RevenueCatEvent } from './models.ts'
+import { RevenueCatCustomer, RevenueCatEvent } from './models.ts'
 import type { Product } from './product.ts'
 import { placeIds } from './product.ts'
 import type { Billing, Running } from './running.ts'
@@ -184,42 +179,19 @@ function checkModels(
 	return first?.payer
 }
 
-/** Refuses a write to a billing model, and logs it (D-425). */
-function refuse(caller: Caller, name: string, operation: string): never {
-	const details = { model: name, operation }
-	const callerId = caller.kind === 'user' ? caller.user.id : null
-	const message = `${name} ${operation} refused.`
-	runningOf(entry).logger.warn({ ...details, callerId }, message)
-	throw new PublicError('ACCESS_DENIED', message, { details })
-}
-
-type Facts = { readonly caller: Caller; readonly name: string }
-
 /**
- * A billing or ledger row goes with its payer, whoever deletes the payer,
- * and alone only by Master; then its customer is closed (D-461 point 7). A
- * history row a caller deletes would let its payment give again. The hook
- * runs in the delete's transaction after its one write: a payer still
- * stored means the row went alone, and the refusal rolls the delete back.
+ * A billing or ledger row goes with its payer, and alone only by Master;
+ * then its customer is closed (D-461 point 7). A payer's many history rows
+ * ask for nothing: its balances, never deleted alone, ask already.
  */
-async function deleted(facts: Facts & { readonly record: object }) {
-	const { caller, name, record } = facts
+async function deleted(facts: Deleted): Promise<void> {
 	const running = runningOf(entry)
-	const { subscription, purchase, balance, history } = running
-	const billing = [subscription, purchase, balance, history]
-	const model = billing.find((one) => one?.name === name)
-	// The row holds its payer, or its owner, as `{ id }`.
-	const ref: unknown =
-		Reflect.get(record, 'payer') ?? Reflect.get(record, 'owner')
-	const payer: unknown = Reflect.get(Object(ref), 'id')
-	if (model === undefined || typeof payer !== 'string') return
-	if (!isMaster(caller)) {
-		const where = { id: payer }
-		const kept = await model.payer.queries.findUnique({ where }, M)
-		if (kept !== null) refuse(caller, name, 'delete')
-	}
+	const { subscription, purchase, balance, history, logger } = running
+	const models = [subscription, purchase, balance, history]
+	const gone = await goneWith(facts, models, logger)
+	if (gone === undefined || gone.model === history) return
 	if (running.revenueCat === undefined) return
-	await closeJob.enqueue({ payer })
+	await closeJob.enqueue({ payer: gone.payer })
 }
 
 /** Lets the ledger go when the application stops. */

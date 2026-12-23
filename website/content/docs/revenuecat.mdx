@@ -175,6 +175,10 @@ entitlement the catalog needs stops the application at start.
   customer; an App Store subscription is logged as a warning, as Apple
   still bills the payer. RevenueCat deletes the customer a little later,
   in its own queue.
+- A payer in the trash of [soft delete](/docs/next/soft-delete) keeps its
+  customer and its subscription, still billed: call
+  `revenueCat.cancelAtPeriodEnd` before the delete to end it. Once restored,
+  the payer is synced within the hour.
 
 ### Amounts in the payer's currency
 
@@ -234,8 +238,9 @@ the path `/webhooks/revenuecat`, and give its signing secret to
   stale. A period that ends within the hour is read again a minute after
   its end.
 - An hourly job syncs each payer whose period ended more than an hour ago,
-  which covers a renewal or an expiration whose event was lost, runs the
-  events still waiting, and closes the customers of deleted payers.
+  which covers a renewal or an expiration whose event was lost, and each
+  whose last sync failed. It runs the events still waiting, and closes the
+  customers of deleted payers.
 - A daily job logs an error for each product active in RevenueCat that the
   catalog does not name (`A RevenueCat product is active and not in the
 catalog.`), and for each balance that is not the sum of its history.
@@ -244,9 +249,12 @@ catalog.`), and for each balance that is not the sum of its history.
 
 `revenueCat.portal` returns where the payer manages a live subscription: a
 single-use Web Billing link, a Paddle portal link valid for a day, the
-store's page, or null for a store that has none. It throws
-`NOT_SUBSCRIBED` without one, and takes `subscription`, a row's id, when
-the payer has several.
+store's page, or null for a store that has none. It takes `subscription`,
+a row's id, when the payer has several.
+
+Without a live one, it gives the page of a subscription in billing retry,
+where the payer changes the card, and throws `NOT_SUBSCRIBED` without
+either.
 
 Hand the link to the payer at once: it signs them in, so it is never
 stored.
@@ -398,7 +406,7 @@ on the store's page, which `revenueCat.portal` returns.
 | Code                  | When                                                        |
 | --------------------- | ----------------------------------------------------------- |
 | `PAYMENT_UNAVAILABLE` | The plugin has no keys, or RevenueCat does not answer.      |
-| `NOT_SUBSCRIBED`      | `revenueCat.portal` without a live subscription.            |
+| `NOT_SUBSCRIBED`      | `revenueCat.portal` without a subscription live or retried. |
 | `NOT_CANCELABLE`      | `cancelAtPeriodEnd` outside Web Billing and Google Play.    |
 | `NOT_ENOUGH_CREDITS`  | `revenueCat.spend` takes more than the balance holds.       |
 | `NOT_FOUND`           | A payer that is no row, or `subscription` of another payer. |

@@ -95,10 +95,11 @@ export function passwordFunctions(
 			const state = stateOf()
 			state.auth.needsCookies(client)
 			const { id } = user
-			await checkCurrent(id, input.currentPassword, attemptOf(id, client))
+			const attempt = attemptOf(id, client)
+			const current = await checkCurrent(id, input.currentPassword, attempt)
 			await checkNewFor(state, id, input.newPassword, ['input', 'newPassword'])
 			const hash = await hashPassword(input.newPassword)
-			const stamp = await setPassword(state, id, hash)
+			const stamp = await setPassword(state, id, hash, current)
 			return signedIn(state, { userId: id, stamp }, client)
 		}),
 	}).with({ access: allow.public })

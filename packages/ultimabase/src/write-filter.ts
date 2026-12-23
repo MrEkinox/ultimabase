@@ -11,7 +11,8 @@ import { trusted } from './relations.ts'
 import { partsOf, isReadFilter } from './rules.ts'
 import type { ModelInfo } from './schema.ts'
 import type { Models } from './query-where.ts'
-import { byIds, normalizeWhere } from './query-where.ts'
+import { byIds, modelOf, normalizeWhere } from './query-where.ts'
+import { isFilters } from './memory-conditions.ts'
 import type { Store } from './transaction.ts'
 import type { Checked } from './write-plan.ts'
 
@@ -23,6 +24,8 @@ export type RowRule = {
 	readonly where: Filter
 	readonly before: boolean
 	readonly after: boolean
+	/** Whether the filter reads its model again through a relation. */
+	readonly loops: boolean
 	/** Alike rules are checked in one count. */
 	readonly key: string
 	readonly refuse: () => PublicError
@@ -65,6 +68,7 @@ export function rowRules(
 			where: filter,
 			before: operation !== 'create',
 			after: operation !== 'delete',
+			loops: loops(models, model.name, model, filter),
 			key: JSON.stringify([model.name, ...named]),
 			refuse: () => {
 				const denied = refuse()
@@ -74,8 +78,33 @@ export function rowRules(
 	})
 }
 
+/** Whether `filter`, of `at`, reads rows of the model `name` (D-476). */
+function loops(
+	models: Models,
+	name: string,
+	at: ModelInfo,
+	filter: Filter,
+): boolean {
+	return Object.entries(filter).some(([key, value = {}]) => {
+		if (isFilters(value)) {
+			return value.some((each) => loops(models, name, at, each))
+		}
+		const field = at.fields.get(key)
+		if (field === undefined || field.kind === 'scalar') return false
+		if (field.target === name) return true
+		const target = modelOf(models, field.target)
+		const { is, isNot, some, every, none, count, distinct, aggregate } = value
+		// Their keys may follow relations of their own.
+		if (distinct !== undefined || aggregate !== undefined) return true
+		return [is, isNot, some, every, none, count].some(
+			(each) => each && loops(models, name, target, each),
+		)
+	})
+}
+
 type Group = {
 	readonly model: string
+	readonly loops: boolean
 	readonly where: Filter
 	readonly ids: Set<string>
 	/** The row of a write that loads none, locked as its own check (D-342). */
@@ -129,7 +158,7 @@ function fieldsOf(filter: Filter, into = new Set<string>()): Set<string> {
 function keeps(group: Group, changes: readonly Change[]): boolean {
 	const [change, ...others] = changes
 	if (change?.kind !== 'update' || others.length > 0) return false
-	if (change.model !== group.model) return false
+	if (group.loops || change.model !== group.model) return false
 	const read = fieldsOf(group.where)
 	// A search reads the searched fields, which its key does not name.
 	if (read.has('_search')) return false

@@ -155,6 +155,16 @@ describe('a field type definition', () => {
 		).toThrow(
 			'tags.addedIndexes is a list of { fields, unique?, contains?: true }.',
 		)
+		expect(() =>
+			definePlugin<Tags>({
+				name: 'tags',
+				manifest,
+				// @ts-expect-error: a plugin's index has no mode.
+				addedIndexes: [{ fields: ['tags'], mode: 'insensitive' }],
+			}),
+		).toThrow(
+			'tags.addedIndexes is a list of { fields, unique?, contains?: true }.',
+		)
 	})
 
 	it('gives a builder taking default and description only', () => {

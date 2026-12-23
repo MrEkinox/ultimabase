@@ -4,12 +4,13 @@
 // its commit.
 import { randomUUID } from 'node:crypto'
 import { expect, it, vi } from 'vitest'
+import { Client } from 'pg'
 import { z } from 'zod'
 import { defineApp, transaction } from 'ultimabase'
 import { apart, quietRuns } from 'ultimabase/internal'
 import { defineJob, jobsPlugin } from './index.ts'
 import { JobsRun, M } from './model.ts'
-import { drain, start } from './runner.ts'
+import { drain, passes, settled, start } from './runner.ts'
 import { runningOf } from './state.ts'
 import { database, urls } from './test/postgres.ts'
 
@@ -152,6 +153,37 @@ for (const url of urls) {
 			expect(await claimed).toBe(true)
 			await drain(app)
 			expect(ran.size).toBe(1)
+		})
+	})
+
+	it(`starts a run that waits for a transaction once, however many passes read it on ${new URL(url).host}`, async () => {
+		await on(url, async () => {
+			const hour = 60 * 60 * 1000
+			await serial.enqueue({ account: 'a' }, { after: hour })
+			vi.useFakeTimers({ toFake: ['Date'] })
+			vi.setSystemTime(Date.now() + hour)
+			const app = runningOf('the test')
+			const admin = new Client({ connectionString: url })
+			await admin.connect()
+			try {
+				let polled: Promise<void> = Promise.resolve()
+				await transaction(async () => {
+					await serial.enqueue({ account: 'a' }, { after: hour })
+					polled = apart(async () => passes(app))
+					// Every pass that starts it again holds a connection more.
+					await new Promise((resolve) => setTimeout(resolve, 300))
+					const { rows } = await admin.query<{ waiting: number }>(
+						`select count(*)::int as waiting from pg_stat_activity
+						where wait_event_type = 'Lock' and query like '%"holding"%'`,
+					)
+					expect(rows).toStrictEqual([{ waiting: 1 }])
+				})
+				await polled
+				await settled()
+				expect([...ran.values()]).toStrictEqual([1])
+			} finally {
+				await admin.end()
+			}
 		})
 	})
 }

@@ -111,7 +111,7 @@ export type Line = {
 	readonly details: object
 }
 
-function loggerOf(lines: Line[]): Logger {
+export function loggerOf(lines: Line[]): Logger {
 	const at =
 		(level: Line['level']) =>
 		(first: object | string, message?: string): void => {

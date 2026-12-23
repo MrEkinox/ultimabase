@@ -3,7 +3,7 @@
 import { setTimeout } from 'node:timers/promises'
 import type { Adapter } from 'ultimabase'
 import { defineModel, master, transaction } from 'ultimabase'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import { started } from './suite.ts'
 
 const M = { as: master }
@@ -11,6 +11,25 @@ const M = { as: master }
 const Account = defineModel({
 	name: 'Account',
 	fields: (f) => ({ name: f.string({ unique: true }) }),
+})
+
+/** Whether the next slug's hook writes it first, twice, as a race would. */
+let raced = false
+const Slug = defineModel({
+	name: 'Slug',
+	fields: (f) => ({
+		slug: f.string({ unique: true }),
+		uses: f.number({ integer: true, default: 0 }),
+	}),
+}).with({
+	hooks: {
+		beforeCreate: async ({ data }) => {
+			if (!raced) return
+			raced = false
+			const { slug } = data
+			await Slug.createMany({ data: [{ slug }, { slug }] }, M)
+		},
+	},
 })
 
 const open = async (name: string) => Account.create({ data: { name } }, M)
@@ -44,7 +63,10 @@ async function claim(
 
 export function transactions(create: () => Adapter): void {
 	describe('transactions', () => {
-		started(create, [Account])
+		const database = started(create, [Account, Slug])
+		afterEach(() => {
+			raced = false
+		})
 
 		it('commits every write together', async () => {
 			await transaction(async () => {
@@ -105,6 +127,24 @@ export function transactions(create: () => Adapter): void {
 				claim('bob', bob, ann.promise),
 			])
 			expect(await names()).toHaveLength(1)
+		})
+
+		it('runs an upsert that raced once more, its transaction kept', async (context) => {
+			const tx = await database().begin()
+			await tx.rollback()
+			if (tx.savepoint === undefined) {
+				context.skip('This adapter has no savepoint.')
+			}
+			const slug = await transaction(async () => {
+				await open('ann')
+				raced = true
+				const where = { slug: 's' }
+				const update = { uses: { increment: 1 } }
+				return Slug.upsert({ where, create: where, update }, M)
+			})
+			expect(slug.slug).toBe('s')
+			expect(await Slug.count({}, M)).toBe(1)
+			expect(await names()).toEqual(['ann'])
 		})
 	})
 }

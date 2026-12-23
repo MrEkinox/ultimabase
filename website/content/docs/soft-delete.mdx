@@ -179,6 +179,9 @@ Only Master dates a row: a client deletes through the `delete` rule, and a
   `caller` is Master.
 - A hook tells it from an edit by its `data.deletedAt`: a date for a delete,
   `null` for a `restore`.
+- A payer in the trash keeps its [Stripe](/docs/next/stripe) or
+  [RevenueCat](/docs/next/revenuecat) subscription, which is still billed:
+  cancel it before the delete if the account ends.
 
 ## Reference
 
@@ -195,14 +198,15 @@ model uses `softDelete()`. `softDelete()` adds:
 
 ### What a delete does
 
-| Case                    | Result                                                                              |
-| ----------------------- | ----------------------------------------------------------------------------------- |
-| `delete`, `deleteMany`  | Dates the rows and returns them, as a delete does; no row is removed.               |
-| the row's relations     | Stay: a soft-deleted row cascades nothing, and keeps its related rows.              |
-| a cascade reaching it   | Removes it for good, a row in the trash included: it would reference a removed row. |
-| the row's unique values | Stay taken, unless an index's `where` is `{ deletedAt: null }`: see Unique values.  |
-| a read, a count         | Leaves the deleted rows out, for every caller.                                      |
-| a relation to the row   | A `one` to it reads `null`, for every caller.                                       |
+| Case                          | Result                                                                                                                                                                         |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `delete`, `deleteMany`        | Dates the rows, and returns the row or `{ count }`, as a delete does; no row is removed.                                                                                       |
+| the row's relations           | Stay: a soft-deleted row cascades nothing, and keeps its related rows.                                                                                                         |
+| a cascade reaching it         | Removes it for good, a row in the trash included: it would reference a removed row.                                                                                            |
+| a `restrict` relation from it | Still refuses the delete of its target, from the trash too (`RELATION_RESTRICTED`). A required `one` restricts by default: give it `onDelete: 'cascade'` to let the target go. |
+| the row's unique values       | Stay taken, unless an index's `where` is `{ deletedAt: null }`: see Unique values.                                                                                             |
+| a read, a count               | Leaves the deleted rows out, for every caller.                                                                                                                                 |
+| a relation to the row         | A `one` to it reads `null`, for every caller.                                                                                                                                  |
 
 ### Errors
 

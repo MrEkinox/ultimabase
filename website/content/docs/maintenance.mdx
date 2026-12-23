@@ -96,9 +96,11 @@ milliseconds. The test sends the request while the maintenance is on.
 ## Master
 
 A request with the master key is served as usual, during maintenance too, for
-the migration's scripts and the admin. The key goes in `x-ultimabase-master-key`,
-and is accepted outside production only: a plain string key is refused there
-with `The master key is refused in production.`
+the migration's scripts and the admin. The key goes in `x-ultimabase-master-key`.
+
+Production accepts it only when it is given as
+`masterKey: { key, production: true }`, of 32 characters at least: a plain
+string key is refused there with `The master key is refused in production.`
 
 The `Post` model has a `title`, which every client reads. No rule opens a
 create, so only Master writes one:

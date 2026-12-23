@@ -140,6 +140,9 @@ text in a terminal and JSON elsewhere:
 	../examples/errors/src/app.test.ts#text-logger
 </include>
 
+- An error is written with its stack, its `code`, and the errors behind it:
+  its `cause` and an `AggregateError`'s `errors`, in JSON as `causes`. Its
+  other properties stay out, as they may hold a row's values.
 - Off a terminal, the text has no colors; `NO_COLOR` and `FORCE_COLOR` keep
   their meaning.
 - No environment variable chooses the format: read one in the application if

@@ -68,7 +68,12 @@ function behind({ files, snapshot }: Folder, hash: string): string | undefined {
 	if (last === undefined) {
 		return `migrations/ holds no migration: run ${create} first.`
 	}
-	if (last.schema === hash) return undefined
+	if (last.schema === hash) {
+		// The next migration would be written from it, and repeat this one.
+		return hashOf(snapshot) === hash
+			? undefined
+			: `${last.name} leads to the models, and migrations/schema.json does not: a merge kept one without the other. If the file is pending, delete it, then run ${create} again; otherwise restore the schema.json committed with it.`
+	}
 	// A new migration would be empty, and leave the history out of order.
 	if (snapshot !== undefined && hashOf(snapshot) === hash) {
 		return `migrations/schema.json holds the models, and ${last.name} was written for others: a merge left your pending migration before it. Take the base branch's schema.json, delete your pending migration, then run ${create} again.`
@@ -252,6 +257,12 @@ export async function reset(
 	}
 	const schema = schemaOf(options)
 	const { files, snapshot } = await read(dir)
+	const models = hashOf(migrations.snapshot(schema))
+	const late = behind({ files, snapshot }, models)
+	// Else the next start would sync from a snapshot the tables are not at.
+	if (late !== undefined && files.at(-1)?.schema === models) {
+		throw new Refused(late)
+	}
 	await database.start(schema, kernelLogger(options))
 	try {
 		const dropped = await dropAll(migrations)
@@ -274,8 +285,7 @@ export async function reset(
 				'reset again',
 			)),
 		)
-		const models = hashOf(migrations.snapshot(schema))
-		if (behind({ files, snapshot }, models) !== undefined) {
+		if (late !== undefined) {
 			lines.push(
 				`The models changed after ${last.name} was written: the next start syncs them.`,
 			)

@@ -234,11 +234,9 @@ export function revenueCat(
 		},
 		revoke: async (id, entitlement) => {
 			const path = `${customer(id)}/actions/revoke_granted_entitlement`
-			await send({
-				method: 'POST',
-				path,
-				body: { entitlement_id: entitlement },
-			})
+			const body = { entitlement_id: entitlement }
+			// A customer RevenueCat does not know holds no grant.
+			await send({ method: 'POST', path, body }, 404)
 		},
 		deleteCustomer: async (id) => {
 			await send({ method: 'DELETE', path: customer(id) }, 404)

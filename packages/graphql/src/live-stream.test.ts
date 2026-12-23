@@ -8,7 +8,7 @@ import { realtimePlugin } from '@ultimabase/realtime'
 import type { RealtimeApi, Realtime } from '@ultimabase/realtime'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { PluginTypes } from 'ultimabase'
-import { defineApp, definePlugin, memory } from 'ultimabase'
+import { defineApp, definePlugin, memory, PublicError } from 'ultimabase'
 import type { Channel, Keep } from './live-stream.ts'
 import {
 	forgotten,
@@ -417,6 +417,32 @@ describe('a completed live list', () => {
 		} finally {
 			vi.useRealTimers()
 		}
+	})
+
+	it('gives its place to a new read refused for a limit (D-481)', async () => {
+		const { channel, read } = await kept()
+		const limit = new PublicError('VALIDATION_FAILED', 'Too many live reads.')
+		const next = handled()
+		const opening = async (refused: Error, times: number) => {
+			let left = times
+			await liveStream(
+				channel.channel,
+				async (send) => {
+					if (left === 0) return next.open(send)
+					left -= 1
+					throw refused
+				},
+				eventOf,
+				closedEvent,
+			)
+		}
+		await expect(opening(new Error('Broken.'), 1)).rejects.toThrow('Broken.')
+		expect(read.closed()).toBe(0)
+		await opening(limit, 1)
+		expect(read.closed()).toBe(1)
+		expect(channel.channel.kept.size).toBe(0)
+		// None kept: the refusal is the read's own.
+		await expect(opening(limit, 1)).rejects.toThrow(limit)
 	})
 
 	it('is not kept once its read closed or its viewer ended', async () => {

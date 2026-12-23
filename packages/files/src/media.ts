@@ -23,13 +23,21 @@ export const shown = (type: string): boolean =>
 /** A media type: two names of 127 characters at most, RFC 6838's. */
 const mediaType = /^[a-z\d][\w!#$&^.+-]{0,126}\/[a-z\d][\w!#$&^.+-]{0,126}$/u
 
+/** `file-type`'s type, a TIFF whose directory is past the sample included. */
+async function detectedOf(sample: Uint8Array): Promise<string | undefined> {
+	const found = await fileTypeFromBuffer(sample)
+	if (found !== undefined) return found.mime.split(';')[0]
+	const magic = Buffer.from(sample.subarray(0, 4)).toString('latin1')
+	return magic === 'II*\0' || magic === 'MM\0*' ? 'image/tiff' : undefined
+}
+
 /** The type a file is stored with, and whether it is served as a download. */
 export async function typeOf(
 	sample: Uint8Array,
 	declared: string | undefined,
 	accept: readonly string[] | undefined,
 ): Promise<{ readonly type: string; readonly attachment: boolean }> {
-	const detected = (await fileTypeFromBuffer(sample))?.mime
+	const detected = await detectedOf(sample)
 	if (
 		detected !== undefined &&
 		(accept === undefined || matches(accept, detected))
@@ -39,8 +47,12 @@ export async function typeOf(
 	const media = (declared ?? '').split(';')[0]?.trim().toLowerCase() ?? ''
 	// RFC 6838's grammar: anything else is no type (D-351).
 	const type = mediaType.test(media) ? media : ''
+	// XML's own types, SVG's say, are detected as XML only (D-482).
+	const unsaid =
+		detected === undefined ||
+		(detected === 'application/xml' && type.endsWith('+xml'))
 	// An undetected type is taken as declared only when accept lists it.
-	if (detected === undefined && (accept?.includes(type) ?? true)) {
+	if (unsaid && (accept?.includes(type) ?? true)) {
 		const known = type === '' ? 'application/octet-stream' : type
 		return { type: known, attachment: true }
 	}
@@ -55,6 +67,6 @@ export async function attachmentOf(
 	body: Uint8Array,
 	type: string,
 ): Promise<boolean> {
-	const detected = (await fileTypeFromBuffer(body))?.mime
+	const detected = await detectedOf(body)
 	return detected !== type || !shown(type)
 }

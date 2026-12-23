@@ -76,6 +76,18 @@ describe('stripe.cancelAtPeriodEnd', () => {
 		expect(await rowOf(id)).toMatchObject({ cancelAt: soon })
 	})
 
+	it('ends sooner a subscription ending after its period', async () => {
+		const ada = await signUp()
+		const id = await subscribed(ada)
+		// A commitment of a year, set in the Dashboard.
+		const far = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000)
+		fake.update(id, { cancelAt: far })
+		await stripe.cancelAtPeriodEnd(ada)
+		expect(fake.subscriptions.get(id)?.cancelAt).toEqual(periodEnd(id))
+		await fake.deliver(test.url)
+		await runJobs()
+	})
+
 	it('leaves a canceled subscription as it is', async () => {
 		const ada = await signUp()
 		const id = await subscribed(ada)
