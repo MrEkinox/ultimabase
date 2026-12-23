@@ -377,6 +377,23 @@ it('writes many rows at once', async () => {
 	)
 	expect(cup.stock).toBe(0)
 	//#endregion
+	//#region find-or-create
+	// Creates the row, or returns the one it finds as it is.
+	const data = { name: 'Cup', sku: 'CUP-001', price: '9.00' }
+	const same = await Product.upsert(
+		{ where: { sku: data.sku }, create: data, update: {} },
+		asMaster,
+	)
+	expect(same).toEqual(cup)
+	//#endregion
+	//#region update-nothing
+	// A form nobody changed: the row keeps its `updatedAt`.
+	const unchanged = await Product.update(
+		{ where: { sku: 'CUP-001' }, data: {} },
+		asMaster,
+	)
+	expect(unchanged.updatedAt).toEqual(cup.updatedAt)
+	//#endregion
 })
 
 it('returns the rows a bulk write touched', async () => {

@@ -169,8 +169,8 @@ over `POST`:
 	../examples/graphql/src/requests/update.json
 </include>
 
-`upsertPost` updates the row its `where` finds, or creates it. `$ada` is the
-author's id:
+`upsertPost` updates the row its `where` finds, or creates it. With an empty
+`update`, it returns the row it finds as it is. `$ada` is the author's id:
 
 <include cwd meta='title="Request"'>
 	../examples/graphql/src/requests/upsert.graphql

@@ -293,6 +293,21 @@ describe('PATCH /api/posts/:id', () => {
 		expect(sent.body).toMatchObject({ views: 7, publishedAt: null })
 	})
 
+	it('returns the row as it is for an empty body (D-505)', async () => {
+		const { url } = await serving()
+		await seeded()
+		const one = await Post.findFirst({ where: { title: 'one' } }, M)
+		const sent = await call(url, 'PATCH', `/api/posts/${one?.id}`, {
+			headers: asMaster,
+			body: {},
+		})
+		expect(sent.status).toBe(200)
+		expect(sent.body).toMatchObject({
+			title: 'one',
+			updatedAt: one?.updatedAt.toISOString(),
+		})
+	})
+
 	it('refuses a number update, which is the server API only (D-132)', async () => {
 		const { url } = await serving()
 		await seeded()

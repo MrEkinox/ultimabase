@@ -159,6 +159,22 @@ describe('an upsert (D-142)', () => {
 })
 
 describe('an update', () => {
+	it('returns the row as it is for empty data (D-505)', async () => {
+		const one = await User.findUnique(
+			{ where: { name: 'ada' } },
+			{ as: master },
+		)
+		const result = await write(
+			`mutation ($ada: ID!) { updateUser(where: { id: $ada }, data: {}) { name updatedAt } }`,
+			{ ada },
+		)
+		expect(result).toStrictEqual({
+			data: {
+				updateUser: { name: 'ada', updatedAt: one?.updatedAt.toISOString() },
+			},
+		})
+	})
+
 	it('changes scalars and moves a relation', async () => {
 		const result = await write(
 			`mutation ($ada: ID!, $bob: ID!) { updatePost(

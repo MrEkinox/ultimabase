@@ -4,7 +4,7 @@
 // (D-149).
 import { append } from './append.ts'
 import { recordOf } from './access.ts'
-import type { Change, Filter, Order, Row } from './adapter.ts'
+import type { Change, Filter, Row } from './adapter.ts'
 import { InvalidQuery } from './errors.ts'
 import type { Event } from './hooks.ts'
 import { mostRows, rereads, runHook, settle } from './hooks.ts'
@@ -29,9 +29,7 @@ import { checkedWrite, guarded } from './write-target.ts'
 import { rowChecks } from './write-filter.ts'
 import { writingOf } from './writing.ts'
 import { returned } from './writes.ts'
-
-// In id order, so two calls on the same rows wait instead of deadlocking.
-const orderBy: readonly Order[] = [{ field: 'id', direction: 'asc' }]
+import { isEmpty, orderBy, untouchedRows } from './untouched.ts'
 
 /** The scalar data of the rows, as `update` reads it (D-133 point 2). */
 function scalarData(context: Context, data: unknown): Draft {
@@ -245,6 +243,9 @@ async function updating(
 	const draft = scalarData(context, found.get('data'))
 	const operations = operationsOf(model, draft)
 	const where: Filter = (await filtered(context, found, 'update')) ?? {}
+	if (isEmpty(draft, operations)) {
+		return untouchedRows(context, store, where, at)
+	}
 	// A relation read beside the UPDATE would see its rows as they were.
 	const nests = at?.read.include !== undefined || at?.read.count !== undefined
 	if (

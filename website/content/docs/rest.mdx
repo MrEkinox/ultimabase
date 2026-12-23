@@ -265,8 +265,8 @@ A `date` is a day, as `'2026-07-31'`, and a `decimal` is text, as `'12.50'`.
 
 ## Writes
 
-`PATCH` sets the fields its body holds, and leaves the others. `$id` is the id
-of `Sketch`. It answers `200`:
+`PATCH` sets the fields its body holds, and leaves the others; an empty body
+`{}` returns the row as it is. `$id` is the id of `Sketch`. It answers `200`:
 
 <include cwd meta='title="Request"'>
 	../examples/rest/src/requests/update.http
@@ -278,7 +278,8 @@ of `Sketch`. It answers `200`:
 
 `PUT` on the list's route finds a row by a unique `where`: it updates it with
 `update`, or creates it from `create` when there is none. The status says which
-it did, `201` for a created row. `$id` is Ada's id:
+it did, `201` for a created row. With an empty `update`, the row it finds is
+returned as it is. `$id` is Ada's id:
 
 <include cwd meta='title="Request"'>
 	../examples/rest/src/requests/upsert.http

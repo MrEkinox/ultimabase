@@ -294,8 +294,8 @@ describe('update', () => {
 		const order = await created()
 		patch = { total: 5 }
 		const where = { id: order.id }
-		const changed = await Order.update({ where, data: {} }, M)
-		expect(changed.total).toBe(5)
+		const changed = await Order.update({ where, data: { note: 'n' } }, M)
+		expect(changed).toMatchObject({ note: 'n', total: 5 })
 	})
 
 	it('reports a missing row before invalid values (D-88)', async () => {

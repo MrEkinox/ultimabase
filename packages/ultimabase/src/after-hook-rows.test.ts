@@ -201,7 +201,7 @@ it('reads many rows again for the caller only when they may differ (D-491)', asy
 	const where = { id: { equals: id } }
 	const include = { _count: true } as const
 	const counted = await Note.updateManyAndReturn(
-		{ where, data: {}, include },
+		{ where, data: { note: 'm' }, include },
 		M,
 	)
 	expect(counted.map(({ _count }) => _count)).toEqual([{ pins: 1 }])

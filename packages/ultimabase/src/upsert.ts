@@ -1,5 +1,6 @@
 // `upsert`: the update of the row its `where` finds, or the create of it
 // (D-142); without a stored row to load, a check stands for its read (D-341).
+// An empty update writes nothing to the row it finds (D-505).
 import { PublicError } from './errors.ts'
 import { given } from './query-context.ts'
 import { oneKeys } from './query-args.ts'
@@ -14,6 +15,7 @@ import { creating, returned, unloaded, unloads, updating } from './writes.ts'
 import { raceable } from './race.ts'
 import { mayRace } from './section.ts'
 import { filled } from './partial-target.ts'
+import { isEmpty, untouched } from './untouched.ts'
 
 /**
  * Whether checking the update data before its row is found could refuse it
@@ -36,7 +38,8 @@ export type Upserted = { readonly row: unknown; readonly created: boolean }
 
 /**
  * Updates the row `where` targets, or creates it when the caller finds
- * none: the branch that runs is a plain update or create (D-142).
+ * none: the branch that runs is a plain update or create (D-142), but for
+ * an empty update, which writes nothing (D-505).
  */
 export async function upsert(
 	context: Context,
@@ -78,6 +81,10 @@ export async function upsert(
 			},
 			async () => upsert(context, store, commits, args),
 		)
+	if (isEmpty(draft, operations)) {
+		const row = await untouched(context, store, where, returnedAt)
+		return row === undefined ? created() : { row, created: false }
+	}
 	const by = unloadedBy(model, found.get('where'), targetOnly, draft)
 	// A missing row costs a failed check, then the create.
 	// The rules run last: they record the checks the write then runs.
