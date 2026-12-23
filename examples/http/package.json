@@ -14,7 +14,7 @@
 	"dependencies": {
 		"@ultimabase/http": "workspace:*",
 		"@ultimabase/jobs": "workspace:*",
-		"hono": "4.13.16",
+		"hono": "4.13.26",
 		"ultimabase": "workspace:*",
 		"zod": "4.6.7"
 	},
