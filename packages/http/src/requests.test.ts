@@ -575,6 +575,36 @@ describe('beyond JSON', () => {
 		expect(await head.text()).toBe('')
 	})
 
+	it('ends the stream of a HEAD, which nobody reads', async () => {
+		const ended = vi.fn<() => void>()
+		const events = routes().get(
+			'/events',
+			() => new Response(new ReadableStream({ cancel: ended })),
+		)
+		const { url } = await serving(events)
+		await fetch(`${url}/events`, { method: 'HEAD' })
+		await vi.waitFor(() => expect(ended).toHaveBeenCalledOnce())
+	})
+
+	it.each([
+		'application/x-www-form-urlencoded;',
+		'application/x-www-form-urlencoded ; charset=utf-8',
+		'application/x-www-form-urlencoded, text/plain',
+	])('never skips the schema of a form sent as "%s"', async (type) => {
+		const role = z.object({ role: z.literal('reader').optional() })
+		const { url } = await serving(
+			routes().post('/role', validate('form', role), (c) =>
+				c.json(c.req.valid('form')),
+			),
+		)
+		const answer = await fetch(`${url}/role`, {
+			method: 'POST',
+			body: 'role=admin',
+			headers: { 'content-type': type },
+		})
+		expect(answer.status).toBe(400)
+	})
+
 	it('answers a preflight for a route another plugin mounted', async () => {
 		const { url } = await serving()
 		const preflight = await fetch(`${url}/mounted`, {
