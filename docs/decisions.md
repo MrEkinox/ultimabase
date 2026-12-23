@@ -8018,7 +8018,7 @@ create index "book_title_trgm" on "book" using gin (("title" collate "default") 
 
 ## D-142: `upsert`
 
-Amended by D-227, D-341 and D-417.
+Amended by D-227, D-341, D-417 and D-505.
 
 Choice: amends D-20 and D-129.
 
@@ -20928,7 +20928,7 @@ await Order.update({
 
 ## D-341: An update by a unique field loads no row
 
-Amended by D-342.
+Amended by D-342 and D-505.
 
 Choice: amends D-99 point 5, and its rejected "Skipping the read of an
 update by a unique field other than `id`", and D-142 point 2; no developer
@@ -30103,4 +30103,48 @@ Example:
 // After: no credits, and
 // ERROR A Stripe invoice was read after the period it paid ended: ...
 await stripe.grant(payer, gems(100), { reason: 'late-invoice' })
+```
+
+## D-505: An `upsert` whose `update` is empty writes nothing to the row it finds
+
+Choice: amends D-142 points 2 and 3, and D-341 point 3.
+
+1. An `upsert` with `update: {}` that finds its row returns it as it is:
+   `updatedAt` keeps its value, no update hook runs, and no live query is
+   woken. An `update` whose every value is `undefined` is empty too.
+2. The update rule is still checked, on the row and an empty `value`: a
+   caller who may not update the row is still refused. The row is returned
+   as a write returns it, relations and counts included (D-86).
+3. In a transaction, the row is still locked until it ends, as D-142 point 2
+   says. Alone, when no rule reads the row (D-342), one statement checks the
+   rules and reads the row, and locks nothing.
+4. `create: {}` stays a create, of a row made of its defaults. An `upsert`
+   returns a row, so one of its two branches must give one.
+5. `update` and `updateMany` with an empty `data` still write: they name an
+   update and nothing else.
+
+Why: `update: {}` is how an application says "create it unless it exists".
+The row it found was rewritten each time: `updatedAt` said that it had
+changed, the update hooks ran for a change of nothing, and each live query
+that read the row ran again. Prisma 7.10.1, run against PostgreSQL, sends no
+UPDATE there, and creates the row of defaults for `create: {}`.
+
+Rejected:
+
+- Documenting the write instead: nobody who sends no change expects one.
+- Skipping the update rule: an `upsert` would then return a row to a caller
+  whom its rule refuses today.
+- `create: {}` that does nothing: `upsert` would return `null`, in the type
+  of every caller. `update` and `updateMany` already change a row only if it
+  exists.
+- A `findOrCreate` method: a second name for what `upsert` says.
+
+Example, the same code before and after:
+
+```ts
+const day = { user: 'ada', date: '2026-12-23' }
+await ActivityDay.upsert({ where: day, create: day, update: {} }, M)
+await ActivityDay.upsert({ where: day, create: day, update: {} }, M)
+// Before: the second call moved updatedAt and ran the update hooks.
+// After:  it returns the row the first one created, untouched.
 ```

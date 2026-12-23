@@ -1,8 +1,9 @@
 // An update or an upsert by a unique field other than `id` loads no row
 // (D-341): its locked check and its change share one statement, as an
 // update by id does (D-99).
-import { testApplication } from '@ultimabase/testing'
-import { defineApp, defineModel, master } from 'ultimabase'
+import { AsyncLocalStorage } from 'node:async_hooks'
+import { asUser, testApplication } from '@ultimabase/testing'
+import { allow, defineApp, defineModel, master, transaction } from 'ultimabase'
 import { describe, expect, it } from 'vitest'
 import { createAdapter } from './adapter.ts'
 
@@ -35,12 +36,28 @@ const Owner = defineModel({
 	fields: (f) => ({ name: f.string() }),
 })
 
+/** Its update rule returns a filter. */
+const Medal = defineModel({
+	name: 'Medal',
+	fields: (f) => ({ slug: f.string({ unique: true }), by: f.string() }),
+}).with({
+	access: {
+		read: allow.public,
+		create: allow.public,
+		update: ({ caller, where }) =>
+			where({ by: caller.kind === 'user' ? caller.user.id : '' }),
+	},
+})
+
 const news = {
 	where: { slug: 'news' },
 	create: { slug: 'news', uses: 1 },
 	update: { uses: { increment: 1 } },
 	select: { uses: true },
 } as const
+
+/** Runs `run` outside the transaction open where it is called. */
+const outside = AsyncLocalStorage.snapshot()
 
 /** The statements `write` sends. */
 async function statements(write: () => Promise<unknown>): Promise<number> {
@@ -50,7 +67,7 @@ async function statements(write: () => Promise<unknown>): Promise<number> {
 }
 
 describe('writes by a unique field that load no row', () => {
-	testApplication(defineApp({ database, models: [Badge, Owner] }), {
+	testApplication(defineApp({ database, models: [Badge, Owner, Medal] }), {
 		database: 'declared',
 	})
 
@@ -101,5 +118,52 @@ describe('writes by a unique field that load no row', () => {
 		expect(
 			await statements(async () => Badge.upsert(labelled, M)),
 		).toBeGreaterThan(1)
+	})
+	it('upserts nothing on the row it finds, in one read (D-505)', async () => {
+		const kept = {
+			...news,
+			update: {},
+			select: { uses: true, updatedAt: true },
+		}
+		const badge = await Badge.upsert(kept, M)
+		let again: unknown
+		const found = await statements(async () => {
+			again = await Badge.upsert(kept, M)
+		})
+		expect(again).toStrictEqual(badge)
+		expect(sent.join()).not.toMatch(/\bupdate\b/iu)
+		// The rule's filter is checked in the statement that reads the row.
+		const where = { slug: 'gold' }
+		const medal = { where, create: { ...where, by: 'ada' }, update: {} }
+		const made = await Medal.upsert(medal, { as: asUser({ id: 'ada' }) })
+		const ruled = await statements(async () => {
+			again = await Medal.upsert(medal, { as: asUser({ id: 'ada' }) })
+		})
+		expect(again).toStrictEqual(made)
+		const refused = await statements(async () =>
+			expect(
+				Medal.upsert(medal, { as: asUser({ id: 'bob' }) }),
+			).rejects.toMatchObject({ code: 'ACCESS_DENIED' }),
+		)
+		expect([found, ruled, refused]).toStrictEqual([1, 1, 1])
+	})
+
+	it('locks the row an empty upsert finds in a transaction (D-505)', async () => {
+		await Badge.create({ data: { slug: 'news' } }, M)
+		const order: string[] = []
+		let other: Promise<unknown> | undefined
+		await transaction(async () => {
+			await Badge.upsert({ ...news, update: {} }, M)
+			other = outside(async () => {
+				await Badge.update({ where: news.where, data: { uses: 9 } }, M)
+				order.push('update')
+			})
+			await new Promise((resolve) => {
+				setTimeout(resolve, 200)
+			})
+			order.push('transaction')
+		})
+		await other
+		expect(order).toStrictEqual(['transaction', 'update'])
 	})
 })

@@ -37,6 +37,15 @@ const touchedOf = (open: Open): Touched =>
 	new Map([...open.touched].map(([bound, ids]) => [bound, new Set(ids)]))
 
 /**
+ * Whether the running write opened its own transaction, for one statement;
+ * a write that joined it, as a hook's, did not (D-428).
+ */
+export function alone(): boolean {
+	const open = openNow()
+	return open?.owner === true && joinedBy.getStore() !== open
+}
+
+/**
  * Runs `run`, which may create a row a unique `where` found none of; when
  * that create fails on the index because another created the row meanwhile,
  * undoes `run` and runs `rerun` once (D-417). A serializable transaction
@@ -55,8 +64,7 @@ export async function raceable<R>(
 	}
 	// The statement that opened its transaction runs again whole, without a
 	// savepoint; a write that joined it, as a hook's, rolls back to one (D-428).
-	const own = open.owner && joinedBy.getStore() !== open
-	const tx = open.serializable || own ? undefined : await open.tx
+	const tx = open.serializable || alone() ? undefined : await open.tx
 	if (tx !== undefined) {
 		if (tx.savepoint === undefined || open.savepoints === savepoints) {
 			return run()
