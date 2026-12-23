@@ -317,6 +317,10 @@ const again = await User.signUp(
 expect(again.id).not.toBe(ada.id)
 ```
 
+A [soft-deleted](/docs/next/soft-delete) user keeps its sessions: nothing can
+use them until `restore`, and `User.revokeSessions` throws `NOT_FOUND`. Call
+it before the delete.
+
 ## Rules on the signed-in user
 
 auth adds rules to those of [Access rules](/docs/next/access).
@@ -553,6 +557,7 @@ exposes them.
 | ----------------------- | --------------------------------------------------------------------------------------- |
 | `UNAUTHENTICATED` (401) | A Bearer token that has ended: `The session expired or was revoked: sign in again.`     |
 | `ACCESS_DENIED` (403)   | `revokeSessions` for another user: `User.revokeSessions runs as Master or as the user.` |
+| `NOT_FOUND` (404)       | `revokeSessions` for a user that is deleted: `User … does not exist.`                   |
 
 At start, `sessions` with a duration that is not a positive number throws
 `authPlugin() sessions: lifetime and longest are positive numbers of

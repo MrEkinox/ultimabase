@@ -91,6 +91,8 @@ expect(closed.closedAt).toBeInstanceOf(Date)
 ```
 
 - They run after the access rules, and before the write.
+- An update whose `data` is empty [writes nothing](/docs/next/queries#write-many-rows),
+  so it runs no update hook.
 - `beforeCreate` runs after the defaults: a field with a default is already
   set, in its value and in its type.
 - They run after validation: each value is the one validation gave, in its

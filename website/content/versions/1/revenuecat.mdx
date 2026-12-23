@@ -1,0 +1,767 @@
+---
+title: RevenueCat
+description: Sell in the App Store, Google Play and Web Billing through RevenueCat, and keep subscriptions, purchases, credits and their history in the application's own models.
+---
+
+`@ultimabase/revenuecat` keeps what an application sells in its apps in
+step with [RevenueCat](https://www.revenuecat.com): purchases made in the
+App Store, Google Play and RevenueCat's Web Billing. The stores take the
+payments; the code names the products, and RevenueCat's events keep the
+application's billing models in step.
+
+```npm
+npm install @ultimabase/revenuecat@1
+```
+
+## The catalog
+
+A product is a subscription, with its prices by name, or a product paid
+once. Each names its products in the stores by `ids`: the identifier the
+store and RevenueCat's dashboard show, as `gems_500`. The stores hold the
+amounts, a price per country: the catalog has none. `gives` adds credits,
+as with Stripe.
+
+```ts title="src/catalog.ts"
+import { defineCredit, defineProduct } from '@ultimabase/revenuecat'
+
+export const gems = defineCredit({ key: 'gems' })
+
+export const pro = defineProduct({
+	key: 'pro',
+	prices: {
+		// The month's price changed: new payers buy `pro_month_v2`, and those
+		// who subscribed before keep `pro_month`. Each paid month gives its
+		// gems; a trial gives none.
+		monthly: { ids: ['pro_month', 'pro_month_v2'], gives: [gems(100)] },
+		yearly: { ids: ['pro_year'] },
+	},
+})
+```
+
+```ts title="src/catalog.ts"
+// A pack of gems, bought again and again.
+export const gems500 = defineProduct({
+	key: 'gems500',
+	ids: ['gems_500'],
+	gives: [gems(500)],
+})
+
+// Paid once, kept for good: its access is an entitlement in RevenueCat.
+export const lifetime = defineProduct({ key: 'lifetime', ids: ['lifetime'] })
+```
+
+- A price lists every store product that bills it: one per store when the
+  identifiers differ, and one per price change. Rows keep the same
+  `product` and `price` keys whichever id the payer bought.
+- An id in two prices or two products, or a key used twice, stops the
+  application at start.
+- A product that only unlocks an access, as `lifetime`, needs no `gives`:
+  its access is an entitlement, set up in RevenueCat.
+
+### Change a price
+
+A store cannot always change a product's price, and Web Billing never
+does: a new price is a new product, with a new id. Step by step:
+
+1. Add the new id to the price's `ids`, and deploy:
+   `ids: ['pro_month', 'pro_month_v2']`.
+2. Create `pro_month_v2` in the store and in RevenueCat, give it the
+   price's entitlements, and put it in the offering in place of
+   `pro_month`.
+3. Keep `pro_month` active in the store, and in `ids`, as long as a
+   subscriber holds it. A subscriber keeps the price they subscribed at.
+
+Step 2 waits for step 1's deploy: a subscription paid while the servers
+do not know its id syncs with `product` and `price` null, and its period
+never gives credits, even after the deploy. A purchase catches up, as it
+is read again whole. Never remove an id a subscriber still holds, for the
+same reason.
+
+## Deploy
+
+The plugin creates nothing in RevenueCat and reads nothing at start. The
+deploy script runs `checkRevenueCatCatalog`, which compares the catalog
+with the project's products.
+
+```ts title="src/revenuecat.ts"
+import { gems500, lifetime, pro } from './catalog.ts'
+
+// The project's id, `proj…`, in the dashboard's address: not a secret.
+export const projectId = 'proj1a2b3c4d'
+
+export const products = [pro, gems500, lifetime]
+```
+
+```ts title="src/deploy.ts"
+// `yarn deploy`: from the deploy pipeline, before the application. It
+// changes nothing, and fails when RevenueCat sells a product the catalog
+// does not name: a payer would buy it and get nothing.
+import { checkRevenueCatCatalog } from '@ultimabase/revenuecat'
+import { products, projectId } from './revenuecat.ts'
+
+const secret = process.env['REVENUECAT_SECRET_KEY']
+if (secret === undefined) throw new Error('Set REVENUECAT_SECRET_KEY.')
+await checkRevenueCatCatalog({ projectId, secret, products })
+```
+
+- An id of the catalog the project lacks is printed as a warning,
+  `⚠ pro_month_v2 is in the catalog and not in RevenueCat yet`: a new id
+  can be deployed before it is created.
+- A product active in the project that no price names is printed with `✖`,
+  and the script throws: the deploy stops, as a payer could buy it and get
+  nothing. The running servers keep serving.
+- Without a difference, it prints `RevenueCat catalog: up to date.`
+
+## The plugin
+
+`revenueCatPlugin` keeps the catalog in step. It needs `httpPlugin`, for
+RevenueCat's webhook, and `jobsPlugin`, whose jobs read RevenueCat and
+write the models.
+
+```npm
+npm install @ultimabase/jobs@1
+```
+
+```ts title="src/app.ts"
+const secret = process.env['REVENUECAT_SECRET_KEY']
+const webhook = process.env['REVENUECAT_WEBHOOK_SECRET']
+
+const payments = revenueCatPlugin({
+	projectId,
+	// Without them, the application starts and payments are unavailable.
+	keys: secret && webhook ? { secret, webhook } : undefined,
+	products,
+	// The default: RevenueCat posts its events here.
+	webhookPath: '/webhooks/revenuecat',
+	// Adds the public query `revenueCatCatalog`, for a shop page.
+	catalog: true,
+})
+```
+
+```ts title="src/app.ts"
+export const app = defineApp({
+	// Kept in memory, so the example needs no database.
+	database: memory(),
+	// Listens on PORT, or 3000; runs each RevenueCat event's job, and the
+	// hourly sync, which catches the events the webhook missed.
+	plugins: [httpPlugin(), jobsPlugin({ jobs: [] }), payments],
+	models: [User, Subscription, Purchase, Balance, CreditHistory],
+	functions: [syncPurchases],
+})
+```
+
+- `projectId` is the project's id, `proj…`, in the dashboard's address.
+- `keys` holds a secret API key of RevenueCat's v2 API, `sk_…`, and the
+  webhook's signing secret, from the dashboard. Without them, the
+  application starts, every call that needs RevenueCat throws
+  `PAYMENT_UNAVAILABLE`, and the webhook answers 503.
+- `webhookPath` is `/webhooks/revenuecat` unless set.
+- `catalog: true` adds the public query `revenueCatCatalog`, in GraphQL
+  and at `GET /api/functions/revenueCatCatalog`: each subscription's
+  prices, with their `ids` and credits, then the products paid once. It
+  has no amount: the app shows the store's price, from RevenueCat's SDK.
+  `revenueCat.catalog()` returns the same on the server.
+
+```ts title="src/shop.ts"
+/** The shop page's products: keys, price names and credits, no amounts. */
+export const shopPage = () => revenueCat.catalog()
+```
+
+```ts title="src/app.test.ts"
+// What the code declares, without amounts: the app shows the store's.
+expect(shopPage().subscriptions[0]?.prices[0]).toStrictEqual({
+	name: 'monthly',
+	ids: ['pro_month', 'pro_month_v2'],
+	gives: [{ credit: 'gems', amount: 100 }],
+})
+```
+
+## The billing models
+
+Four functions declare the models the plugin writes, each with its fields;
+the application adds its own. Only the plugin creates and updates them:
+their `access` gives no `create`, `update` or `write` rule, or the
+application does not start. Reads follow the application's rules: here,
+each user reads their own rows.
+
+The payer is any model: its id is RevenueCat's App User ID.
+
+```ts title="src/models.ts"
+// The payer: its id is the App User ID the app's SDK logs in with.
+export const User = defineModel({
+	name: 'User',
+	fields: (f) => ({ email: f.string({ unique: true }) }),
+})
+```
+
+```ts title="src/models.ts"
+// A row a subscription, or an access `grantEntitlement` gave.
+export const Subscription = defineSubscription({
+	name: 'Subscription',
+	payer: () => User,
+	product: Plan,
+	price: Period,
+	entitlements: Access,
+}).with({ access: { read: isOwner('payer') } })
+// A row a product paid once, refunds included.
+export const Purchase = definePurchase({
+	name: 'Purchase',
+	payer: () => User,
+	product: Pack,
+}).with({ access: { read: isOwner('payer') } })
+```
+
+```ts title="src/models.ts"
+// A row a credit a user holds: the gems given, less those spent.
+export const Balance = defineBalance({
+	name: 'Balance',
+	owner: () => User,
+}).with({ access: { read: isOwner('owner') } })
+// A row a move of credits: given, spent or taken back, and why.
+export const CreditHistory = defineCreditHistory({
+	name: 'CreditHistory',
+	owner: () => User,
+}).with({ access: { read: isOwner('owner') } })
+```
+
+- `defineSubscription`: `payer`, `revenueCatId`, `product`, `price`,
+  `storeProduct`, the id in its store, `store` (`app_store`,
+  `play_store`, `rc_billing`, `promotional`…), `environment`
+  (`'production'` or `'sandbox'`), `status`, `givesAccess`,
+  `entitlements`, `willRenew`, `startedAt`, `currentPeriodEnd`,
+  `cancelAt`, the change waiting for the period's end, `scheduledProduct`
+  and `scheduledPrice`, and `amount` and `currency`, what the last period
+  cost.
+- `definePurchase`: `payer`, `revenueCatId`, `product`, `storeProduct`,
+  `store`, `environment`, `quantity`, `amount`, `refunded`, `currency`,
+  `status` (`'paid'` or `'refunded'`), `paidAt`.
+- `defineBalance` and `defineCreditHistory`: as in
+  [Credits](/docs/next/credits).
+- An application has at most one model of each, with one payer model; a
+  subscription product needs a `defineSubscription` model, and credits a
+  balance with its history: the application does not start without them.
+- Sandbox purchases are written, with `environment: 'sandbox'`, and give
+  their credits and access: a store's reviewer buys in the sandbox against
+  the production server.
+
+`product` and `price`, and `entitlements`, are strings or the
+application's enums. An enum that misses a key, a price name or an
+entitlement the catalog needs stops the application at start.
+
+```ts title="src/models.ts"
+// The catalog's keys and price names, and the project's entitlements, so a
+// row's values are typed: the plugin refuses at start an enum that misses
+// one of the catalog.
+export const Plan = defineEnum('Plan', ['pro'])
+export const Period = defineEnum('Period', ['monthly', 'yearly'])
+export const Pack = defineEnum('Pack', ['gems500', 'lifetime'])
+export const Access = defineEnum('Access', ['premium'])
+```
+
+- A store id no price names still syncs: its row has `product` and `price`
+  null, its `entitlements` still give access, and the sync logs the error
+  `A RevenueCat product is not in the catalog.`
+- An entitlement the enum misses is logged as an error.
+- Deleting a payer, under its own rules, takes its rows with it. A job
+  then cancels what the server can cancel and deletes the RevenueCat
+  customer; an App Store subscription is logged as a warning, as Apple
+  still bills the payer. RevenueCat deletes the customer a little later,
+  in its own queue.
+- A payer in the trash of [soft delete](/docs/next/soft-delete) keeps its
+  customer and its subscription, still billed: call
+  `revenueCat.cancelAtPeriodEnd` before the delete to end it. Once restored,
+  the payer is synced within the hour.
+
+### Amounts in the payer's currency
+
+The stores set a price per country, and Web Billing one per currency: a
+row's `amount` and `currency` are what the payer paid, read from the
+payment's event. A payer in the UK pays in pounds, so the row holds
+`999` and `'GBP'`, not the US dollars RevenueCat also reports. An amount
+is an integer in the currency's smallest unit.
+
+```ts title="src/shop.ts"
+/** An amount in its currency's smallest unit, as `£9.99` or `¥1,200`. */
+const money = (amount: number, currency: string) => {
+	const format = new Intl.NumberFormat('en', { style: 'currency', currency })
+	const digits = format.resolvedOptions().maximumFractionDigits ?? 2
+	return format.format(amount / 10 ** digits)
+}
+```
+
+```ts title="src/shop.ts"
+/**
+ * The account page of a function's `caller`: each subscription as they
+ * paid it, in their currency, and the moves of their gems.
+ */
+export async function account(caller: Identity) {
+	const as = { as: caller }
+	const plans = await Subscription.findMany({}, as)
+	const moves = await CreditHistory.findMany(
+		{ orderBy: { createdAt: 'desc' } },
+		as,
+	)
+	return {
+		plans: plans.map(({ product, price, amount, currency, status }) =>
+			amount === null || currency === null
+				? `${String(product)}: ${status}`
+				: `${String(product)} ${String(price)}, ${money(amount, currency)}: ${status}`,
+		),
+		moves: moves.map(({ change, reason }) => `${change} ${reason}`),
+	}
+}
+```
+
+```ts title="src/app.test.ts"
+// What the payer paid, in their currency, and the moves of their gems.
+await welcome(ada)
+expect(await account(asUser(ada))).toStrictEqual({
+	plans: ['pro monthly, £9.99: active'],
+	moves: ['50 welcome', '100 subscription'],
+})
+```
+
+- A subscription's amount is its last period's; a purchase's, its payment.
+  Both are null until the plugin reads the payment's event.
+- One application holds several currencies: a sum of amounts groups them
+  by `currency`.
+
+## The app's SDK
+
+The apps buy through RevenueCat's SDK; the server never starts a payment.
+The app logs the SDK in with the signed-in user's id before it shows the
+shop: `Purchases.logIn(user.id)`, or `appUserID: user.id` when it
+configures the SDK. That id is how the plugin finds the payer.
+
+- An anonymous id, `$RCAnonymousID:…`, names no payer: its purchases give
+  nothing until RevenueCat merges it into the user's id at `logIn`, and the
+  payer is synced.
+- Once the SDK's purchase resolved, the app calls a function of the
+  application that runs `revenueCat.sync`: the rows and credits are there
+  at once, before RevenueCat's event, and a lost event misses nothing.
+
+```ts title="src/shop.ts"
+// Called by the app once the SDK's purchase resolved: the rows and the
+// credits are there before RevenueCat's event reaches the webhook.
+export const syncPurchases = defineFunction({
+	name: 'syncPurchases',
+	run: signedInRun(async ({ user }) => revenueCat.sync(user)),
+}).with({ access: isAuthenticated })
+```
+
+## The webhook
+
+In RevenueCat's dashboard, add a webhook to the application's URL, with
+the path `/webhooks/revenuecat`, and give its signing secret to
+`keys.webhook`.
+
+- The plugin checks the `X-RevenueCat-Webhook-Signature` header, an
+  HMAC-SHA256 of the raw body and its time, within 5 minutes. It stores
+  the event once, enqueues the sync of each payer it names and answers 200. A forged event gets 401, a body that is no event 400.
+- The sync reads the payer's subscriptions, purchases and events from
+  RevenueCat, and writes the rows and credits. An
+  event is only a hint: early, late or out of order, it leaves nothing
+  stale. A period that ends within the hour is read again a minute after
+  its end.
+- An hourly job syncs each payer whose period ended more than an hour ago,
+  which covers a renewal or an expiration whose event was lost, and each
+  whose last sync failed. It runs the events still waiting, and closes the
+  customers of deleted payers.
+- A daily job logs an error for each product active in RevenueCat that the
+  catalog does not name (`A RevenueCat product is active and not in the
+catalog.`), and for each balance that is not the sum of its history.
+
+## Manage and end a subscription
+
+`revenueCat.portal` returns where the payer manages a live subscription: a
+single-use Web Billing link, a Paddle portal link valid for a day, the
+store's page, or null for a store that has none. It takes `subscription`,
+a row's id, when the payer has several.
+
+Without a live one, it gives the page of a subscription in billing retry,
+where the payer changes the card, and throws `NOT_SUBSCRIBED` without
+either.
+
+Hand the link to the payer at once: it signs them in, so it is never
+stored.
+
+```ts title="src/shop.ts"
+/**
+ * Where `user` manages their subscription: a Web Billing link, the store's
+ * page, or null for a store that has none.
+ */
+export const managePage = (user: Payer) => revenueCat.portal({ payer: user })
+
+/** The same, for one of the subscriptions of a user who holds several. */
+export const manageOne = (user: Payer, subscription: string) =>
+	revenueCat.portal({ payer: user, subscription })
+```
+
+`revenueCat.cancelAtPeriodEnd` ends the payer's renewing subscriptions at
+the end of the period they paid, with no refund, as a ban does, then syncs
+the payer. Renewing is any that would bill again: one changing product at
+its renewal, paused, or retrying a failed payment included.
+
+```ts title="src/shop.ts"
+/**
+ * Ends `user`'s renewing subscriptions with the period they paid, as a ban
+ * does: `NOT_CANCELABLE` for one the App Store bills, which only the payer
+ * can end. Call it once the ban is written.
+ */
+export const endSubscriptions = (user: Payer) =>
+	revenueCat.cancelAtPeriodEnd(user)
+
+/** Ends one of `user`'s subscriptions, a `Subscription` row's id. */
+export const endOne = (user: Payer, subscription: string) =>
+	revenueCat.cancelAtPeriodEnd(user, { subscription })
+```
+
+```ts title="src/app.test.ts"
+await endSubscriptions(ada)
+// The row says at once when it ends: at the end of the period paid.
+expect(await Subscription.findMany({}, asMaster)).toMatchObject([
+	{ status: 'active', willRenew: false, cancelAt: until },
+])
+```
+
+- Only Web Billing (`rc_billing`) and Google Play (`play_store`)
+  subscriptions can be ended by the server. One of another store, the App
+  Store or Amazon among them, throws `NOT_CANCELABLE`, with `{ store }`,
+  before any is canceled: only the payer cancels it, on the store's page
+  `portal` returns.
+- A payer with nothing renewing changes nothing; `subscription` of another
+  payer is `NOT_FOUND`.
+
+```ts title="src/app.test.ts"
+// Only the payer ends what the App Store bills: the server sends them
+// to the store's page.
+await expect(endSubscriptions(ada)).rejects.toMatchObject({
+	code: 'NOT_CANCELABLE',
+	details: { store: 'app_store' },
+})
+expect(await managePage(ada)).toBe(
+	'https://apps.apple.com/account/subscriptions',
+)
+```
+
+## Access without a payment
+
+`revenueCat.grantEntitlement` gives a payer an entitlement until a date,
+through RevenueCat's promotional entitlements; `revenueCat.revokeEntitlement`
+takes it back, and leaves a paid access. Stripe has no such call.
+
+```ts title="src/shop.ts"
+/** A week of `premium` for `user`, without a payment. */
+export const giftPremium = (user: Payer) =>
+	revenueCat.grantEntitlement({
+		payer: user,
+		entitlement: 'premium',
+		until: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+	})
+
+/** Takes the gift back; a paid access stays. */
+export const takeBackPremium = (user: Payer) =>
+	revenueCat.revokeEntitlement({ payer: user, entitlement: 'premium' })
+```
+
+```ts title="src/app.test.ts"
+// RevenueCat's promotional entitlement: a row of no product and no store
+// product, with the access.
+await giftPremium(ada)
+expect(await Subscription.findMany({}, asMaster)).toMatchObject([
+	{ store: 'promotional', product: null, entitlements: ['premium'] },
+])
+await takeBackPremium(ada)
+expect(await Subscription.findMany({}, asMaster)).toMatchObject([
+	{ store: 'promotional', givesAccess: false, status: 'expired' },
+])
+```
+
+- The access is a subscription row of store `promotional`, with no
+  `product`, `price` nor `storeProduct`. Its amount is 0, as RevenueCat's
+  event reads it, or null until that event is read.
+- `until` is a date to come; the entitlement is the identifier of one of
+  the project's entitlements. Either wrong throws a `TypeError`, a bug.
+- A grant is no live subscription: `portal` and `cancelAtPeriodEnd` leave
+  it alone.
+- A grant replaces the payer's grant of that entitlement: the plugin
+  revokes it, then grants, so the access ends at `until`, sooner or later.
+  RevenueCat would keep the current end otherwise. Between the two calls
+  the payer has no access from the grant; a grant that fails throws.
+- RevenueCat ignores some grants without an error, such as one ending
+  less than two hours after the revoked grant's end, which is now. The
+  plugin reads the grant back and throws an `Error` when its end is not
+  `until`; the payer then has no access from the grant. To end an access
+  now, call `revokeEntitlement`.
+
+## Credits
+
+Credits are the ones of [Credits](/docs/next/credits), shared with the
+Stripe plugin: one balance and one history per payer. A payment adds
+what its product gives, once:
+
+- a purchase, times its quantity;
+- a subscription, at each paid period: its first payment and each
+  renewal. A change of product gives at the payment that follows it, the
+  new product's credits. A trial pays nothing and gives nothing.
+- A refund takes back what the payment gave, from the payer it gave to,
+  down to zero: a purchase refunded, or a subscription's latest period,
+  which RevenueCat reports as refunded. RevenueCat sends nothing for the
+  refund of an earlier period, whose credits stay.
+- A refund the App Store reverses gives back what it took, as a
+  `restored` move: a purchase owned again, or a subscription's
+  `REFUND_REVERSED` event. Credits spent before the refund stay spent.
+
+`revenueCat.grant` adds credits without a payment, and `revenueCat.spend`
+takes them, each in the caller's transaction when there is one. They are
+`stripe.grant` and `stripe.spend`.
+
+```ts title="src/shop.ts"
+/** 50 gems for a new user, without a payment. */
+export const welcome = (user: Payer) =>
+	revenueCat.grant(user, gems(50), { reason: 'welcome' })
+```
+
+```ts title="src/shop.ts"
+/** Spends 100 of `user`'s gems: `NOT_ENOUGH_CREDITS` when they lack them. */
+export const boost = (user: Payer) =>
+	revenueCat.spend(user, gems(100), { reason: 'boost' })
+```
+
+```ts title="src/app.test.ts"
+// The app's SDK resolved the purchase; it asks the server at once,
+// before RevenueCat's event. 500 gems, of which 100 are spent.
+await syncPurchases.run({ as: asUser(ada) })
+await boost(ada)
+const gems = await Balance.findFirst({}, asMaster)
+expect(gems).toMatchObject({ credit: 'gems', amount: 400 })
+```
+
+- A balance lacking the credits throws `NOT_ENOUGH_CREDITS`, with
+  `{ credit, balance, needed }`, and changes nothing.
+- Each move is a row of the history, with its `reason`: the
+  application's, or the plugin's `purchase` and `subscription`.
+
+## Both plugins
+
+An application may sell on the web through [Stripe](/docs/next/stripe)
+and in its apps through RevenueCat, with both plugins in its `plugins`.
+
+- One balance and one history hold the credits of both: `defineBalance`
+  and `defineCreditHistory` from either package build the same models,
+  and `revenueCat.spend` is `stripe.spend`.
+- Each plugin has its own subscription and purchase models, with their
+  own names, as `WebPurchase` and `AppPurchase`. A page reads both, as a
+  payer may pay on either.
+- The payer model lists `stripePayer()` in its `use`, for Stripe.
+
+Caution: whether RevenueCat's Stripe integration reports a Stripe payment
+under the id the Stripe plugin keys it by is not verified yet. An
+application on both plugins should not also connect that Stripe account to
+RevenueCat: its payers could be credited twice.
+
+## Move between Stripe and RevenueCat
+
+The calls keep their names: `portal`, `cancelAtPeriodEnd`, `grant`,
+`spend` and `catalog`, and the same error codes. The credits' models and
+their rows stay. What changes:
+
+- the catalog: `ids` in place of amounts and intervals, and
+  `checkRevenueCatCatalog` in place of `applyStripeCatalog`;
+- no `checkout`: the app buys through the SDK, and `revenueCat.sync`
+  plays the part of `stripe.syncCheckout`;
+- the subscription and purchase models: new ones, with RevenueCat's
+  fields, as `store`, `entitlements` and `currency`;
+- `portal` takes no `open`; an App Store subscription is `NOT_CANCELABLE`.
+
+From Stripe to RevenueCat, for each live Stripe subscription, give its
+access with `revenueCat.grantEntitlement` until its `currentPeriodEnd`,
+then end it with `stripe.cancelAtPeriodEnd`. The payer keeps the access,
+is billed once, and subscribes in the app when the period ends.
+
+From RevenueCat to Stripe, Stripe has no access without a payment. End
+each Web Billing or Google Play subscription with
+`revenueCat.cancelAtPeriodEnd`, and offer Stripe's Checkout with
+`trialDays` until its `currentPeriodEnd`. An App Store subscriber cancels
+on the store's page, which `revenueCat.portal` returns.
+
+## Errors
+
+| Code                  | When                                                        |
+| --------------------- | ----------------------------------------------------------- |
+| `PAYMENT_UNAVAILABLE` | The plugin has no keys, or RevenueCat does not answer.      |
+| `NOT_SUBSCRIBED`      | `revenueCat.portal` without a subscription live or retried. |
+| `NOT_CANCELABLE`      | `cancelAtPeriodEnd` outside Web Billing and Google Play.    |
+| `NOT_ENOUGH_CREDITS`  | `revenueCat.spend` takes more than the balance holds.       |
+| `NOT_FOUND`           | A payer that is no row, or `subscription` of another payer. |
+
+## Testing
+
+`fakeRevenueCat()` from `@ultimabase/revenuecat/testing` is a RevenueCat
+project in memory, reached by its `secret`: no test reaches RevenueCat.
+The application gets its keys.
+
+```ts title="src/app.test.ts"
+// The application's RevenueCat project, in memory: its secret reaches it,
+// and no test reaches RevenueCat. The application reads the keys when
+// `app.ts` loads.
+const project = fakeRevenueCat()
+vi.stubEnv('REVENUECAT_SECRET_KEY', project.secret)
+vi.stubEnv('REVENUECAT_WEBHOOK_SECRET', project.webhookSecret)
+const { app } = await import('./app.ts')
+const test = testApplication(app)
+```
+
+A test sets the project up as its dashboard is: `products`, with the
+stores' ids, and `entitlements`.
+
+```ts title="src/app.test.ts"
+// What the project holds: the stores' products, and the entitlement they
+// give, as its dashboard sets them up.
+for (const id of ['pro_month', 'pro_month_v2', 'pro_year', 'gems_500']) {
+	const type = id.startsWith('pro') ? 'subscription' : 'consumable'
+	project.products.push({
+		id: `prod_${id}`,
+		store_identifier: id,
+		type,
+		state: 'active',
+	})
+}
+project.entitlements.push({ id: 'entl_premium', lookup_key: 'premium' })
+```
+
+`buy` does what a payer does in a store, and returns the id of the
+subscription or of the purchase. `deliver` posts RevenueCat's events to the
+webhook, each once, signed; `runJobs` runs their jobs.
+
+```ts title="src/app.test.ts"
+// The payer is in the UK: the App Store charges £9.99.
+const price = { amount: 9_99, currency: 'GBP' }
+const pro = project.buy(ada, 'pro_month_v2', price)
+await project.deliver(test.url)
+await runJobs()
+expect(await Subscription.findMany({}, asMaster)).toMatchObject([
+	{ product: 'pro', price: 'monthly', amount: 9_99, currency: 'GBP' },
+])
+expect(await Balance.findFirst({}, asMaster)).toMatchObject({ amount: 100 })
+```
+
+`buy` charges 9.99 US dollars in the App Store, for 30 days, unless it is
+told otherwise:
+
+| Option         | What it sets                                            |
+| -------------- | ------------------------------------------------------- |
+| `amount`       | The price, in the currency's smallest unit.             |
+| `currency`     | The payer's currency.                                   |
+| `entitlements` | The entitlements a subscription gives; none by default. |
+| `store`        | `'app_store'`, `'play_store'`, `'rc_billing'`…          |
+| `environment`  | `'production'` or `'sandbox'`.                          |
+| `trial`        | A free trial: it pays nothing until `renew`.            |
+| `until`        | The end of a subscription's period, a `Date`.           |
+| `quantity`     | How many a purchase buys.                               |
+
+Then the subscription lives as in a store:
+
+| Call         | What happens                                                                |
+| ------------ | --------------------------------------------------------------------------- |
+| `renew(id)`  | The next period is paid; after a trial, the first one.                      |
+| `cancel(id)` | It no longer renews, and gives access until its period's end.               |
+| `expire(id)` | It ends now.                                                                |
+| `refund(id)` | Its latest payment is refunded and its access ends; a purchase is refunded. |
+
+```ts title="src/app.test.ts"
+// The store renews it, which gives the month's gems, then refunds that
+// payment, which takes them back and ends the access.
+project.renew(pro)
+await project.deliver(test.url)
+await runJobs()
+expect(await Balance.findFirst({}, asMaster)).toMatchObject({ amount: 250 })
+project.refund(pro)
+await project.deliver(test.url)
+await runJobs()
+expect(await Balance.findFirst({}, asMaster)).toMatchObject({ amount: 150 })
+```
+
+For any other state, as a billing retry, `customer(id)` holds what
+RevenueCat holds of a payer, which a test may change: `subscriptions`,
+`purchases` and `events`. `postEvent` posts a body of the test's own to the
+webhook, signed with the secret it is given.
+
+```ts title="src/app.test.ts"
+// An event signed with another secret gets 401, and is not stored.
+const forged = await postEvent(test.url, body, { secret: 'another-secret-x' })
+expect(forged.status).toBe(401)
+// `signature` gives the header RevenueCat sends, as
+// `x-revenuecat-webhook-signature`, for a request of the test's own.
+const header = signature(body, project.webhookSecret)
+expect(header).toMatch(/^t=\d+,v1=[\da-f]{64}$/u)
+```
+
+### Against a RevenueCat sandbox
+
+`@ultimabase/revenuecat/sandbox` runs tests against a RevenueCat project
+and its sandbox, where Web Billing sells with Stripe's test cards. It takes
+the project's secret key, refuses one unset, and the webhook secret the
+application's `revenueCatPlugin` reads, which signs what it posts.
+
+```ts title="src/app.revenuecat.test.ts"
+// The test's own webhook secret: `deliver` signs the events with it.
+const webhook = 'the-sandbox-tests-webhook-secret'
+const sandbox = revenueCatSandbox({
+	projectId,
+	secret: process.env['REVENUECAT_SECRET_KEY'],
+	webhook,
+	// A Web Purchase Link's sandbox address, from the dashboard.
+	purchaseLink: 'https://pay.rev.cat/sandbox/abcdefghijklmnop/',
+})
+```
+
+```ts title="src/app.revenuecat.test.ts"
+vi.stubEnv('REVENUECAT_WEBHOOK_SECRET', webhook)
+const { app } = await import('./app.ts')
+const test = testApplication(app)
+// Deletes the customers of the run's payers from the project.
+afterAll(async () => {
+	await sandbox.cleanup()
+})
+```
+
+`expectCatalog` fails when the project sells a product the catalog does
+not name, or the catalog names one the project lacks.
+
+```ts title="src/app.revenuecat.test.ts"
+it('finds in RevenueCat only what the code sells', async () => {
+	// Fails with the store ids the project sells and the catalog lacks.
+	await expect(sandbox.expectCatalog(products)).resolves.toBeUndefined()
+})
+```
+
+`customer` registers a payer of the run and returns its App User ID;
+`purchaseUrl` is where it buys in Web Billing's sandbox, from
+`purchaseLink`.
+
+```ts title="src/app.revenuecat.test.ts"
+const email = 'ada@example.com'
+const ada = await User.create({ data: { email } }, asMaster)
+// Her App User ID: `deliver` posts her events, `cleanup` deletes her.
+expect(sandbox.customer(ada)).toBe(ada.id)
+// Where she buys in Web Billing's sandbox, with Stripe's test cards.
+expect(sandbox.purchaseUrl(ada)).toMatch(new RegExp(`/${ada.id}$`, 'u'))
+```
+
+`deliver` posts the events of the run's payers to the webhook, each once,
+signed, then runs their jobs. `cleanup` deletes their customers from the
+project. The helpers need no `this`: `const { deliver, cleanup } =
+sandbox` works.
+
+```ts title="src/app.revenuecat.test.ts"
+await giftPremium(ada)
+await takeBackPremium(ada)
+// Her events, posted to the webhook once each, signed, then their jobs.
+await sandbox.deliver(test.url)
+expect(await Subscription.findMany({}, asMaster)).toMatchObject([
+	{ store: 'promotional', givesAccess: false },
+])
+```
+
+The full example, with its tests: [`examples/revenuecat`](https://github.com/MrEkinox/ultimabase/tree/main/examples/revenuecat).

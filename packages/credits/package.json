@@ -1,6 +1,6 @@
 {
 	"name": "@ultimabase/credits",
-	"version": "1.3.0",
+	"version": "1.4.0",
 	"description": "Credits for UltimaBase: balances and their history in the application's models, granted and spent in its transactions, alone or given by a payment plugin.",
 	"keywords": [
 		"ultimabase",
@@ -41,7 +41,7 @@
 		}
 	},
 	"peerDependencies": {
-		"ultimabase": "^1.3.0"
+		"ultimabase": "^1.4.0"
 	},
 	"devDependencies": {
 		"@ultimabase/testing": "workspace:*",

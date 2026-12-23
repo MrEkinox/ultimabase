@@ -73,8 +73,16 @@ expect(await Contact.count({}, asMaster)).toBe(0)
 
 ## What it shares with PostgreSQL
 
-A test on `memory()` passes on PostgreSQL: both adapters run the same suite
-of tests.
+Both adapters run the same suite of tests, so a query gives the same rows on
+both.
+
+Concurrent code is the exception. Here writes run one at a time, so no two of
+them deadlock, and none overwrites what another just read. Test a race between
+two requests on PostgreSQL.
+
+An `updateMany` that shifts a unique value is another one: PostgreSQL may
+refuse what passes here (see
+[Write many rows](/docs/next/queries#write-many-rows)).
 
 ### Sort order
 
@@ -93,6 +101,12 @@ expect(sorted.map((contact) => contact.name)).toEqual([
 	'Émile',
 ])
 ```
+
+### Case
+
+`mode: 'insensitive'` compares both texts in lower case, as PostgreSQL does.
+Two letters can differ: `İ`, and `Σ` at the end of a word, whose lower case
+depends on the database's locale there.
 
 ### Search
 

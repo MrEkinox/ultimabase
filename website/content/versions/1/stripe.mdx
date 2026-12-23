@@ -18,7 +18,8 @@ npm install @ultimabase/stripe@1 stripe
 A product is a subscription, with its recurring prices by name, or a product
 paid once, with one price. Either gives credits with `gives`: a purchase
 once, a subscription's price each paid period. An amount is an integer in
-the currency's smallest unit: `9_90` is 9.90 EUR.
+the currency's smallest unit, `9_90` for 9.90 EUR, or holds one per
+[currency](#several-currencies).
 
 ```ts title="src/catalog.ts"
 import { defineCredit, defineProduct } from '@ultimabase/stripe'
@@ -52,7 +53,8 @@ export const pro = defineProduct({
 export const gems500 = defineProduct({
 	key: 'gems500',
 	name: '500 blue gems',
-	price: { amount: 4_99 },
+	// One amount per currency: 4.99 EUR, 4.49 GBP.
+	price: { amount: { eur: 4_99, gbp: 4_49 } },
 	gives: [blueGems(500)],
 })
 ```
@@ -66,6 +68,50 @@ export const gems500 = defineProduct({
 - `trialDays`, from 1 to 730, gives a recurring price a free trial. Checkout
   gives it to a payer who never subscribed; the call's `trialDays` wins,
   and `trialDays: 0` gives none.
+
+### Several currencies
+
+`amount` is a number, in the application's default `currency`, or an object
+with one amount per currency, as the gems above. At Stripe it stays one
+price: Checkout shows the payer's local currency when the price has it, else
+the default one.
+
+- Codes are lowercase, and each amount is in its currency's smallest unit:
+  yen have no cents, so `jpy: 1500` is 1,500 JPY.
+- Every amount holds the default currency, and every subscription price the
+  same currencies, since the portal moves a payer between them: the
+  application does not start otherwise. A product paid once may have fewer.
+- The prices of one product are all numbers, or all objects.
+- The credits and the trials are the same in every currency.
+- `stripe.checkout` takes a `currency`, which the page then uses. A product
+  not sold in it is sold in the default one; a currency no product has throws
+  `CURRENCY_NOT_SOLD`.
+- Stripe takes one currency for a payer's live subscriptions: a further one
+  opens in the first one's, and asking for another throws
+  `CURRENCY_MISMATCH`. A product paid once has no such limit.
+
+```ts title="src/app.test.ts"
+// Stripe shows pounds to a payer in Britain, or the shop asks for them.
+account.pay(await buyGems(ada), { currency: 'gbp' })
+account.pay(await buyGems(ada, 'gbp'))
+await account.deliver(test.url)
+await runJobs()
+const inPounds = { amount: 4_49, currency: 'gbp' }
+const purchases = await Purchase.findMany({}, asMaster)
+expect(purchases).toMatchObject([inPounds, inPounds])
+```
+
+```ts title="src/app.test.ts"
+// The shop's prices in pounds: Pro has none, so it shows its euros.
+const shown = stripe.catalog('gbp')
+expect(shown.purchases).toMatchObject([{ amount: 4_49, currency: 'gbp' }])
+const monthly = shown.subscriptions[0]?.prices[0]
+expect(monthly).toMatchObject({ amount: 9_90, currency: 'eur' })
+```
+
+Stripe's [Adaptive Pricing](https://docs.stripe.com/payments/currencies/localize-prices/adaptive-pricing)
+is another thing: a setting of the account that converts a price at the
+day's rate, for a fee the payer pays, where the catalog gives no amount.
 
 ## Deploy
 
@@ -122,6 +168,10 @@ every 3 months`; `yarn deploy --dry-run` prints them and changes nothing.
 - Stripe never changes a price's amount or interval: a new price replaces it,
   takes its lookup key, and the old one is archived. Subscriptions on the old
   price keep it.
+- A currency added to an amount is added to the price in place; one changed
+  or removed makes a new price. A currency added by hand in Stripe's
+  Dashboard counts as removed: the next run replaces the price, so declare
+  it in the catalog.
 - A product or price the catalog no longer lists is archived, never deleted.
 - `taxBehavior` is `'inclusive'` unless set: the amounts include the taxes.
 - A new Stripe account sells through Managed Payments, whose Checkout refuses
@@ -184,6 +234,10 @@ export const app = defineApp({
   Checkout and closed when the payer's row is deleted. A payer's update
   that changes this profile sends it to Stripe, by a job: see
   [the billing models](#the-billing-models).
+- A payer in the trash of [soft delete](/docs/next/soft-delete) keeps its
+  customer and its subscription, still billed: call
+  `stripe.cancelAtPeriodEnd` before the delete to end it. Once restored, the
+  payer is synced within the hour.
 - Checkout and the portal speak the payer's `locale`: `fr-BE` when the page
   knows it, else `fr`, else the browser's language.
 - At start, the plugin compares the catalog with Stripe. With
@@ -205,7 +259,10 @@ export const app = defineApp({
   `prices`, and the `purchases`, in their declared order, with amounts,
   intervals, trials and credits. It reads the code, not Stripe, so it
   answers without keys; keys and price names are typed by the billing
-  models' enums. `stripe.catalog()` returns the same on the server.
+  models' enums. `stripeCatalog(currency: "gbp")`, or `?currency=gbp`, gives
+  the amounts in that currency; each price says its own, the default one
+  when it is not sold in the asked one. `stripe.catalog(currency)` returns
+  the same on the server.
 
 ### A restricted key
 
@@ -281,11 +338,11 @@ The subscriptions' model, with its hook, is under
 [React to changes](#react-to-changes).
 
 - `defineSubscription`: `payer`, `stripeId`, `product`, `price`, `status`,
-  `quantity`, `amount`, `every`, `everyCount`, `currentPeriodEnd`,
-  `cancelAt`, `canceledAt`, `trialEnd`, `startedAt`, and the change the
+  `quantity`, `amount`, `currency`, `every`, `everyCount`,
+  `currentPeriodEnd`, `cancelAt`, `canceledAt`, `trialEnd`, `startedAt`, and the change the
   portal scheduled: `scheduledProduct`, `scheduledPrice`, `scheduledAt`.
 - `definePurchase`: `payer`, `stripeId`, `product`, `quantity`, `amount`,
-  `refunded`, `status` (`'paid'` or `'refunded'`), `paidAt`, `receiptUrl`.
+  `currency`, `refunded`, `status` (`'paid'` or `'refunded'`), `paidAt`, `receiptUrl`.
 - `defineBalance`: `owner`, `credit`, `amount`.
 - `defineCreditHistory`: `owner`, `credit`, `change`, positive when given
   and negative when spent or taken back, `reason`, and `payment`, the
@@ -331,8 +388,8 @@ export async function account(caller: Identity) {
 	return {
 		// 9.90 EUR every month: what the row holds, whatever the catalog says.
 		plans: plans.map(
-			(plan) =>
-				`${(plan.amount / 100).toFixed(2)} EUR every ${plan.every}: ${plan.status}`,
+			({ amount, currency, every, status }) =>
+				`${(amount / 100).toFixed(2)} ${(currency ?? 'eur').toUpperCase()} every ${every}: ${status}`,
 		),
 		moves: moves.map(({ change, reason }) => `${change} ${reason}`),
 	}
@@ -354,6 +411,11 @@ expect(await accountPage(asUser(bob))).toStrictEqual({
 - `amount` is one period's price times the quantity, before discounts and
   taxes; `every` and `everyCount` are the interval as the catalog writes
   it.
+- `currency` is the lowercase code `amount` is in. It is `null` on a row
+  written before the field existed, until the payer's next sync: the default
+  currency. A total groups the rows by currency: 9.90 EUR and 8.90 GBP do
+  not add up. An application whose model already declares its own `currency`
+  keeps it, and the plugin never writes it.
 - `status` is one of Stripe's: `incomplete`, `incomplete_expired`,
   `trialing`, `active`, `past_due`, `canceled`, `unpaid`, `paused`.
 - The invoices stay on Stripe's portal, with their PDFs; a purchase's
@@ -386,11 +448,15 @@ export const subscribe = (user: Payer) =>
 ```
 
 ```ts title="src/shop.ts"
-/** The Checkout page where `user` buys 500 blue gems. */
-export const buyGems = (user: Payer) =>
+/**
+ * The Checkout page where `user` buys 500 blue gems, in `currency` when the
+ * shop asks for one; else Stripe picks it from the user's country.
+ */
+export const buyGems = (user: Payer, currency?: string) =>
 	stripe.checkout({
 		payer: user,
 		product: gems500,
+		...(currency !== undefined && { currency }),
 		successUrl: 'https://app.example.com/paid?session={CHECKOUT_SESSION_ID}',
 		cancelUrl: 'https://app.example.com/shop',
 	})
@@ -398,8 +464,8 @@ export const buyGems = (user: Payer) =>
 
 - `price` names one of a subscription's prices; a product with one price
   needs none.
-- `quantity`, `trialDays`, `terms`, `promotionCodes` and `metadata` are
-  optional.
+- `quantity`, `currency`, `trialDays`, `terms`, `promotionCodes` and
+  `metadata` are optional.
 - `terms: true` adds a checkbox the payer ticks, with Stripe's text and the
   terms of the Stripe account; `terms: { acceptance }` shows the
   application's text instead, in Stripe's Markdown, up to 1,200 characters,
@@ -542,6 +608,10 @@ A payment adds what its product gives to the payer's balances, once:
   nothing until the next renewal. A period that ended before the plugin
   read its invoice gives nothing: a `gives` added to a live price gives
   from the next renewal.
+- An invoice paid since the payer's last sync, but read after its period
+  ended, gives nothing either, and logs the error `A Stripe invoice was read
+after the period it paid ended: its payer gets no credits for it.`, with the
+  invoice and the payer: give them with `stripe.grant`.
 
 `stripe.grant` adds credits without a payment, and `stripe.spend` takes
 them, each in the caller's transaction when there is one.
@@ -563,7 +633,13 @@ export const boost = (user: Payer) =>
 - A full refund or a lost dispute takes back what the payment gave; those
   already spent stay spent, and the plugin warns.
 - Each move is a row of the history, with its `reason`: the
-  application's, or the plugin's `purchase`, `subscription` and `refund`.
+  application's, or the plugin's `purchase`, `subscription` and `refund`;
+  RevenueCat's also `restored`.
+- A payment gives each credit once, which two unique indexes of the
+  history hold, even when two syncs of a payment run at once.
+- An application that also sells in its apps through
+  [RevenueCat](/docs/next/revenuecat#both-plugins) keeps one balance and
+  one history for both plugins.
 
 ## React to changes
 
@@ -621,6 +697,8 @@ expect(mails).toStrictEqual([
 | `ALREADY_SUBSCRIBED`  | `oneSubscription` and a Checkout of a second subscription.   |
 | `NOT_SUBSCRIBED`      | A portal's `change` or `cancel` without a live subscription. |
 | `NOT_ENOUGH_CREDITS`  | `stripe.spend` takes more than the balance holds.            |
+| `CURRENCY_NOT_SOLD`   | A `currency` no product of the catalog has.                  |
+| `CURRENCY_MISMATCH`   | A Checkout in another currency than a live subscription's.   |
 | `NOT_FOUND`           | A payer that is no row, or `syncCheckout` of another payer.  |
 
 ## Testing
@@ -630,9 +708,9 @@ test reaches Stripe.
 
 ```ts title="src/app.test.ts"
 // A Stripe account in memory: its key reaches it, and no test reaches Stripe.
-const stripe = fakeStripe()
-await deployCatalog(stripe.secret, false)
-const prices = [...stripe.prices.values()].map(
+const empty = fakeStripe()
+await deployCatalog(empty.secret, false)
+const prices = [...empty.prices.values()].map(
 	({ lookupKey, amount }) => `${String(lookupKey)}: ${String(amount)}`,
 )
 expect(prices).toEqual([
@@ -645,6 +723,7 @@ expect(prices).toEqual([
 
 The application gets the fake's keys. A test pays a Checkout with `pay`,
 or with `pay(url, { free: true })` as with a code that took the whole price,
+or with `pay(url, { currency: 'gbp' })` as a payer Stripe shows pounds to,
 and `deliver` posts Stripe's signed events to the webhook; `runJobs` runs
 their jobs.
 

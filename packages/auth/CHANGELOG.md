@@ -1,5 +1,57 @@
 # @ultimabase/auth
 
+## 1.4.0
+
+### Patch Changes
+
+- 684ab38: - `caller.user` is frozen all the way down: a route that changed a `json` field
+  of it changed what the next requests of the same session read.
+  - A connection of the server's own that is reset while its client leaves is
+    logged as the error it is, not as the client leaving.
+  - An `orderBy` with more than 100,000 entries is answered as any other, not by
+    an internal error.
+- 684ab38: `User.revokeSessions` throws `NOT_FOUND` for a user that is soft-deleted, deleted or unknown (D-498). It resolved without ending the sessions of a soft-deleted user, which `restore` then brought back. `User.setPassword` says of such a user that it does not exist, no longer that it has no password.
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [b9faac6]
+- Updated dependencies [684ab38]
+- Updated dependencies [1254d36]
+- Updated dependencies [1254d36]
+- Updated dependencies [684ab38]
+- Updated dependencies [e32a551]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [00feecd]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [f224c8e]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [cfcf057]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+  - ultimabase@1.4.0
+  - @ultimabase/http@1.4.0
+
 ## 1.3.0
 
 ### Patch Changes

@@ -1,5 +1,67 @@
 # @ultimabase/rest
 
+## 1.4.0
+
+### Patch Changes
+
+- 684ab38: Close the connections and live reads a client leaves behind:
+
+  - A refused upgrade closes its socket, even when the client keeps its side
+    open. Such sockets piled up, and `app.stop()` waited for them.
+  - A client that leaves before its event stream opens no longer leaves a live
+    read, its caller check and its response in memory.
+  - A `HEAD` request that accepts `text/event-stream` opens no live read.
+  - A resumed list whose caller lost its rights while the list grew opens
+    afresh, instead of answering a stream that never sends anything.
+
+- 684ab38: The OpenAPI document gives `connect`, `disconnect` and `set` the `ConnectInput { id }` REST takes. It announced any unique set of the target, which the server refuses. A list of a `defineType` a function returns is answered faster, and a nested write of more than about 120,000 rows no longer fails with a `RangeError`.
+- 684ab38: A document or a request is refused when it reads more than twice `maxRows` rows, the one each connection reads past its page included. Nested `first: 0` and `first: 1` lists counted as nothing, or nearly, and a few hundred bytes of an anonymous caller held the server for seconds. Over REST, a virtual whose output is a `defineType` now counts the rows it holds toward `maxRows`, as over GraphQL.
+- 684ab38: A virtual field whose output is a `defineType` sends what the type declares, as a function's output does. A model's row inside it went out as `run` returned it, with the fields its `access` hides and its relations.
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [b9faac6]
+- Updated dependencies [684ab38]
+- Updated dependencies [1254d36]
+- Updated dependencies [1254d36]
+- Updated dependencies [684ab38]
+- Updated dependencies [e32a551]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [00feecd]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [f224c8e]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [cfcf057]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+  - ultimabase@1.4.0
+  - @ultimabase/http@1.4.0
+  - @ultimabase/realtime@1.4.0
+
 ## 1.3.0
 
 ### Minor Changes
