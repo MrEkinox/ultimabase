@@ -4,13 +4,8 @@
 // package exports. A frozen version holds its code, not includes.
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { basename, dirname, join, relative } from 'node:path'
-import {
-	API,
-	SignatureKind,
-	SymbolFlags,
-	TypeFlags,
-} from 'typescript/unstable/sync'
-import type { Checker, Type } from 'typescript/unstable/sync'
+import { API, SignatureKind, SymbolFlags, TypeFlags } from 'typescript/sync'
+import type { Checker, Type } from 'typescript/sync'
 import { expect, it } from 'vitest'
 import { pinned } from '../website/scripts/pin.ts'
 import { fromWebsite, includesOf, region } from '../website/scripts/regions.ts'
@@ -273,7 +268,7 @@ function exportedOptions(): string[] {
 	const api = new API({ cwd: root })
 	try {
 		const [project] = api
-			.updateSnapshot({ openProjects: [join(root, 'tsconfig.json')] })
+			.createSnapshot({ openProjects: [join(root, 'tsconfig.json')] })
 			.getProjects()
 		if (project === undefined)
 			throw new Error('tsconfig.json opened no project.')
