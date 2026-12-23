@@ -7229,7 +7229,7 @@ await Post.update({
 
 ## D-133: `updateMany` runs an update's rules and hooks on each row
 
-Amended by D-149 and D-334.
+Amended by D-149, D-334 and D-505.
 
 Choice: completes D-20 and D-48; amends D-111.
 
@@ -7658,7 +7658,7 @@ const running = testApplication(app, { database: 'declared' })
 
 ## D-138: Nested `set`, `update`, `delete` and `connectOrCreate`
 
-Amended by D-227, D-347 and D-417.
+Amended by D-227, D-347, D-417 and D-505.
 
 Choice: a relation write takes Prisma's `set`, `update` and `delete` in
 `update`, and `connectOrCreate` in `create` and `update` (D-20). It amends
@@ -30109,39 +30109,56 @@ Example:
 await stripe.grant(payer, gems(100), { reason: 'late-invoice' })
 ```
 
-## D-505: An `upsert` whose `update` is empty writes nothing to the row it finds
+## D-505: An update of nothing writes nothing
 
-Choice: amends D-142 points 2 and 3, and D-341 point 3.
+Choice: amends D-133 points 3 and 5, D-138 point 1, D-142 points 2 and 3, and
+D-341 point 3.
 
-1. An `upsert` with `update: {}` that finds its row returns it as it is:
+1. An update whose data is empty returns the row it finds as it is:
    `updatedAt` keeps its value, no update hook runs, and no live query is
-   woken. An `update` whose every value is `undefined` is empty too.
-2. The update rule is still checked, on the row and an empty `value`: a
-   caller who may not update the row is still refused. The row is returned
-   as a write returns it, relations and counts included (D-86).
-3. In a transaction, the row is still locked until it ends, as D-142 point 2
-   says. Alone, when no rule reads the row (D-342), one statement checks the
-   rules and reads the row, and locks nothing.
-4. `create: {}` stays a create, of a row made of its defaults. An `upsert`
+   woken. Data whose every value is `undefined` is empty too, as is
+   `{ increment: undefined }` on its only field.
+2. It holds for `update({ data: {} })`, `updateMany({ data: {} })`, which
+   returns the count of the rows its `where` selects, `updateManyAndReturn`,
+   which returns them, the `update: {}` of an `upsert`, and a nested
+   `update`, whose linked row alone is left as it is.
+3. The rest of an update stays: a row that is missing, or that the caller
+   does not read, is `NOT_FOUND`, the update rule is checked on each row and
+   an empty `value`, and the row is returned as a write returns it,
+   relations and counts included (D-86).
+4. In a transaction, the rows are still locked until it ends, as D-142
+   point 2 says. Alone, when no rule reads the row (D-342), one statement
+   checks the rules and reads the row, and locks nothing. A bulk update
+   under a rule loads and locks its rows in a transaction, as D-133 says.
+5. `create: {}` stays a create, of a row made of its defaults. An `upsert`
    returns a row, so one of its two branches must give one.
-5. `update` and `updateMany` with an empty `data` still write: they name an
-   update and nothing else.
+6. Data that names a relation is not empty: the row is written, and its
+   `updatedAt` moves, even when the relation write changes nothing in it.
 
-Why: `update: {}` is how an application says "create it unless it exists".
-The row it found was rewritten each time: `updatedAt` said that it had
-changed, the update hooks ran for a change of nothing, and each live query
-that read the row ran again. Prisma 7.10.1, run against PostgreSQL, sends no
-UPDATE there, and creates the row of defaults for `create: {}`.
+Why: `update: {}` is how an application says "create it unless it exists",
+and an empty `data` is what a form nobody changed sends. The row was
+rewritten each time: `updatedAt` said that it had changed, the update hooks
+ran for a change of nothing, and each live query that read the row ran again.
+Prisma 7.10.1, run against PostgreSQL, sends no UPDATE for any of the calls of
+point 2, and creates the row of defaults for `create: {}`.
+
+Two differences with Prisma stay. It does not look up the row of an empty
+nested `update`; here a missing one is `NOT_FOUND`, and the rule is checked,
+as for any other nested update. And it leaves the parent's `updatedAt` as it
+was when its data writes relations only; here it moves, as it did (D-138).
 
 Rejected:
 
 - Documenting the write instead: nobody who sends no change expects one.
-- Skipping the update rule: an `upsert` would then return a row to a caller
-  whom its rule refuses today.
+- The rule for `upsert` alone: the same empty data would write or not,
+  depending on the method that takes it.
+- Skipping the update rule: a caller whom it refuses today would get the row.
 - `create: {}` that does nothing: `upsert` would return `null`, in the type
   of every caller. `update` and `updateMany` already change a row only if it
   exists.
 - A `findOrCreate` method: a second name for what `upsert` says.
+- Running `beforeUpdate` to see whether it adds a value: the hook would run
+  for a change of nothing, and one that stamps a field would write each time.
 
 Example, the same code before and after:
 
@@ -30149,8 +30166,9 @@ Example, the same code before and after:
 const day = { user: 'ada', date: '2026-12-23' }
 await ActivityDay.upsert({ where: day, create: day, update: {} }, M)
 await ActivityDay.upsert({ where: day, create: day, update: {} }, M)
-// Before: the second call moved updatedAt and ran the update hooks.
-// After:  it returns the row the first one created, untouched.
+await Post.update({ where: { id }, data: {} }, M)
+// Before: the second upsert and the update moved updatedAt and ran the hooks.
+// After:  each returns the row it found, untouched.
 ```
 
 ## D-506: A package accepts the compatible versions of its dependencies

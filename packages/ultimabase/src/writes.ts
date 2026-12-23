@@ -35,6 +35,7 @@ import {
 	targets,
 	unloadedBy,
 } from './write-target.ts'
+import { isEmpty, untouched } from './untouched.ts'
 import { writingOf } from './writing.ts'
 import { withinChecks } from './within.ts'
 import { rowChecks } from './write-filter.ts'
@@ -295,6 +296,11 @@ export async function update(
 	const draft = readSent(context, found.get('data'), false)
 	const operations = operationsOf(model, draft)
 	const { targetOnly, where } = await targets(context, found, 'update', store)
+	if (isEmpty(draft, operations)) {
+		const kept = await untouched(context, store, where, { read, shape })
+		if (kept !== undefined) return kept
+		throw new PublicError('NOT_FOUND', missing(model.name))
+	}
 	const by = unloadedBy(model, found.get('where'), targetOnly, draft)
 	const data = { draft, operations }
 	if (by !== undefined && unloads(context, data, by)) {

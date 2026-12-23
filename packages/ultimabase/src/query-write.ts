@@ -94,6 +94,7 @@ async function changed(
 	const via = viaOf(context, field)
 	if (!skips)
 		scope.access?.allow(model, 'update', { record: row, data: sent, via })
+	if (Object.keys(data).length === 0) return []
 	await prepared(model, data, scope.caller, false, at)
 	const record = recordOf(model, row)
 	await runHook(model, 'beforeUpdate', { caller: scope.caller, record, data })

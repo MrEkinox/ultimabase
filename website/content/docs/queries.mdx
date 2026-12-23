@@ -279,15 +279,23 @@ its rows or none.
 	../examples/models-and-queries/src/queries.test.ts#upsert
 </include>
 
-With an empty `update`, `upsert` finds a row or creates it. It writes nothing
-to the row it finds: `updatedAt` keeps its value and no update hook runs. The
-model's update rule still applies:
+With an empty `update`, `upsert` finds a row or creates it:
 
 <include cwd meta='title="src/queries.test.ts"'>
 	../examples/models-and-queries/src/queries.test.ts#find-or-create
 </include>
 
 An empty `create` creates a row of its defaults.
+
+An update that changes nothing writes nothing. With an empty `data`, or one
+whose every value is `undefined`, `update`, `updateMany`,
+`updateManyAndReturn`, `upsert` and a nested `update` leave the row as it is:
+`updatedAt` keeps its value and no update hook runs. The update rule still
+applies, and a missing row is still `NOT_FOUND`:
+
+<include cwd meta='title="src/queries.test.ts"'>
+	../examples/models-and-queries/src/queries.test.ts#update-nothing
+</include>
 
 - `updateMany` writes no relation, and `createMany` no nested row.
 - Each row's access rules and hooks run as for one write.

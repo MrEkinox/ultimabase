@@ -14,6 +14,7 @@ const [server = ''] = (process.env['TEST_DATABASE_URL'] ?? servers)
 	.filter((url) => url !== '')
 
 const M = { as: master }
+const ada = { as: asUser({ id: 'ada' }) }
 /** The statements the adapter sent. */
 const sent: string[] = []
 const database = createAdapter({
@@ -29,7 +30,7 @@ const Badge = defineModel({
 		label: f.string({ optional: true, validate: (value) => value }),
 		owner: f.one(() => Owner, { optional: true }),
 	}),
-})
+}).with({ access: { read: allow.public, update: allow.public } })
 
 const Owner = defineModel({
 	name: 'Owner',
@@ -135,9 +136,9 @@ describe('writes by a unique field that load no row', () => {
 		// The rule's filter is checked in the statement that reads the row.
 		const where = { slug: 'gold' }
 		const medal = { where, create: { ...where, by: 'ada' }, update: {} }
-		const made = await Medal.upsert(medal, { as: asUser({ id: 'ada' }) })
+		const made = await Medal.upsert(medal, ada)
 		const ruled = await statements(async () => {
-			again = await Medal.upsert(medal, { as: asUser({ id: 'ada' }) })
+			again = await Medal.upsert(medal, ada)
 		})
 		expect(again).toStrictEqual(made)
 		const refused = await statements(async () =>
@@ -154,6 +155,56 @@ describe('writes by a unique field that load no row', () => {
 		let other: Promise<unknown> | undefined
 		await transaction(async () => {
 			await Badge.upsert({ ...news, update: {} }, M)
+			other = outside(async () => {
+				await Badge.update({ where: news.where, data: { uses: 9 } }, M)
+				order.push('update')
+			})
+			await new Promise((resolve) => {
+				setTimeout(resolve, 200)
+			})
+			order.push('transaction')
+		})
+		await other
+		expect(order).toStrictEqual(['transaction', 'update'])
+	})
+
+	it('updates nothing in one read (D-505)', async () => {
+		const badge = await Badge.create({ data: { slug: 'news' } }, M)
+		const where = { slug: 'gold' }
+		const medal = await Medal.create({ data: { ...where, by: 'ada' } }, M)
+		const empty = { where: news.where, data: {} }
+		const results: unknown[] = []
+		const counts: number[] = []
+		for (const write of [
+			async () => Badge.update(empty, M),
+			async () => Badge.updateMany(empty, M),
+			async () => Badge.updateManyAndReturn(empty, M),
+			async () => Medal.update({ where, data: {} }, ada),
+		]) {
+			counts.push(
+				await statements(async () => {
+					results.push(await write())
+				}),
+			)
+			expect(sent.join()).not.toMatch(/\bupdate\b/iu)
+		}
+		expect(results).toStrictEqual([badge, { count: 1 }, [badge], medal])
+		expect(counts).toStrictEqual([1, 1, 1, 1])
+	})
+
+	it.each([
+		['update', async () => Badge.update({ where: news.where, data: {} }, M)],
+		['updateMany', async () => Badge.updateMany({ data: {} }, M)],
+		[
+			'updateMany under a rule',
+			async () => Badge.updateMany({ data: {} }, ada),
+		],
+	])('locks the row an empty %s finds (D-505)', async (_, empty) => {
+		await Badge.create({ data: { slug: 'news' } }, M)
+		const order: string[] = []
+		let other: Promise<unknown> | undefined
+		await transaction(async () => {
+			await empty()
 			other = outside(async () => {
 				await Badge.update({ where: news.where, data: { uses: 9 } }, M)
 				order.push('update')

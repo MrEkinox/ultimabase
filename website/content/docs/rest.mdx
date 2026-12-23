@@ -265,8 +265,8 @@ A `date` is a day, as `'2026-07-31'`, and a `decimal` is text, as `'12.50'`.
 
 ## Writes
 
-`PATCH` sets the fields its body holds, and leaves the others. `$id` is the id
-of `Sketch`. It answers `200`:
+`PATCH` sets the fields its body holds, and leaves the others; an empty body
+`{}` returns the row as it is. `$id` is the id of `Sketch`. It answers `200`:
 
 <include cwd meta='title="Request"'>
 	../examples/rest/src/requests/update.http
