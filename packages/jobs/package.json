@@ -53,6 +53,6 @@
 		"vitest": "5.0.5"
 	},
 	"dependencies": {
-		"croner": "11.0.0"
+		"croner": "^11.0.0"
 	}
 }

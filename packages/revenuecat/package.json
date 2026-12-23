@@ -46,7 +46,7 @@
 	},
 	"dependencies": {
 		"@ultimabase/credits": "workspace:^",
-		"zod": "4.6.7"
+		"zod": "^4.6.7"
 	},
 	"peerDependencies": {
 		"@ultimabase/http": "^1.3.0",

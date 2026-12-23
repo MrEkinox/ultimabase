@@ -3161,6 +3161,8 @@ await app.start() // SIGTERM now stops the application cleanly
 
 ## D-92: A dependency earns its place by removing code we would own
 
+Amended by D-506.
+
 Choice: a package takes a dependency when it replaces code we would
 otherwise write and maintain, and whose correctness is a subject of its own
 (a format, a standard, security, edge cases). The dependency is widely used,
@@ -26471,6 +26473,8 @@ Per-row rights for UltimaBase. …
 
 ## D-435: The Stripe SDK is the application's own
 
+Amended by D-506.
+
 Choice: amends D-371 point 1.
 
 1. `stripe` is a peer dependency of `@ultimabase/stripe`, in the range of
@@ -30147,4 +30151,50 @@ await ActivityDay.upsert({ where: day, create: day, update: {} }, M)
 await ActivityDay.upsert({ where: day, create: day, update: {} }, M)
 // Before: the second call moved updatedAt and ran the update hooks.
 // After:  it returns the row the first one created, untouched.
+```
+
+## D-506: A package accepts the compatible versions of its dependencies
+
+Choice: completes D-92, and amends the reason D-435 gives against a range.
+
+1. The `dependencies` of a published package are ranges from the version the
+   repository tests to the next major one: `"hono": "^4.13.28"`. The lockfile
+   keeps the tested version; examples and development dependencies stay
+   exact.
+2. `pg` and `kysely` stay exact in `@ultimabase/postgres`: the order in which
+   they send a transaction's messages is what makes its `BEGIN` cost no round
+   trip, and a new version could change it.
+3. A security fix raises the start of the range, in a patch version of the
+   package: an application then cannot install the vulnerable version.
+4. `scripts/versions.test.ts` checks points 1 and 2.
+
+Why: with an exact version, an application took a security fix of `hono` only
+once UltimaBase had released it, and a package manager that waits some days
+before it takes a new version refused both the fix and the release that asked
+for it (#493). With a range, the application updates the dependency itself,
+the day it wants. The versions after the tested one are the application's to
+test; one that breaks a package is an issue here.
+
+Points 3 and a package manager's delay still meet: while the fixed version is
+younger than the delay, the release that asks for it does not install. An
+install that fails says so; an older version, installed without a word, would
+leave the hole open.
+
+Rejected:
+
+- Exact versions: the application waits for a release for each fix.
+- Peer dependencies: the application would list a dozen packages it never
+  imports. A peer is for a library whose types or objects it shares with the
+  plugin (D-435).
+- `~4.13.28`: `hono` ships its security fixes in the latest minor version
+  only.
+- Leaving the start of the range where it is on a security fix: an existing
+  lockfile would keep the vulnerable version, and nothing would tell.
+
+Example, an application whose `hono` has a security fix:
+
+```sh
+# Before: nothing to do but wait, or force the version ("resolutions").
+# After:
+yarn up -R hono # or: npm update hono
 ```

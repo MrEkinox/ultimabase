@@ -11,7 +11,7 @@ type Package = {
 	readonly name: string
 	readonly version: string
 	readonly exports?: unknown
-	readonly dependencies?: { readonly ultimabase?: string }
+	readonly dependencies?: Readonly<Record<string, string>>
 	readonly peerDependencies?: { readonly ultimabase?: string }
 }
 const isPackage = (value: unknown): value is Package =>
@@ -121,4 +121,16 @@ it('makes the kernel a peer of every package that imports it, never a dependency
 					importsKernel(directory))),
 	)
 	expect(bound.map(({ name }) => name)).toEqual([])
+})
+
+// An application takes a dependency's fix without waiting for a release.
+// `pg` and `kysely` stay exact: a transaction relies on the order of what
+// they send (D-506).
+it('accepts the compatible versions of every dependency but the two of PostgreSQL', () => {
+	const exact = packages.flatMap(({ dependencies = {} }) =>
+		Object.entries(dependencies)
+			.filter(([, range]) => !/^(?:workspace:)?\^/.test(range))
+			.map(([name]) => name),
+	)
+	expect(exact.toSorted()).toEqual(['kysely', 'pg'])
 })
