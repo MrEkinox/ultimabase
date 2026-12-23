@@ -1,5 +1,56 @@
 # @ultimabase/password
 
+## 1.4.0
+
+### Patch Changes
+
+- 1254d36: The packages accept the compatible versions of their dependencies (`"hono": "^4.13.28"`, where they asked for `4.13.28` alone): an application takes a security fix of `hono` or `ws` itself, with `yarn up -R hono` or `npm update hono`, without waiting for a release of UltimaBase. `pg` and `kysely` stay at the exact version `@ultimabase/postgres` is tested with.
+- 684ab38: - `User.checkPassword` inside a `transaction` that rolls back still counts its failure. The count was rolled back too, and any number of guesses passed.
+  - `changePassword` and `requestEmailChange` are refused when another password was set while the current one was checked. A thief who knew the old password could overwrite a reset made meanwhile, or keep a link that takes the account's email.
+  - A reset link still works after the write of the new password failed, for example on a lost connection.
+  - A verification link verifies the email it was sent to, not one the account took while the link was opened.
+  - A sign-in and an email no longer run the user's default virtuals.
+- 684ab38: Password-reset emails are counted apart from the emails a user asks for (D-502): an account receives at most three resets per hour, and three verifications and email changes together. They shared one count, so a stranger who asked for three resets of an address kept its user from verifying or changing their email for an hour.
+- 684ab38: `User.revokeSessions` throws `NOT_FOUND` for a user that is soft-deleted, deleted or unknown (D-498). It resolved without ending the sessions of a soft-deleted user, which `restore` then brought back. `User.setPassword` says of such a user that it does not exist, no longer that it has no password.
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [b9faac6]
+- Updated dependencies [684ab38]
+- Updated dependencies [1254d36]
+- Updated dependencies [1254d36]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [00feecd]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [f224c8e]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [cfcf057]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+  - ultimabase@1.4.0
+  - @ultimabase/auth@1.4.0
+
 ## 1.3.0
 
 ### Minor Changes

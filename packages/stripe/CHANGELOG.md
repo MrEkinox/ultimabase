@@ -1,5 +1,119 @@
 # @ultimabase/stripe
 
+## 1.4.0
+
+### Minor Changes
+
+- b0e7b49: A catalog sells in several currencies: an `amount` is a number, in the default `currency` as before,
+  or an object with one amount per currency, `{ eur: 9_90, gbp: 8_90 }`. Stripe shows each payer their
+  local currency; `stripe.checkout` takes a `currency` to choose it, and `stripeCatalog(currency: "gbp")`
+  and `stripe.catalog('gbp')` give the amounts in it. Subscriptions and purchases have a new field,
+  `currency`, the one their `amount` is in. In tests, `account.pay(url, { currency: 'gbp' })` pays as a
+  payer Stripe shows pounds to.
+
+  The new field needs a migration in every application with `defineSubscription` or `definePurchase`:
+  run `ultimabase migrate create`. A row written before holds `null`, the default currency, until its
+  payer's next sync. A model that already declares its own `currency` keeps it.
+
+  A currency added to a price by hand in Stripe's Dashboard and absent from the catalog counts as
+  removed: the next `applyStripeCatalog` replaces that price, and its subscribers keep the old one.
+
+### Patch Changes
+
+- 684ab38: An invoice first read after the period it paid has ended gives no credits, as
+  before, and now logs an error with the invoice, the customer and the payer
+  (D-504), so that the application can grant them.
+- 684ab38: Fixes to subscriptions, refunds and credits:
+
+  - A payer whose customer was deleted at Stripe, and who opens a checkout, no longer keeps an active
+    subscription row: it ends as `canceled`.
+  - `stripe.cancelAtPeriodEnd` ends a subscription at its period's end when it was to end later.
+  - The refund of a purchase whose product left the catalog marks the purchase as refunded and takes
+    its credits back.
+  - Two syncs of one refund take its credits back once.
+  - Grants and spends of several credits at once no longer deadlock.
+  - A customer whose trial ended is no longer read again every hour.
+  - Deleting a payer no longer enqueues one job per move of its credit history.
+
+- 70617aa: Two syncs of one payment at once no longer give its credits twice: the credit history has two
+  unique indexes on `payment` and `credit`, and the later sync fails and runs again. The application
+  needs a migration for the new indexes: run `ultimabase migrate create`. It fails while the history
+  already holds a payment's credit given twice: remove the extra row, and its credits from the
+  balance, first.
+
+  To find those payments before the migration, with your history's table name:
+
+  ```sql
+  select payment, credit, reason, count(*)
+  from credit_history
+  where reason in ('purchase', 'subscription') and payment is not null
+  group by payment, credit, reason
+  having count(*) > 1
+  ```
+
+- 70617aa: The hourly reconciliation reads the events still waiting 500 at a time, so
+  that a backlog after a long outage of the jobs no longer loads whole into
+  memory.
+- 70617aa: `stripe.grant` and `stripe.spend` refuse an amount that is not a positive integer with a
+  `TypeError`, as `defineCredit` already did: a raw `{ credit, amount: -500 }` spent added 500.
+- 70617aa: Stripe's balance and history models are the shared ledger of `@ultimabase/credits`, which it now
+  depends on: the same fields, tables and calls. A balance or history model whose access opens a
+  write is refused as `X: only grant, spend and the payment plugins write it, …`.
+- 684ab38: A payer in the trash of soft delete keeps its Stripe customer and its
+  subscription. The hourly job took it for a deleted payer, canceled its
+  subscription and deleted its customer, which `restore` could not bring back.
+  Its subscription is still billed while it is in the trash: call
+  `stripe.cancelAtPeriodEnd` before the delete to end it. What changed at Stripe
+  meanwhile is synced within the hour of its return.
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [b9faac6]
+- Updated dependencies [70617aa]
+- Updated dependencies [684ab38]
+- Updated dependencies [1254d36]
+- Updated dependencies [1254d36]
+- Updated dependencies [684ab38]
+- Updated dependencies [e32a551]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [00feecd]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [f224c8e]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [cfcf057]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+  - @ultimabase/testing@1.4.0
+  - ultimabase@1.4.0
+  - @ultimabase/http@1.4.0
+  - @ultimabase/credits@1.4.0
+  - @ultimabase/jobs@1.4.0
+
 ## 1.3.0
 
 ### Patch Changes

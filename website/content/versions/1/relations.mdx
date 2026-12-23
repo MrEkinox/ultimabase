@@ -1491,6 +1491,9 @@ nested input names are in the [details](#details).
   `create`, `connectOrCreate` or `update` under another is one level deeper.
   The 33rd is refused: `data.parent.create.….parent.create: the write is
 nested more than 32 levels deep.`
+- A write nests at most 5,000 rows, except as Master: each row written by
+  `create`, `connectOrCreate` or `update`, at every level. The next one is
+  refused: `data.items.create.5000: the write nests more than 5,000 rows.`
 
 ### Deleting
 
@@ -1822,7 +1825,7 @@ is declared wrongly:
 | `Book.tags: size bounds a one-to-many relation only.`                                                                                                                       | Remove `size` from a many-to-many or a view.                     |
 | `f.oneOf() takes two kinds or more.`                                                                                                                                        | Give a second kind, or use `f.one`.                              |
 | `f.oneOf(): is is a filter's key, not a kind.`                                                                                                                              | Rename the kind.                                                 |
-| `Remark.subject: a oneOf takes no unique.`                                                                                                                                  | Remove the option.                                               |
+| `Remark.subject: f.oneOf takes no unique, …`                                                                                                                                | Remove the option.                                               |
 | `Video.remarks: a many facing a oneOf takes no size.`                                                                                                                       | Remove `size` or `within` from the `many`.                       |
 
 ### Limits

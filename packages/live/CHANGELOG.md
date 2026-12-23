@@ -1,5 +1,25 @@
 # @ultimabase/live
 
+## 1.4.0
+
+### Minor Changes
+
+- 167641d: `useLiveSubscription` returns `previousData`, the last `data` received, as `useQuery` has one: a
+  list that shows `data ?? previousData` keeps its rows on screen while those of new variables load,
+  a search for example (D-472). `data` is still `undefined` meanwhile.
+- bf627b5: An Apollo link above `ultimabaseLive()`, such as an `ErrorLink`, now sees a
+  growth that the server refuses, as it sees the other failures of a live read
+  (#481). The list keeps its rows, and `useLiveSubscription` still hands the
+  `LiveError` to `error` and `onError`, once.
+
+  If your `ErrorLink` shows subscription errors and an `onError` shows a refused
+  `fetchMore` as well, remove the `onError`: the message would show twice.
+
+### Patch Changes
+
+- 1254d36: The packages accept the compatible versions of their dependencies (`"hono": "^4.13.28"`, where they asked for `4.13.28` alone): an application takes a security fix of `hono` or `ws` itself, with `yarn up -R hono` or `npm update hono`, without waiting for a release of UltimaBase. `pg` and `kysely` stay at the exact version `@ultimabase/postgres` is tested with.
+- 684ab38: A `liveFetch` listener that throws no longer makes the stream reconnect for ever, nor keeps the other listeners from their result. Its error is reported as uncaught, as an event listener's is.
+
 ## 1.3.0
 
 ### Minor Changes

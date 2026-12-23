@@ -1,5 +1,56 @@
 # @ultimabase/jobs
 
+## 1.4.0
+
+### Patch Changes
+
+- 1254d36: The packages accept the compatible versions of their dependencies (`"hono": "^4.13.28"`, where they asked for `4.13.28` alone): an application takes a security fix of `hono` or `ws` itself, with `yarn up -R hono` or `npm update hono`, without waiting for a release of UltimaBase. `pg` and `kysely` stay at the exact version `@ultimabase/postgres` is tested with.
+- 684ab38: Fixes to the runs of jobs:
+
+  - During a deploy, a recurring job whose `every` or `cron` changed keeps its new schedule. A server
+    of the old version that ran it wrote its own next time, as far as its old schedule put it.
+  - A failed run waits from its failure, as documented. The wait counted from its start, so a job that
+    times out after 30 seconds ran three times in a row.
+  - A due run of a keyed job that a transaction is joining is started once. Every pass started it
+    again and held one more connection, until the transaction ended.
+  - `runJobs()` runs any number of due runs. Above 2,000, it stopped as for a job that enqueues itself.
+
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [b9faac6]
+- Updated dependencies [684ab38]
+- Updated dependencies [1254d36]
+- Updated dependencies [1254d36]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [00feecd]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [f224c8e]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [cfcf057]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+  - ultimabase@1.4.0
+
 ## 1.3.0
 
 ### Patch Changes

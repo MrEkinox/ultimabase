@@ -1,0 +1,117 @@
+---
+title: Credits
+description: Keep each user's credits and every move of them in the application's own models, with or without a shop.
+---
+
+`@ultimabase/credits` keeps credits, as gems or a monthly quota: each
+owner's balance of each credit, and each move, are rows of the
+application. Server code grants and spends them; no client writes them.
+
+```npm
+npm install @ultimabase/credits@1
+```
+
+The full example, with its tests: [`examples/credits`](https://github.com/MrEkinox/ultimabase/tree/main/examples/credits).
+
+With [Stripe](/docs/next/stripe) or [RevenueCat](/docs/next/revenuecat), a
+payment gives credits too: each plugin exports the same functions, and
+needs no `creditsPlugin()`. With both, one balance and one history hold
+the moves of each.
+
+## Set it up
+
+A credit is declared once, by its key:
+
+```ts title="src/models.ts"
+import {
+	defineBalance,
+	defineCredit,
+	defineCreditHistory,
+} from '@ultimabase/credits'
+import { graphql } from '@ultimabase/graphql'
+import { allow, defineModel } from 'ultimabase'
+
+// A kind of credit: `gems(10)` is ten gems.
+export const gems = defineCredit({ key: 'gems' })
+```
+
+Two models hold them, owned by the application's model of users or
+players; the application adds its own fields and rules:
+
+```ts title="src/models.ts"
+// One balance per player and credit; deleting a player deletes them.
+export const Balance = defineBalance({
+	name: 'Balance',
+	owner: () => Player,
+	use: [graphql()],
+	// Clients read every balance, as a leaderboard; no client writes one.
+}).with({ access: { read: allow.public } })
+
+// Each move: `change`, positive when given, negative when spent, and its
+// `reason`. Not served: only the server reads it.
+export const CreditHistory = defineCreditHistory({
+	name: 'CreditHistory',
+	owner: () => Player,
+})
+```
+
+```ts title="src/app.ts"
+export const app = defineApp({
+	// Kept in memory, so the example needs no database.
+	database: memory(),
+	// Listens on PORT, or 3000.
+	plugins: [httpPlugin(), graphqlPlugin(), creditsPlugin()],
+	models: [Player, Balance, CreditHistory],
+})
+```
+
+- `defineBalance`: `owner`, `credit`, `amount`, one row per owner and
+  credit.
+- `defineCreditHistory`: `owner`, `credit`, `change`, positive when given
+  and negative when spent or taken back, `reason`, and `payment`, the
+  payment that moved it, when a payment plugin did.
+- An application has at most one model of each, owned by one model, and a
+  balance needs its history: the application does not start without them.
+- Only `credits.grant`, `credits.spend` and the payment plugins write them:
+  their `access` gives no `create`, `update` or `write` rule, or the
+  application does not start. Reads follow the application's rules.
+- Deleting an owner deletes its rows. Deleting a row alone is Master's
+  only, as a correction.
+
+## Grant and spend
+
+`credits.grant` adds credits, and `credits.spend` takes them, each in the
+caller's transaction when there is one:
+
+```ts title="src/rewards.ts"
+/** Ten gems a day, with no payment. */
+export async function dailyReward(player: { readonly id: string }) {
+	await credits.grant(player, gems(10), { reason: 'daily' })
+}
+```
+
+```ts title="src/rewards.ts"
+/** A boost costs 25 gems; without them, `NOT_ENOUGH_CREDITS`. */
+export async function buyBoost(player: { readonly id: string }) {
+	await credits.spend(player, gems(25), { reason: 'boost' })
+}
+```
+
+- Both take one amount or a list, as `[gems(10), stars(1)]`, and a
+  `reason` the history keeps.
+- A balance lacking the credits throws `NOT_ENOUGH_CREDITS`, with
+  `{ credit, balance, needed }`, and changes nothing:
+
+```ts title="src/app.test.ts"
+await expect(buyBoost(ada)).rejects.toMatchObject({
+	code: 'NOT_ENOUGH_CREDITS',
+	details: { credit: 'gems', balance: 5, needed: 25 },
+})
+```
+
+## Errors
+
+| Code                 | When                                                    |
+| -------------------- | ------------------------------------------------------- |
+| `NOT_ENOUGH_CREDITS` | `credits.spend` takes more than the balance holds.      |
+| `ACCESS_DENIED`      | A delete of a row alone, by another caller than Master. |

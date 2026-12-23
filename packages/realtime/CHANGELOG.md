@@ -1,5 +1,51 @@
 # @ultimabase/realtime
 
+## 1.4.0
+
+### Patch Changes
+
+- 684ab38: When a user's row changes and a live query's rows stay the same, the server
+  sends only the rows the user now reads otherwise, instead of every open list
+  whole. A field such as "last seen" no longer sends anything.
+- 684ab38: A nested list of a live read is sent again when a row changes only by a field that orders it and that the client does not select: it kept the old order. And a transport whose `send` throws now ends its own connection, instead of stopping every live read of the process.
+- 684ab38: A live read no longer keeps showing what its caller lost the right to read, in four cases: a many-to-many link removed below the first relation of a read rule or a filter, as a member who leaves a team; a right removed while the connection opens; a right removed while a list is planned; and a right removed, or a write made, while a live function runs for the first time.
+- 684ab38: A database lost while live results are computed no longer stops the server. A shared read that failed before another one it was awaited with left an unhandled rejection, which ends a Node process.
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [b9faac6]
+- Updated dependencies [684ab38]
+- Updated dependencies [1254d36]
+- Updated dependencies [1254d36]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [00feecd]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [f224c8e]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [cfcf057]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+  - ultimabase@1.4.0
+
 ## 1.3.0
 
 ### Minor Changes

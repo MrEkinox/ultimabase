@@ -1,0 +1,322 @@
+---
+title: Push notifications
+description: Send notifications to the browsers, iPhones and Android phones a user signed in on, through Firebase Cloud Messaging.
+---
+
+`@ultimabase/fcm` sends notifications to the devices a user signed in on:
+browsers, iOS and Android, through Firebase Cloud Messaging (FCM). Each
+device belongs to a session: a sign-out, or a session revoked, stops its
+notifications, and a user turns them off on one device only. The plugin
+calls FCM itself, without `firebase-admin` or any other dependency.
+
+```npm
+npm install @ultimabase/fcm@1
+```
+
+## The Firebase project
+
+FCM is free. In the [Firebase console](https://console.firebase.google.com):
+
+1. Create a project, and add each application to it: web, iOS, Android.
+2. Under **Project settings, Service accounts**, generate a new private
+   key. The JSON file it downloads is a secret, for the server only.
+3. For browsers, under **Project settings, Cloud Messaging, Web Push
+   certificates**, generate a key pair. Its public key is the `vapidKey` of
+   the front end.
+4. For iOS, upload an APNs key from your Apple developer account on the
+   same page. Without it, FCM refuses each iPhone.
+
+## The plugin
+
+`fcmPlugin` needs `authPlugin`, whose sessions own the devices. Its
+`serviceAccount` is the text of the JSON key, as an environment variable
+holds it.
+
+```ts title="src/app.ts"
+import { authPlugin } from '@ultimabase/auth'
+import { fcmPlugin } from '@ultimabase/fcm'
+import { httpPlugin } from '@ultimabase/http'
+import { passwordPlugin } from '@ultimabase/password'
+import { restPlugin } from '@ultimabase/rest'
+import { defineApp, memory } from 'ultimabase'
+import { registerDevice, testPush, unregisterDevice } from './functions.ts'
+import { User } from './user.ts'
+
+// The JSON key the Firebase console downloads. Without it the application
+// starts, warns once, and sends nothing.
+const notifications = fcmPlugin({
+	serviceAccount: process.env['FCM_SERVICE_ACCOUNT'],
+})
+```
+
+```ts title="src/app.ts"
+export const app = defineApp({
+	// Kept in memory, so the example needs no database.
+	database: memory(),
+	// Listens on PORT, or 3000; fcm needs auth's sessions.
+	plugins: [
+		httpPlugin(),
+		restPlugin(),
+		authPlugin(),
+		passwordPlugin(),
+		notifications,
+	],
+	models: [User],
+	functions: [registerDevice, unregisterDevice, testPush],
+})
+```
+
+- A malformed key stops the application at start, without printing any of
+  it.
+- Without a key the application starts and warns once: no device is
+  registered, and nothing is sent.
+- The plugin adds a model of its own, `FcmDevice`: on PostgreSQL, run
+  `npx ultimabase migrate create` after adding it.
+
+## Register a device
+
+A device is known by its Firebase installation ID, a FID, which Firebase's
+SDK gives on each platform. The plugin adds no function: the application
+names its own and sets their rules. `fcm.register(caller, fid)` saves the
+device of the caller's session and returns `true`, or `false` without a
+service account. `fcm.unregister(caller)` forgets it; none is no error.
+
+```ts title="src/functions.ts"
+// Saves the device of the caller's session; false without a service account.
+export const registerDevice = defineFunction({
+	name: 'registerDevice',
+	input: z.object({ fid: z.string() }),
+	output: z.boolean(),
+	run: signedInRun(({ caller, input }) => fcm.register(caller, input.fid)),
+}).with({ access: isAuthenticated })
+
+// Turns notifications off on this device only.
+export const unregisterDevice = defineFunction({
+	name: 'unregisterDevice',
+	run: signedInRun(({ caller }) => fcm.unregister(caller)),
+}).with({ access: isAuthenticated })
+```
+
+- A session has one device: registering again replaces it. A device that
+  signs in to another account moves to it, and stops receiving the first
+  one's.
+- The caller needs a session: an anonymous caller, the Master key or
+  `asUser` is refused.
+- FCM's registration tokens, which `getToken()` gives, are deprecated and
+  not accepted: use the FID.
+
+### Browsers
+
+The front end needs `firebase` 12.14.0 or later. On a click, the page asks
+the user, then registers and sends its FID to the application. Firebase
+gives the FID again when it changes, and in each tab: registering the same
+one twice is fine.
+
+```ts title="src/firebase.ts"
+export const config = {
+	apiKey: 'AIza…',
+	projectId: 'my-project',
+	messagingSenderId: '1234567890',
+	appId: '1:1234567890:web:abcdef',
+}
+export const vapidKey = 'BPm…'
+```
+
+```ts title="src/notifications.ts"
+const app = initializeApp(config)
+
+// On a click: the browser asks the user first.
+export async function enableNotifications(token: string): Promise<boolean> {
+	if ((await Notification.requestPermission()) !== 'granted') return false
+	const messaging = getMessaging(app)
+	// Firebase gives the device's ID now, and again when it changes.
+	onRegistered(messaging, (fid) => {
+		void call('registerDevice', token, { fid })
+	})
+	const serviceWorkerRegistration =
+		await navigator.serviceWorker.register('/sw.js')
+	await register(messaging, { vapidKey, serviceWorkerRegistration })
+	return true
+}
+
+export async function disableNotifications(token: string): Promise<void> {
+	await call('unregisterDevice', token, {})
+	await unregister(getMessaging(app))
+}
+```
+
+A front end serves this service worker at `/sw.js`. It shows each message
+and opens its `url` on a click.
+
+```ts title="src/sw.ts"
+// What FCM gives a browser for fcm.send's message.
+const Message = z.object({
+	notification: z.object({
+		title: z.string(),
+		body: z.string(),
+		tag: z.string().optional(),
+	}),
+	data: z.object({ url: z.string().optional() }).optional(),
+})
+
+self.addEventListener('push', (event) => {
+	const { notification, data } = Message.parse(event.data?.json())
+	event.waitUntil(
+		self.registration.showNotification(notification.title, {
+			body: notification.body,
+			tag: notification.tag ?? '',
+			data: data?.url ?? '/',
+		}),
+	)
+})
+
+self.addEventListener('notificationclick', (event) => {
+	event.notification.close()
+	event.waitUntil(self.clients.openWindow(String(event.notification.data)))
+})
+```
+
+It holds no Firebase code on purpose. Firebase's own worker shows nothing
+while a tab of the site is visible, which Safari may punish by revoking the
+permission, and opens links to the page's own host only.
+
+On an iPhone, a website receives notifications only once the user added it
+to the Home Screen.
+
+### iOS, Android and Capacitor
+
+The same functions serve a phone: ask for the permission, register with
+Firebase's SDK, and call `registerDevice` with the FID it gives, at each
+sign-in and each time it changes. The SDK needs to be recent enough to know
+FIDs: Firebase for Apple 12.19, Firebase Messaging for Android 25.1, or
+`@capacitor-firebase/messaging` 9.
+
+The phone shows a message itself when the application is closed or in the
+background. On a tap, the application reads `url` in the message's data and
+opens the page.
+
+### Desktop applications
+
+A website installed from Chrome or Edge is a browser, and works as one.
+Firebase has no SDK for Electron, and its web SDK receives nothing there.
+
+## Send
+
+`fcm.send(userIds, message, options?)` sends to every device of those
+users, and returns how many were `sent`, `gone` and `failed`. The
+application's jobs call it after their own filters, as a user's settings or
+blocks.
+
+```ts title="src/functions.ts"
+// A "send me a test" button. A job calls fcm.send the same way, after the
+// application's own filters, as the user's settings.
+export const testPush = defineFunction({
+	name: 'testPush',
+	output: z.object({ sent: z.int(), gone: z.int(), failed: z.int() }),
+	run: signedInRun(({ user }) =>
+		fcm.send(
+			[user.id],
+			{
+				title: 'Notifications are on',
+				body: 'This device receives them.',
+				url: '/settings',
+				tag: 'test',
+			},
+			// Dropped if the device stays offline a minute: a test is for now.
+			{ ttl: 60 },
+		),
+	),
+}).with({ access: isAuthenticated })
+```
+
+- `message` is `{ title, body, url?, tag?, data? }`. A later message with
+  the same `tag` replaces the one on screen. `data` holds strings the
+  device reads. Over 4096 bytes, it throws before sending anything.
+- `ttl` is how long, in seconds, FCM keeps the message for an offline
+  device: one day unless set, four weeks at most.
+- `priority` is `'high'` unless set. `'normal'` lets a sleeping phone wait,
+  for what is not urgent.
+- `sent` counts the devices FCM took the message for, which it may still be
+  delivering.
+- A device whose session ended is deleted without being sent to, and
+  counts as gone; so is one that removed the application or its permission.
+- Firebase may not know a new device for a few seconds: a message sent right
+  after `fcm.register` may count as `failed`, or be lost. The device is
+  kept, and receives the next ones.
+- Any other failure is counted as `failed` and logged once for each kind,
+  with FCM's code, as `THIRD_PARTY_AUTH_ERROR` for a missing APNs key.
+  `fcm.send` does not throw for it: the function that notifies still
+  succeeds.
+
+Google carries the messages, and can read them: keep a secret out of a
+notification, and let the device fetch it once opened.
+
+### One platform's own settings
+
+`android`, `apns` and `webpush` take FCM's own blocks, in FCM's names, and
+go over what the plugin writes: a badge on iOS, a channel on Android, an
+icon in a browser.
+
+```ts title="src/app.test.ts"
+await fcm.send([ada.id], {
+	title: 'New message',
+	body: 'Grace wrote to you.',
+	apns: { payload: { aps: { badge: 3 } } },
+	android: { notification: { channel_id: 'messages' } },
+	webpush: { notification: { icon: '/icon.png' } },
+})
+```
+
+Each block's fields are in
+[FCM's reference](https://firebase.google.com/docs/reference/fcm/rest/v1/projects.messages).
+The service worker above shows a title, a body and a tag: have it pass on
+what else you send to browsers, as the `icon`.
+
+### Send again what failed
+
+Nothing is retried: a late notification is often wrong. For one that must
+arrive, a [job](/docs/next/jobs) that throws when `failed` is not zero runs
+again. Give the message a `tag`, so that a device that already had it shows
+it once.
+
+## Testing
+
+`@ultimabase/fcm/testing` replaces Firebase: `fakeFcm()` is a project in
+memory, whose `serviceAccount` you hand to the application. `device()` gives
+a new device's FID, which a test registers as a phone does, and `messages`
+holds what each device received.
+
+```ts title="src/app.test.ts"
+// A Firebase project in memory: its service account reaches it, and no test
+// reaches Google. The application reads the key when `app.ts` loads.
+const firebase = fakeFcm()
+vi.stubEnv('FCM_SERVICE_ACCOUNT', firebase.serviceAccount)
+const { app } = await import('./app.ts')
+const server = testApplication(app)
+```
+
+```ts title="src/app.test.ts"
+const message = { title: 'New message', body: 'Hello', tag: 'chat-1' }
+const sent = await fcm.send([ada.id], message)
+expect(sent).toEqual({ sent: 1, gone: 0, failed: 0 })
+expect(firebase.messages.at(-1)).toMatchObject({ fid: ada.fid, ...message })
+```
+
+`gone(fid)` removes the application from a device, and `fails(fid)` makes
+FCM unavailable for it.
+
+```ts title="src/app.test.ts"
+// The user removed the application from the device.
+firebase.gone(ada.fid)
+const message = { title: 'New message', body: 'Hello' }
+expect(await fcm.send([ada.id], message)).toEqual({
+	sent: 0,
+	gone: 1,
+	failed: 0,
+})
+```
+
+Each message is `{ fid, title, body, url, tag, data, ttl, priority, sent }`,
+where `sent` is the whole message, with each platform's block.
+
+The full example, with its tests: [`examples/fcm`](https://github.com/MrEkinox/ultimabase/tree/main/examples/fcm).

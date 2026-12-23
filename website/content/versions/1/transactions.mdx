@@ -178,6 +178,9 @@ back: no other query runs in it.`
 - The rollback waits for the queries still running in the transaction, those
   of a `Promise.all` and those the callback started without waiting for them.
   So does the commit.
+- A query that starts after the end is refused: `The write or transaction this
+query belongs to has ended`. Await each query a hook or a callback makes, or
+  start the work from a [`*Commit` hook](#after-the-commit).
 - To try a write and go on when it fails, run it outside the transaction.
 
 ## Locks and concurrency

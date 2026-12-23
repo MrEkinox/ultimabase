@@ -1,6 +1,6 @@
 {
 	"name": "@ultimabase/maintenance",
-	"version": "1.3.0",
+	"version": "1.4.0",
 	"description": "Maintenance for UltimaBase: every server answers 503 and closes its WebSockets until it ends, Master's requests aside.",
 	"keywords": [
 		"ultimabase",
@@ -39,8 +39,8 @@
 		}
 	},
 	"peerDependencies": {
-		"@ultimabase/http": "^1.3.0",
-		"ultimabase": "^1.3.0"
+		"@ultimabase/http": "^1.4.0",
+		"ultimabase": "^1.4.0"
 	},
 	"devDependencies": {
 		"@ultimabase/http": "workspace:*",
