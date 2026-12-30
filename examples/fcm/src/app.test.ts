@@ -2,11 +2,15 @@
 // database: sign up, register, then receive what the server sends, from a
 // Firebase project kept in memory. Its short regions are shown on the page
 // (D-282).
+import { openSession } from '@ultimabase/auth/testing'
 import { fcm } from '@ultimabase/fcm'
 import { fakeFcm } from '@ultimabase/fcm/testing'
 import { testApplication } from '@ultimabase/testing'
+import { asMaster } from 'ultimabase'
 import { expect, it, vi } from 'vitest'
 import { z } from 'zod'
+import { registerDevice } from './functions.ts'
+import { User } from './user.ts'
 
 //#region fake
 // A Firebase project in memory: its service account reaches it, and no test
@@ -57,6 +61,23 @@ it('sends to the devices of the users, and to no other', async () => {
 	expect(firebase.messages.at(-1)).toMatchObject({ fid: ada.fid, ...message })
 	//#endregion
 	expect(received(grace.fid)).toEqual([])
+})
+
+it('registers a device without a sign-up, from a session of its own', async () => {
+	//#region session
+	const ada = await User.create({ data: { name: 'Ada' } }, asMaster)
+	const { caller, token } = await openSession(ada)
+
+	// fcm ties the device to the caller's session.
+	const fid = firebase.device()
+	await registerDevice.run({ fid }, { as: caller })
+	const message = { title: 'New message', body: 'Hello' }
+	await fcm.send([ada.id], message)
+	expect(firebase.messages.at(-1)).toMatchObject({ fid, ...message })
+	//#endregion
+
+	// The same session, over HTTP.
+	expect(await call('testPush', {}, token)).toMatchObject({ sent: 1 })
 })
 
 it("sends each platform's own settings", async () => {

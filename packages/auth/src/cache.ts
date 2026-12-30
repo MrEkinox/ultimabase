@@ -6,9 +6,14 @@ import type { Changed, Identity } from 'ultimabase'
 /** The most tokens each application keeps, the oldest given up first. */
 export const kept = { most: 10_000 }
 
+/** The caller of a session: a user, and the session it was read from. */
+export type SessionCaller = Extract<Identity, { readonly kind: 'user' }> & {
+	readonly session: { readonly id: string }
+}
+
 /** A session's caller, as a read gives it to the cache. */
 export interface Read {
-	readonly caller: Identity
+	readonly caller: SessionCaller
 	readonly sessionId: string
 	readonly userId: string
 	readonly expiresAt: Date

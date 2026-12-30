@@ -22,7 +22,8 @@
 		"node": ">=24.7.0"
 	},
 	"exports": {
-		".": "./src/index.ts"
+		".": "./src/index.ts",
+		"./testing": "./src/testing.ts"
 	},
 	"files": [
 		"dist",
@@ -35,7 +36,8 @@
 	},
 	"publishConfig": {
 		"exports": {
-			".": "./dist/index.js"
+			".": "./dist/index.js",
+			"./testing": "./dist/testing.js"
 		}
 	},
 	"peerDependencies": {
