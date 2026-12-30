@@ -501,16 +501,51 @@ const cup = await Product.upsert(
 expect(cup.stock).toBe(0)
 ```
 
+With an empty `update`, `upsert` finds a row or creates it:
+
+```ts title="src/queries.test.ts"
+// Creates the row, or returns the one it finds as it is.
+const data = { name: 'Cup', sku: 'CUP-001', price: '9.00' }
+const same = await Product.upsert(
+	{ where: { sku: data.sku }, create: data, update: {} },
+	asMaster,
+)
+expect(same).toEqual(cup)
+```
+
+An empty `create` creates a row of its defaults.
+
+An update that changes nothing writes nothing. With an empty `data`, or one
+whose every value is `undefined`, `update`, `updateMany`,
+`updateManyAndReturn`, `upsert` and a nested `update` leave the row as it is:
+`updatedAt` keeps its value and no update hook runs. The update rule still
+applies, and a missing row is still `NOT_FOUND`:
+
+```ts title="src/queries.test.ts"
+// A form nobody changed: the row keeps its `updatedAt`.
+const unchanged = await Product.update(
+	{ where: { sku: 'CUP-001' }, data: {} },
+	asMaster,
+)
+expect(unchanged.updatedAt).toEqual(cup.updatedAt)
+```
+
 - `updateMany` writes no relation, and `createMany` no nested row.
 - Each row's access rules and hooks run as for one write.
 - To write several models together, see
   [Transactions](/docs/next/transactions).
+- PostgreSQL checks a unique value at each row, not at the end of the write:
+  `updateMany({ data: { position: { increment: 1 } } })` fails with
+  `UNIQUE_VIOLATION` when a row takes the position another still has.
+  `memory()` accepts it. In a transaction, move the rows past the last
+  position first, with `{ increment: 1000 }`, then back with
+  `{ decrement: 999 }`.
 
 ## Concurrent writes
 
 Two creates of one unique value at once both find no row, and the second
-fails with `UNIQUE_VIOLATION`. To keep the first row, read it when the create
-fails:
+fails with `UNIQUE_VIOLATION`. To keep the first row, use an `upsert` with an
+empty `update`, or read the row when the create fails:
 
 ```ts title="src/queries.test.ts"
 // A concurrent create took the SKU first: read its row.
@@ -566,6 +601,10 @@ expect(lamp).toBeUndefined()
   `AND`, `OR` and `NOT` item and each relation filter is one level deeper.
   The 33rd is refused: `where.NOT.….NOT: the filter is nested more than 32
 levels deep.`
+- `is` and `isNot` on a `oneOf` write their filter once per kind, so nested
+  ones multiply. A `where` writes at most 250 such copies, for every caller.
+  Name the kind instead, `{ target: { post: { is: ... } } }`, which copies
+  nothing.
 - `aggregate` takes the fields a sort takes; `groupBy` and `distinct` take
   them and the `one` relations.
 - `null` never compares: `{ stock: { lt: 10 } }` and its `NOT` both leave out a

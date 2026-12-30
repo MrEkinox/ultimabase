@@ -63,7 +63,7 @@ export const app = defineApp({
 ## Check it with the contract suite
 
 `testAdapter`, from `@ultimabase/testing`, runs the contract suite on an
-adapter: 131 tests of what every adapter does alike, through the public API.
+adapter: tests of what every adapter does alike, through the public API.
 An adapter that passes it runs every query, plugin and transport of
 UltimaBase.
 
@@ -281,6 +281,7 @@ write: trip(
 	(write) => `write ${modelsOf(write)}`,
 	async (write) => tx.write(write),
 ),
+...(tx.savepoint && { savepoint: tx.savepoint.bind(tx) }),
 commit: trip(
 	() => 'commit',
 	async () => tx.commit(),
@@ -302,6 +303,11 @@ begin: trip<[BeginOptions?], Transaction>(
   the commit.
 - A failed write in a transaction leaves it to be rolled back, even when the
   callback catches the error.
+- `savepoint(run)` is optional: when `run` throws, its writes are undone and
+  the transaction goes on. The kernel uses it to run an `upsert` or a
+  `connectOrCreate` again when another request created the row first. Without
+  it, that one is refused with `UNIQUE_VIOLATION`: pass it through when you
+  wrap an adapter.
 
 ### Serializable transactions
 
@@ -724,14 +730,19 @@ expect(warnings).toContainEqual(
 | `begin(options?)`              | A `Transaction`; `{ isolation: 'serializable' }` or a throw.         |
 | `migrations?`                  | How the database follows the models; none for one that starts empty. |
 
-A `Transaction` has `find`, `count`, `aggregate`, `write`, `commit()` and
-`rollback()`.
+A `Transaction` has `find`, `count`, `aggregate`, `write`, `savepoint?(run)`,
+`commit()` and `rollback()`.
 
 ### `Schema`
 
 `{ models }`, each model `{ name, dbName?, fields, indexes }`, each index
-`{ fields, unique, contains }` (`contains` serves `contains` and
-`mode: 'insensitive'`).
+`{ fields, unique, contains, mode?, where?, nulls? }`:
+
+- `contains`: the index serves `contains` and `mode: 'insensitive'`.
+- `mode: 'insensitive'`: a unique index whose strings and enums ignore case.
+- `where`: a unique index over the rows it selects only, each of its fields
+  with `{ equals }` or `{ not }`.
+- `nulls: 'equal'`: a unique index where two missing values are the same.
 
 | Field kind | Properties                                                                                                                                                                                                                      |
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

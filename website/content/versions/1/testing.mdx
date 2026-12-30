@@ -30,6 +30,7 @@ The full example, with its tests: [`examples/testing`](https://github.com/MrEkin
 | ---------------------------------------- | -------------------------------------------------------- |
 | start each test without rows             | [`testApplication(app)`](#a-new-database-each-test)      |
 | act as a signed-in user                  | [`asUser({ id })`](#as-a-signed-in-user)                 |
+| act in a session, as a device does       | [`openSession(user)`](#in-a-session)                     |
 | call the API as a client                 | [`running.url`](#over-http)                              |
 | prove which queries a call makes         | [`running.queries(callback)`](#the-queries-a-test-makes) |
 | test on PostgreSQL                       | [`{ database: 'declared' }`](#on-postgresql)             |
@@ -72,6 +73,32 @@ expect(await Note.findMany({}, grace)).toEqual([])
 
 - `asMaster` skips the rules, to seed rows or read them all.
 - Without `as`, the caller is anonymous.
+
+## In a session
+
+What a plugin keeps for each session, as the devices of
+[`@ultimabase/fcm`](/docs/next/fcm#testing), refuses `asUser`, which has
+none. `openSession` of `@ultimabase/auth/testing` opens a session for a user
+the test created, without signing in: `caller` is for `{ as }`, and `token`
+for a request, as `Authorization: Bearer <token>`, or a WebSocket.
+
+```ts title="src/app.test.ts"
+const ada = await User.create({ data: { name: 'Ada' } }, asMaster)
+const { caller, token } = await openSession(ada)
+
+// fcm ties the device to the caller's session.
+const fid = firebase.device()
+await registerDevice.run({ fid }, { as: caller })
+const message = { title: 'New message', body: 'Hello' }
+await fcm.send([ada.id], message)
+expect(firebase.messages.at(-1)).toMatchObject({ fid, ...message })
+```
+
+- Each call opens one session: for two devices, call it twice.
+- It lasts what the application's [`sessions`](/docs/next/auth#how-long-a-session-lasts)
+  say, and `User.revokeSessions` or a sign-out ends it.
+- `onSignIn` does not run, so a test can give a session to a user it would
+  refuse. To test `onSignIn`, sign in.
 
 ## Over HTTP
 
@@ -156,8 +183,13 @@ it('starts with empty tables', async () => {
 - No other table is read or written.
 
 A test on PostgreSQL checks what `memory()` cannot: raw SQL, a constraint,
-the real column types. It is slower: keep most tests on `memory()`, and
-name these `*.postgres.test.ts` to run them apart.
+the real column types, and
+[what two requests do at once](/docs/next/transactions#locks-and-concurrency).
+`memory()` runs one transaction at a time, so an update lost between two of
+them, or a deadlock, shows only on PostgreSQL.
+
+It is slower: keep most tests on `memory()`, and name these
+`*.postgres.test.ts` to run them apart.
 
 ## Lost changes
 
@@ -281,6 +313,16 @@ It returns, read during a test:
 | -------- | ------------------------------------------------------------------------------ | --------------------------------------- |
 | `user`   | `{ id }`, or the registered user's row, as a sign-up or a Master read gives it | a caller of kind `'user'`, for `{ as }` |
 
+### `openSession(user)`
+
+From `@ultimabase/auth/testing`.
+
+| Argument | Type                                     | Returns                          |
+| -------- | ---------------------------------------- | -------------------------------- |
+| `user`   | `{ id }`, or the row of an existing user | a promise of `{ caller, token }` |
+
+A user who does not exist, or is in the trash, is `NOT_FOUND`.
+
 ### `runJobs()`
 
 Runs, during a test, the [jobs](/docs/next/jobs#in-a-test) due now, and
@@ -297,6 +339,7 @@ runs already started.
 | `testApplication runs on the declared database when it gives a test file tables of its own, as postgres() does; this one does not: remove { database: 'declared' }.` | The database cannot give a schema per file.   |
 | `feed.missed() runs during a test.`                                                                                                                                  | `feed.missed()` called outside a test.        |
 | `queries() runs during a test.`                                                                                                                                      | `queries()` called outside a test.            |
+| `openSession runs while an application with authPlugin() runs.`                                                                                                      | `openSession()` called outside a test.        |
 | `queries() already records: do not nest it.`                                                                                                                         | `queries()` called inside another's callback. |
 
 ### Limits

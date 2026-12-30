@@ -1,5 +1,45 @@
 # @ultimabase/roles
 
+## 1.4.0
+
+### Patch Changes
+
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [b9faac6]
+- Updated dependencies [684ab38]
+- Updated dependencies [1254d36]
+- Updated dependencies [1254d36]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [00feecd]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [f224c8e]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [cfcf057]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+  - ultimabase@1.4.0
+
 ## 1.3.0
 
 ### Patch Changes

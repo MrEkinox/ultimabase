@@ -1,5 +1,72 @@
 # ultimabase
 
+## 1.4.0
+
+### Minor Changes
+
+- b9faac6: `ultimabase` exports `consoleLogger(options?)`, the logger the kernel writes to without a `logger` (D-455). `consoleLogger({ format: 'text' })` writes the readable line on every stream, for a log viewer that parses no JSON; `format: 'json'` writes JSON on every stream; without `format`, it writes text in a terminal and JSON elsewhere, as before. No environment variable chooses the format: `defineApp({ logger: consoleLogger({ format: 'text' }) })`.
+- 1254d36: An update that changes nothing writes nothing. With an empty `data`, or one whose every value is `undefined`, `update`, `updateMany`, `updateManyAndReturn`, the `update` of an `upsert` and a nested `update` return the row as it is: `updatedAt` keeps its value, no update hook runs and no live query runs again. Before, the row was written again. The update rule still applies, and a missing row is still `NOT_FOUND`. An application that sent an empty `data` to run a hook or to move `updatedAt` writes a field instead.
+- 00feecd: A virtual's `needs` takes a count, exists or aggregate view, and `run` receives its value
+  as a `select` reads it: a number, a boolean, or the aggregate's value or `null`. The view
+  is read as the caller and stays out of the row unless the query asks for it; a caller
+  whose field rule hides the view does not see the virtual, and a live read follows the
+  view's rows.
+- f224c8e: A partial unique index whose `where` holds no `{ not }` is a target on the server (D-454): `findUnique`, `update`, `delete`, `upsert`, `connect`, `connectOrCreate` and a cursor take its fields and its filter's values, flat, as `{ author: authorId, status: 'open' }`. The create of an `upsert` or a `connectOrCreate` that targets one takes the filter's values for the fields it leaves out, and refuses another value with `INVALID_QUERY`; a create that races another runs once more, as for any unique index (D-417). GraphQL and REST do not take such a target yet.
+
+### Patch Changes
+
+- 684ab38: A query on a model with a `beforeFind` hook, such as one that uses `acl()`, is
+  planned once instead of twice: on `memory()`, a read by id takes about 10 %
+  less time, and one with 20 conditions 35 to 40 % less.
+- 684ab38: Security: a filter that nests `is` or `isNot` on a `oneOf` wrote its operand once per kind at each level, so a request of 500 bytes could hold the server for seconds or exhaust PostgreSQL's memory. A `where` past 250 such copies is now refused with `INVALID_QUERY`; a filter that names its kind, `{ target: { post: { is: ... } } }`, copies nothing. A write of a caller other than Master nests at most 5,000 rows.
+- 684ab38: A command refuses an option of another: `npx ultimabase migrate deploy --check` deployed, and now stops with `'migrate deploy' takes no --check`. `migrate check`, `status`, `deploy` and `reset` refuse a `migrations/schema.json` that is not the last migration's, which a merge finished halfway leaves: the next `migrate create` repeated a change already made. The refusal says which file to delete or restore.
+- 684ab38: `memory()` averages a decimal field exactly, as PostgreSQL does. It went through a floating-point number, wrong past 15 digits.
+- 1254d36: The packages accept the compatible versions of their dependencies (`"hono": "^4.13.28"`, where they asked for `4.13.28` alone): an application takes a security fix of `hono` or `ws` itself, with `yarn up -R hono` or `npm update hono`, without waiting for a release of UltimaBase. `pg` and `kysely` stay at the exact version `@ultimabase/postgres` is tested with.
+- 684ab38: A key that a plugin's `caller` gave and no longer gives, such as a right taken away, is gone from a caller that code still holds: the kernel completes it again from its identity. It used to keep the key for as long as the caller was held.
+- 684ab38: A list, a `json` value or a date that a `beforeCreate` or `beforeUpdate` hook changes in place stays that of its row: `updateMany` gave the same one to every row, and lost what a hook pushed to a list the write also pushes to.
+- 684ab38: The `orderBy` of an included relation takes a list in the types too, as the
+  documentation says and as a request already could:
+  `include: { books: { orderBy: [{ pages: 'asc' }, { title: 'asc' }] } }`.
+  TypeScript refused it.
+- 684ab38: A field builder and an index refuse an option they do not take: `f.one(() => User, { optional: true, onDelte: 'cascade' })` compiled, started and did nothing of what it said. It now stops the start with the field, the option and the ones the builder takes. If your application stops there after the update, correct the option or remove it: it had no effect.
+- 684ab38: A query that a hook or a `transaction` callback starts without awaiting it, and that runs once the write has ended, is refused with an error that says so. After a write of one statement it used to open a transaction that nobody ended: its row was lost although the call resolved, and its PostgreSQL connection was never freed.
+- 684ab38: A create spends less time per row: a field without `validate` waits for
+  nothing, a decimal already at its scale is stored as sent, and ids made in the
+  same millisecond share their timestamp.
+- 684ab38: Live queries test a changed row and hand out the rows of a flush with less work: 10 to 38 % less time per row tested, 22 % less per viewer of a 50-row change.
+- 684ab38: A live function follows every field its reads depend on: a relation in a `distinct`, in a `_count`'s `distinct` or in the `distinct` of a count it sorts by, and the field an aggregate's `orderWithin` names. A change to one of them alone left the result as it was.
+- 684ab38: The default logger, `consoleLogger`, writes an error's `code` and the errors behind it, its `cause` and an `AggregateError`'s `errors` (D-499): under the stack in text, as `causes` in JSON. A database that refuses connections logged an `AggregateError` without a message, and nothing else. The error's other properties stay out, as they may hold a row's values.
+- 684ab38: A very long decimal string is refused at once. Its check took a time that grew with the square of its length: a request with 80,000 zeros in a `decimal` field held the server for several seconds.
+- 684ab38: A database lost while live results are computed no longer stops the server. A shared read that failed before another one it was awaited with left an unhandled rejection, which ends a Node process.
+- 684ab38: `createMany` and `updateMany` of up to 1000 rows give their `after*` hooks the
+  rows the write returned, and no longer read them again: a `createMany` of 100
+  rows with an `afterCreate` hook makes one statement instead of eight.
+- 684ab38: `files.upload` and `files.copy` inside a `transaction` that has already sent a query no longer wait for ever on `memory()`.
+- 684ab38: A message in a file `migrate create` writes stays on its comment's line when an
+  enum's value holds a line break.
+- 684ab38: Security: `createMany` refuses `create` and `connectOrCreate` on a `oneOf`, as it does on a `one`. Untyped data could write them without the field's create rule seeing the value.
+- 684ab38: A filter on every kind of a `oneOf` (`target: { is: … }`) keeps the `OR` written beside it. The `OR` was dropped, in a query, in a read rule and in a `deleteMany`, which then reached more rows than asked.
+- 684ab38: A `connectOrCreate` that loses a race to create its row runs once more when it is on a `oneOf`, or when the write also holds an `undefined` value, instead of failing with a unique constraint error.
+- 684ab38: Three mistakes in a model stop startup with the field's name. A `default` its
+  own field refuses, such as `f.number({ integer: true, default: 1.5 })`, was
+  accepted, and every create that relied on it failed. Two `oneOf` kinds that
+  store their key under one name, such as kind `bC` of `a` and kind `c` of `aB`,
+  lost one of the two. A virtual's `input` no JSON Schema describes, such as
+  `z.date()`, stopped startup without saying which virtual.
+- 684ab38: The OpenAPI document gives `connect`, `disconnect` and `set` the `ConnectInput { id }` REST takes. It announced any unique set of the target, which the server refuses. A list of a `defineType` a function returns is answered faster, and a nested write of more than about 120,000 rows no longer fails with a `RangeError`.
+- 684ab38: A field read rule judges the same record whatever the query selects. A caller who included a relation whose row it cannot read made the rule see `null` in place of its `{ id }`, and a virtual selected without the field it needs was computed even when that field's rule hid it: both could show a hidden field. The rule now always gets the stored keys, and every field it reads.
+- cfcf057: `semver` is 7.8.6, which fixes a slow regular expression on long version
+  ranges (GHSA-rfgr-cjwv-66j6). UltimaBase reads only the ranges of plugin
+  manifests, written in the application's code.
+- 684ab38: A `beforeCreate` hook that changes a `json` default in place changes its own row only. The rows created after it got the changed value.
+- 684ab38: - `ultimabase migrate create` always names its file after the last one: two files written in the same second, or on a machine whose clock is behind, no longer sort in the wrong order.
+  - `app.start()` called while `app.stop()` still closes the database is refused, instead of starting an application whose database closes under it.
+  - A start that fails says why, even when the database then fails to stop: that second failure is logged.
+  - `ultimabase dev` run by a program no longer crashes when a start is killed as it reports.
+  - An application with many models and plugins starts faster: what plugins read of a model is built once for all of them.
+- 684ab38: `app.stop()` called while `app.start()` runs waits for the start, then stops the application. It returned at once and left the application running.
+- 684ab38: Security: an `update` rule whose filter comes back to its own model through a relation, such as `{ project: { tasks: { every: { closed: false } } } }`, is checked again on the row the update leaves. A user could take a row out of such a rule.
+
 ## 1.3.0
 
 ### Minor Changes

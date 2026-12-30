@@ -1,5 +1,62 @@
 # @ultimabase/graphql
 
+## 1.4.0
+
+### Patch Changes
+
+- 1254d36: The packages accept the compatible versions of their dependencies (`"hono": "^4.13.28"`, where they asked for `4.13.28` alone): an application takes a security fix of `hono` or `ws` itself, with `yarn up -R hono` or `npm update hono`, without waiting for a release of UltimaBase. `pg` and `kysely` stay at the exact version `@ultimabase/postgres` is tested with.
+- cfcf057: A json value or a function's input left out a property its schema requires
+  but lets be `null`, which GraphQL types as optional, and was refused with
+  `VALIDATION_FAILED`: the property left out is now `null` (#468). In a json
+  value of a generated mutation, a `null` sent to an optional property that
+  refuses `null` is now read as left out, as functions already read it (#375).
+- 684ab38: A GraphQL client can no longer exhaust the server without asking for a row: `pong` messages stop while it reads none, and an introspection asking for one field twice under other names is refused. A socket the server closed runs nothing its client still sends, during a maintenance above all. A new live list is no longer refused because of lists completed less than 10 seconds before.
+- 684ab38: A document or a request is refused when it reads more than twice `maxRows` rows, the one each connection reads past its page included. Nested `first: 0` and `first: 1` lists counted as nothing, or nearly, and a few hundred bytes of an anonymous caller held the server for seconds. Over REST, a virtual whose output is a `defineType` now counts the rows it holds toward `maxRows`, as over GraphQL.
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [b9faac6]
+- Updated dependencies [684ab38]
+- Updated dependencies [1254d36]
+- Updated dependencies [1254d36]
+- Updated dependencies [684ab38]
+- Updated dependencies [e32a551]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [00feecd]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [f224c8e]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [cfcf057]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+  - ultimabase@1.4.0
+  - @ultimabase/http@1.4.0
+  - @ultimabase/realtime@1.4.0
+
 ## 1.3.0
 
 ### Minor Changes

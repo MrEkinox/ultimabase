@@ -1,5 +1,65 @@
 # @ultimabase/postgres
 
+## 1.4.0
+
+### Patch Changes
+
+- 1254d36: The packages accept the compatible versions of their dependencies (`"hono": "^4.13.28"`, where they asked for `4.13.28` alone): an application takes a security fix of `hono` or `ws` itself, with `yarn up -R hono` or `npm update hono`, without waiting for a release of UltimaBase. `pg` and `kysely` stay at the exact version `@ultimabase/postgres` is tested with.
+- 684ab38: Fix migrations at their edges. The hint of a renamed field that also became
+  optional or required now carries that change: following it left a required
+  column in the database, or an optional one, that no command reported. A sync or
+  a deploy whose connection finds no schema is refused instead of waiting
+  forever. Also fixed: a relation's column taken by a number field, or the
+  reverse; a model or a field named `constructor`; a partial unique key whose
+  condition names a field that changes type; and the file named when the
+  connection is lost outside a transaction. An index over columns the table
+  already has is created first, so that its build no longer blocks reads.
+- 684ab38: A filter on an `f.sum` or an `f.avg` field, and a `having` on `_sum` or `_avg`, compares the number
+  a read shows: a fraction on a sum of integers no longer fails, and an average equals the one read.
+
+  An `in` or a `notIn` with `mode: 'insensitive'` lowers each row once, whatever the list's length:
+  200 names over 20,000 rows take 20 ms instead of 5.7 s.
+
+- 684ab38: A page sorted on a field no index serves builds the JSON of its own rows only:
+  20 posts out of 100,000 by title take 41 ms instead of 447. On a float field,
+  `multiply` and `divide` give 0 when the result is too small to hold, as
+  `memory()` does, instead of failing with `VALIDATION_FAILED`.
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [b9faac6]
+- Updated dependencies [684ab38]
+- Updated dependencies [1254d36]
+- Updated dependencies [1254d36]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [00feecd]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [f224c8e]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [cfcf057]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+  - ultimabase@1.4.0
+
 ## 1.3.0
 
 ### Minor Changes
