@@ -1,10 +1,9 @@
-// fcm's application for tests: a user model, auth, and a stand-in that
-// reads callers from tokens as a request does.
-import type { Auth, AuthApi } from '@ultimabase/auth'
+// fcm's application for tests: a user model and auth.
 import { authPlugin, defineUser } from '@ultimabase/auth'
+import { openSession } from '@ultimabase/auth/testing'
 import { httpPlugin } from '@ultimabase/http'
-import type { Adapter, Caller, Logger, PluginTypes } from 'ultimabase'
-import { defineApp, definePlugin, master, memory } from 'ultimabase'
+import type { Adapter, Logger } from 'ultimabase'
+import { defineApp, master, memory } from 'ultimabase'
 import { FcmDevice } from '../device.ts'
 import { fcm } from '../fcm.ts'
 import { fcmPlugin } from '../plugin.ts'
@@ -16,28 +15,6 @@ export const M = { as: master }
 export const User = defineUser({
 	name: 'User',
 	fields: (f) => ({ email: f.string({ unique: true }) }),
-})
-
-interface Signing extends PluginTypes {
-	readonly name: 'signing'
-	readonly requires: Auth
-}
-const given: {
-	auth?: AuthApi
-	identify?: (request: Request) => Promise<Caller>
-} = {}
-export const signing = definePlugin<Signing>({
-	name: 'signing',
-	manifest: {
-		name: 'signing',
-		version: '1.0.0',
-		peerDependencies: { ultimabase: '*' },
-	},
-	requires: { auth: authPlugin },
-	api: ({ plugins, identify }) => {
-		given.auth = plugins.auth
-		given.identify = identify
-	},
 })
 
 type Logged = readonly [level: string, fields: unknown, text?: string]
@@ -68,7 +45,6 @@ export async function started(
 		plugins: [
 			httpPlugin({ port: 0, drain: 0 }),
 			authPlugin(),
-			signing.plugin(),
 			fcmPlugin({
 				serviceAccount:
 					serviceAccount === 'none' ? undefined : fake.serviceAccount,
@@ -79,10 +55,11 @@ export async function started(
 	})
 	await app.start()
 	const ada = await User.create({ data: { email: 'ada@example.com' } }, M)
-	/** A new device, registered from a new session of `userId`. */
-	const device = async (userId: string): Promise<string> => {
+	/** A new device, registered from a new session of `user`. */
+	const device = async (user: { readonly id: string }): Promise<string> => {
 		const fid = fake.device()
-		await fcm.register(await signedIn(userId), fid)
+		const { caller } = await openSession(user)
+		await fcm.register(caller, fid)
 		return fid
 	}
 	const stop = async () => {
@@ -103,26 +80,3 @@ export const saved = async () =>
 			M,
 		)
 	).map(({ sessionId, fid, user }) => ({ sessionId, fid, user: user?.id }))
-
-/** The id of a caller's session. */
-export const sessionIdOf = (caller: Caller): string =>
-	(caller.kind === 'user' ? caller.session?.id : undefined) ?? ''
-
-/** A user's caller from a new session, as a request reads it. */
-export async function signedIn(userId: string): Promise<Caller> {
-	const { auth, identify } = given
-	if (auth === undefined || identify === undefined) {
-		throw new Error('The application is not started.')
-	}
-	const { token } = await auth.signIn(userId)
-	return identify(
-		new Request('http://localhost/', {
-			headers: { authorization: `Bearer ${token}` },
-		}),
-	)
-}
-
-/** Ends every session of a user. */
-export async function revoked(userId: string): Promise<void> {
-	await given.auth?.revokeSessions(userId)
-}

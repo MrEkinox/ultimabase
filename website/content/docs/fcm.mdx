@@ -63,7 +63,7 @@ service account. `fcm.unregister(caller)` forgets it; none is no error.
   signs in to another account moves to it, and stops receiving the first
   one's.
 - The caller needs a session: an anonymous caller, the Master key or
-  `asUser` is refused.
+  `asUser` is refused. A test [opens a session](/docs/next/testing#in-a-session).
 - FCM's registration tokens, which `getToken()` gives, are deprecated and
   not accepted: use the FID.
 

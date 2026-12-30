@@ -2357,7 +2357,7 @@ await Post.update({ where, data: { author: { connect: { id: other } } } }, as)
 
 ## D-80: Tests act as a user with `asUser`
 
-Amended by D-203.
+Amended by D-203, D-507.
 
 Choice: `@ultimabase/testing` exports `asUser(user)`, which builds the caller
 of a signed-in user from a user record, for a test's `{ as }`. Only
@@ -30215,4 +30215,60 @@ Example, an application whose `hono` has a security fix:
 # Before: nothing to do but wait, or force the version ("resolutions").
 # After:
 yarn up -R hono # or: npm update hono
+```
+
+## D-507: Tests open a session with `openSession`
+
+Choice: completes D-80.
+
+1. `@ultimabase/auth/testing` exports `openSession(user)`, which opens a
+   session for a user a test created, and returns `{ caller, token }`:
+   `caller` for a test's `{ as }`, `token` for a request or a WebSocket.
+2. The session is an ordinary row, which lasts what `authPlugin`'s
+   `sessions` says, and which `revokeSessions`, a sign-out or the user's
+   deletion ends. `caller` is read from the token as a request's is, so it
+   holds the user's whole row and `session`. Its type says that both are
+   there.
+3. `user` is anything with an `id`: the row is read again. An unknown or
+   trashed user is `NOT_FOUND`.
+4. `onSignIn` does not run (D-410). Each call opens one session: two calls
+   are two devices.
+5. It runs while an application with `authPlugin()` runs, and is an error
+   otherwise. `asUser` stays as it is, for all that needs no session.
+
+Why: what a plugin keeps per session, as fcm's devices (D-474), refuses
+`asUser`, which has none. A test then had to sign each user up, with all that
+a sign-up asks for, and to call its functions through a transport, though
+what it tests needs neither (#496). fcm's own tests declared a plugin for the
+sole purpose of reading a token's caller.
+
+Rejected:
+
+- `asUser(user, { session: true })`: it writes a row, so it would return a
+  promise with one option and a caller without it, and `@ultimabase/testing`
+  would depend on auth.
+- `signedInAs`: too close to `signedIn` and `signedInRun`, which are access
+  rules, and it does not say that a row is written.
+- `firebase.device(user)` in `@ultimabase/fcm/testing`: one plugin's answer
+  to what every plugin that keeps a row per session needs.
+- Running `onSignIn`: it may refuse the user, and a test must be able to give
+  a session to one who was banned since. A sign-in's test signs in.
+- Exporting it from `@ultimabase/auth`: production code would open a session
+  for any user without a sign-in method (D-80).
+
+Example, before:
+
+```ts
+const { token } = await signUp('ada@example.com') // over REST
+await call('registerDevice', { fid: firebase.device() }, token)
+```
+
+After:
+
+```ts
+import { openSession } from '@ultimabase/auth/testing'
+
+const ada = await User.create({ data: { email: 'ada@example.com' } }, M)
+const { caller, token } = await openSession(ada)
+await registerDevice.run({ fid: firebase.device() }, { as: caller })
 ```

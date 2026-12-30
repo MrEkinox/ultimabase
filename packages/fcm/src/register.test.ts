@@ -1,8 +1,9 @@
 // `fcm.register` and `fcm.unregister` (D-474 point 4): one device per
 // session, and a FID follows the session that last registered it.
+import { openSession } from '@ultimabase/auth/testing'
 import { afterEach, describe, expect, it } from 'vitest'
 import { fcm } from './fcm.ts'
-import { M, saved, sessionIdOf, signedIn, started, User } from './test/app.ts'
+import { M, saved, started, User } from './test/app.ts'
 
 let stop = async () => undefined as void
 afterEach(async () => {
@@ -19,9 +20,9 @@ async function running(serviceAccount?: 'none') {
 describe('fcm.register', () => {
 	it('saves the device of the caller’s session, again and again', async () => {
 		const { ada, fake } = await running()
-		const caller = await signedIn(ada.id)
+		const { caller } = await openSession(ada)
 		const fid = fake.device()
-		const device = { sessionId: sessionIdOf(caller), fid, user: ada.id }
+		const device = { sessionId: caller.session.id, fid, user: ada.id }
 		expect(await fcm.register(caller, fid)).toBe(true)
 		expect(await saved()).toStrictEqual([device])
 		// The SDK gives the same FID again, at any time.
@@ -31,7 +32,7 @@ describe('fcm.register', () => {
 
 	it('replaces the device the session had', async () => {
 		const { ada, fake } = await running()
-		const caller = await signedIn(ada.id)
+		const { caller } = await openSession(ada)
 		await fcm.register(caller, fake.device())
 		const fid = fake.device()
 		await fcm.register(caller, fid)
@@ -41,14 +42,14 @@ describe('fcm.register', () => {
 	it('moves a device to the account that signs in on it', async () => {
 		const { ada, fake, device } = await running()
 		const bob = await User.create({ data: { email: 'bob@example.com' } }, M)
-		const fid = await device(ada.id)
-		const other = await device(ada.id)
-		const caller = await signedIn(bob.id)
+		const fid = await device(ada)
+		const other = await device(ada)
+		const { caller } = await openSession(bob)
 		await fcm.register(caller, fid)
 		const devices = await saved()
 		expect(devices).toHaveLength(2)
 		expect(devices).toContainEqual({
-			sessionId: sessionIdOf(caller),
+			sessionId: caller.session.id,
 			fid,
 			user: bob.id,
 		})
@@ -58,7 +59,7 @@ describe('fcm.register', () => {
 
 	it('refuses what is no FID, by its length only', async () => {
 		const { ada } = await running()
-		const caller = await signedIn(ada.id)
+		const { caller } = await openSession(ada)
 		const message = 'is a Firebase installation ID, 1 to 512 characters'
 		for (const wrong of ['', 'a'.repeat(513), 7, undefined]) {
 			const fid: unknown = wrong
@@ -88,7 +89,7 @@ describe('fcm.register', () => {
 
 	it('saves nothing without a service account, which is said once', async () => {
 		const { ada, fake, logs } = await running('none')
-		const caller = await signedIn(ada.id)
+		const { caller } = await openSession(ada)
 		expect(await fcm.register(caller, fake.device())).toBe(false)
 		expect(await saved()).toStrictEqual([])
 		expect(logs).toStrictEqual([
@@ -101,7 +102,7 @@ describe('fcm.register', () => {
 
 	it('runs while the application runs', async () => {
 		const { ada, fake } = await running()
-		const caller = await signedIn(ada.id)
+		const { caller } = await openSession(ada)
 		await stop()
 		stop = async () => undefined
 		const rest = 'runs while an application with fcmPlugin() runs.'
@@ -120,9 +121,9 @@ describe('fcm.register', () => {
 describe('fcm.unregister', () => {
 	it('deletes the device of the caller’s session, and only it', async () => {
 		const { ada, fake, device } = await running()
-		const caller = await signedIn(ada.id)
+		const { caller } = await openSession(ada)
 		await fcm.register(caller, fake.device())
-		const fid = await device(ada.id)
+		const fid = await device(ada)
 		await fcm.unregister(caller)
 		expect(await saved()).toMatchObject([{ fid }])
 		await fcm.unregister(caller)
