@@ -1,5 +1,69 @@
 # @ultimabase/files
 
+## 1.4.0
+
+### Patch Changes
+
+- 1254d36: The packages accept the compatible versions of their dependencies (`"hono": "^4.13.28"`, where they asked for `4.13.28` alone): an application takes a security fix of `hono` or `ws` itself, with `yarn up -R hono` or `npm update hono`, without waiting for a release of UltimaBase. `pg` and `kysely` stay at the exact version `@ultimabase/postgres` is tested with.
+- 684ab38: A `HEAD` request on a file of `diskFiles()` left the file open: anyone could
+  use up the server's file descriptors. It is closed now.
+
+  Also fixed:
+
+  - `accept` takes the Ogg files recorded in Opus with `audio/ogg`, a TIFF of
+    more than 4 KB with `image/tiff`, and an SVG that starts with an XML prolog
+    with `image/svg+xml`, which is still served as a download.
+  - One object the storage refuses to delete no longer stops the sweep of the
+    files released after it.
+  - `files.refresh` leaves no variant of a file whose row a transaction deletes
+    meanwhile.
+  - In the browser client, an upload aborted while it reads the answer rejects
+    with the signal's reason, not `INTERNAL`; and an error `headers()` throws
+    comes out as it is, not as `NETWORK`.
+  - Signing the private URLs of `s3()` takes a fifth of the time.
+
+- 684ab38: A write that replaces or deletes files answers at its commit; the storage deletes them in the background right after (D-501). It waited for the storage: 200 posts deleted one after the other, with a storage that answers in 20 ms, took 4.4 s, and take 0.15 s. `app.stop()` waits for the deletions under way. A test that reads the storage right after such a write now waits for it, as with `vi.waitFor`.
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [b9faac6]
+- Updated dependencies [684ab38]
+- Updated dependencies [1254d36]
+- Updated dependencies [1254d36]
+- Updated dependencies [684ab38]
+- Updated dependencies [e32a551]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [00feecd]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [f224c8e]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [cfcf057]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+  - ultimabase@1.4.0
+  - @ultimabase/http@1.4.0
+
 ## 1.3.0
 
 ### Patch Changes

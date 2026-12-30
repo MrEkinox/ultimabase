@@ -317,6 +317,10 @@ const again = await User.signUp(
 expect(again.id).not.toBe(ada.id)
 ```
 
+A [soft-deleted](/docs/next/soft-delete) user keeps its sessions: nothing can
+use them until `restore`, and `User.revokeSessions` throws `NOT_FOUND`. Call
+it before the delete.
+
 ## Rules on the signed-in user
 
 auth adds rules to those of [Access rules](/docs/next/access).
@@ -553,6 +557,7 @@ exposes them.
 | ----------------------- | --------------------------------------------------------------------------------------- |
 | `UNAUTHENTICATED` (401) | A Bearer token that has ended: `The session expired or was revoked: sign in again.`     |
 | `ACCESS_DENIED` (403)   | `revokeSessions` for another user: `User.revokeSessions runs as Master or as the user.` |
+| `NOT_FOUND` (404)       | `revokeSessions` for a user that is deleted: `User … does not exist.`                   |
 
 At start, `sessions` with a duration that is not a positive number throws
 `authPlugin() sessions: lifetime and longest are positive numbers of
@@ -585,7 +590,8 @@ password does, starts, but nobody signs in: auth logs the warning
   `plugins.auth.needsCookies(client)` first to refuse the same way.
 - A signed-in caller carries `caller.session`, the `{ id }` of the session
   its token opened, never the token; a caller built in server code, as with
-  `asUser`, has none. A plugin that keeps something per device, as push
+  `asUser`, has none, and a test that needs one calls
+  [`openSession`](/docs/next/testing#in-a-session). A plugin that keeps something per device, as push
   notifications, ties it to that id, and `plugins.auth.liveSessions(ids)`
   answers which of them are still live: not revoked, signed out, expired or
   with their user in the trash.

@@ -92,9 +92,9 @@ happen, even after a crash.
 
 ## Once or more
 
-A run that throws runs again 10 seconds later, then twice as long each time.
-After ten attempts, about 2 h 50 min, its row turns `failed` and is kept, with
-its last error, for someone to read.
+A run that throws runs again 10 seconds after it failed, then twice as long
+each time. After ten attempts, about 2 h 50 min, its row turns `failed` and is
+kept, with its last error, for someone to read.
 
 Each failure is logged with `job` and `run`: a warning while the run will run
 again, an error with a `correlationId` once it is kept.
@@ -232,6 +232,8 @@ export const app = defineApp({
   waits for a server of the new version. A server of the old version that
   starts deletes the new recurring jobs' rows, until a server of the new
   version starts.
+- A recurring job whose schedule changed keeps its new one, even when a server
+  of the old version runs it during the deploy.
 - Stopping, a server waits for the runs it started.
 
 ## A plugin's jobs

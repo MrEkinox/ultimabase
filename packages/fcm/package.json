@@ -1,6 +1,6 @@
 {
 	"name": "@ultimabase/fcm",
-	"version": "1.3.0",
+	"version": "1.4.0",
 	"description": "Push notifications for UltimaBase through Firebase Cloud Messaging: browsers, iOS and Android, each device tied to its user's session.",
 	"keywords": [
 		"ultimabase",
@@ -40,8 +40,8 @@
 		}
 	},
 	"peerDependencies": {
-		"@ultimabase/auth": "^1.3.0",
-		"ultimabase": "^1.3.0"
+		"@ultimabase/auth": "^1.4.0",
+		"ultimabase": "^1.4.0"
 	},
 	"devDependencies": {
 		"@ultimabase/auth": "workspace:*",

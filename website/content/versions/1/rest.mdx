@@ -432,8 +432,8 @@ A `date` is a day, as `'2026-07-31'`, and a `decimal` is text, as `'12.50'`.
 
 ## Writes
 
-`PATCH` sets the fields its body holds, and leaves the others. `$id` is the id
-of `Sketch`. It answers `200`:
+`PATCH` sets the fields its body holds, and leaves the others; an empty body
+`{}` returns the row as it is. `$id` is the id of `Sketch`. It answers `200`:
 
 ```http title="Request"
 PATCH /api/posts/$id?select={"likes":true,"status":true}
@@ -448,7 +448,8 @@ content-type: application/json
 
 `PUT` on the list's route finds a row by a unique `where`: it updates it with
 `update`, or creates it from `create` when there is none. The status says which
-it did, `201` for a created row. `$id` is Ada's id:
+it did, `201` for a created row. With an empty `update`, the row it finds is
+returned as it is. `$id` is Ada's id:
 
 ```http title="Request"
 PUT /api/posts?select={"slug":true,"likes":true}
@@ -820,6 +821,9 @@ of a live model answers a stream of Server-Sent Events when the request sends
 
 - `maxRows` counts each list's `first` or `last` times the lists above it, or
   its `take` in list mode.
+- A request reads at most twice `maxRows` rows, a live one 50 times. Each connection
+  reads one row past its page, to know `hasNextPage`, and what is nested under it:
+  `first=0` reads one.
 - `maxDepth` counts the fields a request nests, and each relation its `orderBy`
   goes through.
 - Master is bounded by none of them.

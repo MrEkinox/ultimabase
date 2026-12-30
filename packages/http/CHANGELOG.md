@@ -1,5 +1,77 @@
 # @ultimabase/http
 
+## 1.4.0
+
+### Patch Changes
+
+- 684ab38: Close the connections and live reads a client leaves behind:
+
+  - A refused upgrade closes its socket, even when the client keeps its side
+    open. Such sockets piled up, and `app.stop()` waited for them.
+  - A client that leaves before its event stream opens no longer leaves a live
+    read, its caller check and its response in memory.
+  - A `HEAD` request that accepts `text/event-stream` opens no live read.
+  - A resumed list whose caller lost its rights while the list grew opens
+    afresh, instead of answering a stream that never sends anything.
+
+- 1254d36: The packages accept the compatible versions of their dependencies (`"hono": "^4.13.28"`, where they asked for `4.13.28` alone): an application takes a security fix of `hono` or `ws` itself, with `yarn up -R hono` or `npm update hono`, without waiting for a release of UltimaBase. `pg` and `kysely` stay at the exact version `@ultimabase/postgres` is tested with.
+- e32a551: `hono` is 4.13.28, which fixes three ways to harm a server:
+
+  - A body sent in one-byte chunks took hundreds of times its size in memory,
+    within `bodyLimit` (GHSA-39q9-qp46-w8xg).
+  - `validate('form', schema)` skipped the schema when the `Content-Type` was
+    written unusually, as with a trailing `;`: the route read `{}`, when the
+    schema accepts it (GHSA-92p4-j3wq-jmqx, GHSA-j3r2-rrfw-mq2r).
+  - A `HEAD` on a route of yours that streams its answer left the stream open
+    (GHSA-mw99-gmf7-9h45). Live reads and files were not concerned.
+
+  A form whose `Content-Type` names two media types is now refused with a 400.
+
+- 684ab38: - `caller.user` is frozen all the way down: a route that changed a `json` field
+  of it changed what the next requests of the same session read.
+  - A connection of the server's own that is reset while its client leaves is
+    logged as the error it is, not as the client leaving.
+  - An `orderBy` with more than 100,000 entries is answered as any other, not by
+    an internal error.
+- 684ab38: An event stream whose handler was still working when the maintenance began
+  stayed open through it, and sent the rows of the migration. It ends with the
+  others now.
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [b9faac6]
+- Updated dependencies [684ab38]
+- Updated dependencies [1254d36]
+- Updated dependencies [1254d36]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [00feecd]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [f224c8e]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [cfcf057]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+- Updated dependencies [684ab38]
+  - ultimabase@1.4.0
+
 ## 1.3.0
 
 ### Patch Changes
